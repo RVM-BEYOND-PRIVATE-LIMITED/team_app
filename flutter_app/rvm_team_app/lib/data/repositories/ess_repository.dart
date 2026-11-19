@@ -947,6 +947,22 @@ class EssRepository with ConnectivityGuard {
     );
   }
 
+  Future<MeetAttendance> meetAttendance(
+          {required String batchId, required String date}) async {
+    await ensureOnline();
+    return _remote.meetAttendance(batchId: batchId, date: date);
+  }
+
+  Future<void> saveMeetAttendance({
+    required String batchId,
+    required String date,
+    required Map<String, bool> present,
+  }) async {
+    await ensureOnline();
+    return _remote.saveMeetAttendance(
+        batchId: batchId, date: date, present: present);
+  }
+
   Future<ClassRosterStudent> updateClassRemark({
     required String batchId,
     required String date,

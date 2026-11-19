@@ -81,6 +81,153 @@ class TeamPermissions {
   }
 }
 
+// ── Staff modules by role (issue 1) ───────────────────────────────────────
+//
+// The owner's table: which modules each kind of staff sign-in may see. The
+// server switch still protects every module route; this is the app's side of
+// the same rule, so a role never sees a tile or tab the rules do not give it.
+//
+//   Admin Manager, Head of Operations  fees, ops, desk, scorecards, complaints,
+//                                      tasks
+//   Sales executive                    CRM, tasks
+//   HR                                 complaints, tasks
+//   Head of Placement / placement team placement, tasks
+//   Marketing and editors              social, tasks (attendance-only too)
+//   Appointed community moderator      moderation, plus their own role's modules
+//   CEO, Super Admin                   everything except moderation (unless
+//                                      appointed a moderator)
+
+const Set<TeamModule> _everythingButModeration = {
+  TeamModule.crm,
+  TeamModule.fees,
+  TeamModule.ops,
+  TeamModule.desk,
+  TeamModule.placement,
+  TeamModule.scorecards,
+  TeamModule.tasks,
+  TeamModule.social,
+  TeamModule.complaints,
+};
+
+const Set<TeamModule> _adminManagerModules = {
+  TeamModule.fees,
+  TeamModule.ops,
+  TeamModule.desk,
+  TeamModule.scorecards,
+  TeamModule.complaints,
+  TeamModule.tasks,
+};
+
+const Set<TeamModule> _salesModules = {
+  TeamModule.crm,
+  TeamModule.tasks,
+};
+
+const Set<TeamModule> _hrModules = {
+  TeamModule.complaints,
+  TeamModule.tasks,
+};
+
+const Set<TeamModule> _placementModules = {
+  TeamModule.placement,
+  TeamModule.tasks,
+};
+
+const Set<TeamModule> _attendanceModules = {
+  TeamModule.social,
+  TeamModule.tasks,
+};
+
+/// The modules issue 1 gives [role], or null when the table does not name it
+/// (a teaching role, a plain admin, an unknown login). Those keep whatever the
+/// Scheduler's own switches open, as before.
+Set<TeamModule>? prescribedTeamModules(AppRole role) => switch (role) {
+      AppRole.ceo || AppRole.superAdmin => _everythingButModeration,
+      AppRole.adminManager || AppRole.hoo => _adminManagerModules,
+      AppRole.salesExecutive => _salesModules,
+      AppRole.hr || AppRole.hrExecutive => _hrModules,
+      AppRole.hodPlacement ||
+      AppRole.placementHead ||
+      AppRole.placementExecutive =>
+        _placementModules,
+      _ => null,
+    };
+
+/// The modules [role] may use. [granted] is the Scheduler's own list
+/// (`GET /api/me/features`); a role the table names ignores it except for
+/// Moderation, which only an appointed moderator has. A sign-in the table does
+/// not name (a teaching role, say) keeps its server-granted modules.
+///
+/// An attendance-only sign-in has no portal role and the Scheduler refuses its
+/// punch token on the modules route, so it is treated as Marketing/Editors:
+/// Social and Tasks (issue 1).
+Set<TeamModule> accessibleTeamModules({
+  required AppRole role,
+  required bool attendance,
+  required Set<TeamModule> granted,
+}) {
+  final base = attendance
+      ? _attendanceModules
+      : (prescribedTeamModules(role) ?? granted);
+  return {
+    ...base,
+    // My Tasks carries the shoots, and the plan gives shoots to everyone who
+    // is tagged (RVM App Plan 6.1 and 7.5), so Tasks is never role-locked.
+    TeamModule.tasks,
+    // Moderation is never part of a role's own modules: only a person the
+    // server appoints as a moderator gets it, in addition to their role's.
+    if (granted.contains(TeamModule.moderation)) TeamModule.moderation,
+  };
+}
+
+// ── Role rules that are finer than a module (RVM App Plan 6.1–6.6) ────────
+
+/// Rupee figures in Operations and the scorecards: Admin Managers see counts
+/// only; the Head of Operations, CEO and Super Admin see the money (6.3, 6.4).
+bool canSeeFeeFigures(AppRole role) => switch (role) {
+      AppRole.hoo || AppRole.ceo || AppRole.superAdmin => true,
+      _ => false,
+    };
+
+/// Every Admin Manager's scorecard side by side (6.1, 6.4): HoO, CEO and
+/// Super Admin. An Admin Manager sees only their own branch card.
+bool canSeeBranchScorecards(AppRole role) => switch (role) {
+      AppRole.hoo || AppRole.ceo || AppRole.superAdmin => true,
+      _ => false,
+    };
+
+/// The CEO card, targets and settings (6.1, 6.4).
+bool canSeeCeoScorecard(AppRole role) =>
+    role == AppRole.ceo || role == AppRole.superAdmin;
+
+bool canSeeTargets(AppRole role) =>
+    role == AppRole.ceo || role == AppRole.superAdmin;
+
+/// New-phone approvals and the security alerts (6.6): HR, HR Executive,
+/// Super Admin and (everything) the CEO.
+bool canApprovePhones(AppRole role) => switch (role) {
+      AppRole.hr ||
+      AppRole.hrExecutive ||
+      AppRole.ceo ||
+      AppRole.superAdmin =>
+        true,
+      _ => false,
+    };
+
+bool canSeeSecurityAlerts(AppRole role) => canApprovePhones(role);
+
+/// True when [location] is one of the finer role-only screens above and
+/// [role] may not open it. The router sends such a location to `/home`, like a
+/// module the person does not have.
+bool roleBlockedLocation(String location, AppRole role) => switch (location) {
+      '/scorecards/branches' => !canSeeBranchScorecards(role),
+      '/scorecards/ceo' => !canSeeCeoScorecard(role),
+      '/scorecards/targets' => !canSeeTargets(role),
+      '/security/phones' => !canApprovePhones(role),
+      '/security/alerts' => !canSeeSecurityAlerts(role),
+      _ => false,
+    };
+
 /// Who is looking: what every tab, Home card and Me tile rule reads
 /// (team_app #50, item 6).
 class TeamViewer {
@@ -106,6 +253,16 @@ class TeamViewer {
   final Set<TeamModule> modules;
 
   final TeamPermissions perms;
+
+  /// The modules this viewer may actually use: the role table (issue 1) on
+  /// top of the Scheduler's own switches.
+  Set<TeamModule> get accessibleModules => accessibleTeamModules(
+        role: role,
+        attendance: attendance,
+        granted: modules,
+      );
+
+  bool canUseModule(TeamModule module) => accessibleModules.contains(module);
 }
 
 /// The badges this sign-in may give. The server holds the same list and refuses

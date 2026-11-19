@@ -230,7 +230,7 @@ void main() {
             username: 'Test ${appRoleLabel(role)}',
             role: appRoleWire(role)!)));
 
-    testWidgets('sales: no Interviews tile and no empty Work section',
+    testWidgets('sales: Work has CRM and Tasks, never Interviews',
         (tester) async {
       registerMe(AppRole.salesExecutive);
       signedInAs(AppRole.salesExecutive);
@@ -239,7 +239,9 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('SALES EXECUTIVE'), findsOneWidget);
       expect(find.text('ME'), findsOneWidget);
-      expect(find.text('WORK'), findsNothing);
+      expect(find.text('WORK'), findsOneWidget);
+      expect(find.text('My Tasks'), findsOneWidget);
+      expect(find.text('Sales CRM'), findsOneWidget);
       expect(find.text('Interviews'), findsNothing);
       expect(find.text('ACCOUNT'), findsOneWidget);
       expect(find.text('Security activity'), findsOneWidget);
@@ -275,8 +277,11 @@ void main() {
     List<String> tabLabels(WidgetTester tester) => [
           for (final label in [
             'Home',
+            'CRM',
             'Inbox',
             'Attendance',
+            'Tasks',
+            'Social',
             'Wall',
             'My Team',
             'Me'
@@ -284,16 +289,19 @@ void main() {
             if (find.text(label).evaluate().isNotEmpty) label,
         ];
 
-    testWidgets('sales: Home, Wall, My Team and Me', (tester) async {
+    testWidgets('sales: Home, CRM, Tasks, Wall, My Team and Me',
+        (tester) async {
       await pumpShell(tester, AppRole.salesExecutive);
       expect(tester.takeException(), isNull);
-      expect(tabLabels(tester), ['Home', 'Wall', 'My Team', 'Me']);
+      expect(tabLabels(tester),
+          ['Home', 'CRM', 'Tasks', 'Wall', 'My Team', 'Me']);
     });
 
-    testWidgets('admin: all five tabs, as before', (tester) async {
+    testWidgets('admin: Inbox and the everyone Tasks tab', (tester) async {
       await pumpShell(tester, AppRole.admin);
       expect(tester.takeException(), isNull);
-      expect(tabLabels(tester), ['Home', 'Inbox', 'Wall', 'My Team', 'Me']);
+      expect(tabLabels(tester),
+          ['Home', 'Inbox', 'Tasks', 'Wall', 'My Team', 'Me']);
     });
   });
 }

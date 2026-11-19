@@ -31,9 +31,11 @@ class CrmRepository with ConnectivityGuard {
     return _remote.home();
   }
 
-  Future<CrmNextLead> next({CrmBucket? bucket, String? idempotencyKey}) async {
+  Future<CrmNextLead> next(
+      {CrmBucket? bucket, bool? autoDial, String? idempotencyKey}) async {
     await ensureOnline();
-    return _remote.next(bucket: bucket, idempotencyKey: idempotencyKey);
+    return _remote.next(
+        bucket: bucket, autoDial: autoDial, idempotencyKey: idempotencyKey);
   }
 
   Future<bool> setBreak(bool onBreak,
@@ -98,9 +100,10 @@ class CrmRepository with ConnectivityGuard {
   }
 
   Future<CrmDisposeResult> dispose(int callId, CrmDispositionDraft draft,
-      {String? idempotencyKey}) async {
+      {bool? autoDial, String? idempotencyKey}) async {
     await ensureOnline();
-    return _remote.dispose(callId, draft, idempotencyKey: idempotencyKey);
+    return _remote.dispose(callId, draft,
+        autoDial: autoDial, idempotencyKey: idempotencyKey);
   }
 
   Future<List<CrmFollowup>> followups({

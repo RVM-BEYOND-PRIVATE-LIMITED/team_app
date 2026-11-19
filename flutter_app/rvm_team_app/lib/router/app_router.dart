@@ -1,6 +1,8 @@
+import 'package:domain/domain.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../auth/team_permissions.dart';
 import '../bloc/team_auth_bloc.dart';
 import '../features/attendance/punch_screen.dart';
 import '../features/complaints/complaints_screens.dart';
@@ -13,6 +15,7 @@ import '../features/scorecards/scorecard_screens.dart';
 import '../features/security/security_screens.dart';
 import '../features/security/sensitive_gate.dart';
 import '../features/social/social_screens.dart';
+import '../features/social/social_write_screens.dart';
 import '../features/tasks/tasks_screen.dart';
 import '../features/crm/crm_add_lead_screen.dart';
 import '../features/crm/crm_call_screen.dart';
@@ -59,6 +62,7 @@ import '../features/work/faculty_day_screen.dart';
 import '../features/work/faculty_indicators_screen.dart';
 import '../features/work/interviews_screen.dart';
 import '../features/work/mark_attendance_screen.dart';
+import '../features/work/online_attendance_screen.dart';
 import '../features/work/my_batches_screen.dart';
 import '../widgets/secure_scope.dart';
 import 'module_routes.dart';
@@ -141,6 +145,10 @@ GoRouter createRouter(TeamAuthBloc authBloc,
               attendanceBlockedLocation(loc)) {
             return '/home';
           }
+          if (roleBlockedLocation(loc,
+              authBloc.state.identity?.role ?? AppRole.unknown)) {
+            return '/home';
+          }
           if (moduleBlockedLocation(loc, modules())) {
             onModuleBlocked?.call(state.uri.toString());
             return '/home';
@@ -219,6 +227,21 @@ GoRouter createRouter(TeamAuthBloc authBloc,
           builder: (_, state) =>
               _screen(state, const SocialHomeScreen(), roster: secureRoster)),
       GoRoute(
+          path: '/social/new',
+          builder: (_, state) => _screen(
+              state, const SocialCardFormScreen(),
+              roster: secureRoster)),
+      GoRoute(
+          path: '/social/shoot/new',
+          builder: (_, state) => _screen(
+              state, const ShootBookingScreen(),
+              roster: secureRoster)),
+      GoRoute(
+          path: '/social/accounts',
+          builder: (_, state) => _screen(
+              state, const SocialAccountsScreen(),
+              roster: secureRoster)),
+      GoRoute(
           path: '/social/board',
           builder: (_, state) => _screen(
               state, const SocialBoardScreen(),
@@ -244,6 +267,10 @@ GoRouter createRouter(TeamAuthBloc authBloc,
           path: '/desk/link',
           builder: (_, state) =>
               _screen(state, const LinkPhoneScreen(), roster: secureRoster)),
+      GoRoute(
+          path: '/desk/fee-plan',
+          builder: (_, state) =>
+              _screen(state, const FeePlanScreen(), roster: secureRoster)),
       GoRoute(
           path: '/desk/phone-changes',
           builder: (_, state) => _screen(
@@ -362,6 +389,16 @@ GoRouter createRouter(TeamAuthBloc authBloc,
         ),
       ),
       GoRoute(
+        path: '/work/batch/:id/online-attendance',
+        builder: (_, state) => _screen(
+          state,
+          OnlineAttendanceScreen(
+              batchId: state.pathParameters['id'] ?? '',
+              batchName: state.uri.queryParameters['name']),
+          roster: secureRoster,
+        ),
+      ),
+      GoRoute(
         path: '/work/batch/:id/mark',
         builder: (_, state) => _screen(
           state,
@@ -404,6 +441,11 @@ GoRouter createRouter(TeamAuthBloc authBloc,
       // ── Team RVM ESS (1C: requests, leave, approvals) ─────────────────────
       GoRoute(path: '/requests', builder: (_, __) => const RequestsScreen()),
       GoRoute(path: '/approvals', builder: (_, __) => const ApprovalsScreen()),
+      GoRoute(
+          path: '/notifications/settings',
+          builder: (_, state) => _screen(
+              state, const NotificationSettingsScreen(),
+              roster: secureRoster)),
       GoRoute(
           path: '/notifications',
           builder: (_, __) => const NotificationsScreen()),

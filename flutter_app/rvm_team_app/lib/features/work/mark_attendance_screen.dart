@@ -4,6 +4,7 @@ import 'package:core_bloc/core_bloc.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../app_feedback.dart';
 import '../../domain/ess_models.dart';
@@ -65,6 +66,13 @@ class MarkAttendanceScreen extends StatelessWidget {
             appBar: AppBar(
               title: Text(_batchTitle(batchName)),
               actions: [
+                IconButton(
+                  tooltip: 'Online attendance',
+                  onPressed: () => context.push(
+                      '/work/batch/$batchId/online-attendance'
+                      '${batchName == null ? '' : '?name=${Uri.encodeQueryComponent(batchName!)}'}'),
+                  icon: const Icon(Icons.video_camera_front_outlined),
+                ),
                 BlocBuilder<MarkAttendanceBloc, MarkAttendanceState>(
                   buildWhen: (a, b) => a.canEdit != b.canEdit,
                   builder: (context, state) => IconButton(

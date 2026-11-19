@@ -5,6 +5,7 @@ import 'package:rvm_team_app/auth/team_permissions.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/features/shell/tab_registry.dart';
 import 'package:rvm_team_app/features/shell/tile_registry.dart';
+import 'package:rvm_team_app/router/module_routes.dart';
 
 /// team_app #50, item 6: the tab, Home-card and Me-tile registries draw
 /// exactly what the hand-written shell, Home and Me drew before, for every role
@@ -45,18 +46,31 @@ final _capsCases = <EssCapabilities>[
 
 // ── The shell, Home and Me as they were written before the registries ───────
 
+Set<TeamModule> _accessible(AppRole role, bool attendance) =>
+    accessibleTeamModules(
+        role: role, attendance: attendance, granted: const {});
+
 List<(String, IconData)> _tabsBefore(
     AppRole role, bool attendance, EssCapabilities caps) {
   const all = ['home', 'inbox', 'wall', 'team', 'me'];
   final teaching = TeamPermissions.forRole(role).canSeeFacultyWork;
   final allowed = caps.tabs.isEmpty ? all : caps.tabs;
+  final modules = _accessible(role, attendance);
   final entries = [
     if (allowed.contains('home')) ('Home', Icons.home_outlined),
-    if (!attendance && allowed.contains('inbox'))
+    if (modules.contains(TeamModule.crm))
+      ('CRM', Icons.support_agent_outlined),
+    if (!attendance &&
+        allowed.contains('inbox') &&
+        (teaching || TeamPermissions.forRole(role).canSeePriorityTasks))
       (
         teaching ? 'Attendance' : 'Inbox',
         teaching ? Icons.fact_check_outlined : Icons.inbox_outlined
       ),
+    if (modules.contains(TeamModule.tasks))
+      ('Tasks', Icons.event_note_outlined),
+    if (modules.contains(TeamModule.social))
+      ('Social', Icons.photo_camera_back_outlined),
     if (allowed.contains('wall')) ('Wall', Icons.forum_outlined),
     if (allowed.contains('team')) ('My Team', Icons.groups_outlined),
     if (allowed.contains('me')) ('Me', Icons.person_outline_rounded),
@@ -66,7 +80,9 @@ List<(String, IconData)> _tabsBefore(
 
 List<HomeCard> _homeBefore(AppRole role, bool attendance) {
   final perms = TeamPermissions.forRole(role);
+  final modules = _accessible(role, attendance);
   return [
+    if (modules.contains(TeamModule.crm)) HomeCard.crm,
     HomeCard.schedule,
     HomeCard.offThisWeek,
     if (perms.canSeeFacultyWork) HomeCard.faculty,
@@ -85,6 +101,7 @@ List<HomeCard> _homeBefore(AppRole role, bool attendance) {
 List<(String, List<(String, String, String)>)> _meBefore(
     AppRole role, bool attendance, EssCapabilities caps) {
   final perms = TeamPermissions.forRole(role);
+  final modules = _accessible(role, attendance);
   return [
     (
       'Me',
@@ -112,6 +129,8 @@ List<(String, List<(String, String, String)>)> _meBefore(
       (
         'Work',
         [
+          if (!attendance && modules.contains(TeamModule.tasks))
+            ('My Tasks', 'Shoots you are tagged on', '/tasks'),
           if (perms.canSeeFacultyWork) ...[
             ('My batches', 'Mark student attendance', '/work/batches'),
             (
@@ -191,10 +210,15 @@ List<List<Object>> _flat(
     ];
 
 void main() {
-  final rolesBefore =
-      AppRole.values.where((r) => r != AppRole.salesExecutive).toList();
+  // The roles issue 1 does not name keep whatever the server grants; with no
+  // grants that is the UI before the module registries.
+  final rolesBefore = AppRole.values
+      .where((r) => prescribedTeamModules(r) == null)
+      .where((r) => r != AppRole.salesExecutive)
+      .toList();
 
-  group('the registries keep today\'s UI for every existing role', () {
+  group('the registries keep today\'s UI for every role issue 1 does not name',
+      () {
     test('tabs', () {
       for (final role in rolesBefore) {
         for (final attendance in [false, true]) {
@@ -239,38 +263,39 @@ void main() {
       expect(inbox.label, 'Attendance');
       expect(inbox.selectedIcon, Icons.fact_check_rounded);
       expect([for (final t in tabs) t.id],
-          ['home', 'inbox', 'wall', 'team', 'me']);
+          ['home', 'inbox', 'tasks', 'wall', 'team', 'me']);
     });
 
-    test('an attendance-only sign-in has no Inbox, as before', () {
+    test('an attendance-only sign-in has no Inbox but gets Social and Tasks',
+        () {
       final tabs = teamTabsFor(
           TeamViewer(role: AppRole.unknown, attendance: true, caps: _caps()));
-      expect(
-          [for (final t in tabs) t.label], ['Home', 'Wall', 'My Team', 'Me']);
+      expect([for (final t in tabs) t.label],
+          ['Home', 'Tasks', 'Social', 'Wall', 'My Team', 'Me']);
     });
 
-    test('nothing allowed still leaves Home', () {
+    test('nothing else allowed still leaves the everyone Tasks tab', () {
       final tabs = teamTabsFor(TeamViewer(
-          role: AppRole.unknown,
-          attendance: true,
-          caps: _caps(tabs: const ['inbox'])));
-      expect([for (final t in tabs) t.id], ['home']);
+          role: AppRole.admin,
+          caps: _caps(tabs: const ['crm'])));
+      expect([for (final t in tabs) t.id], ['tasks']);
     });
   });
 
   group('the sales role (item 4)', () {
-    test('has no Inbox tab', () {
+    test('has no Inbox tab and gets CRM and Tasks', () {
       for (final caps
           in _capsCases.where((c) => c.tabs.isEmpty || c.tabs.length == 5)) {
         final tabs =
             teamTabsFor(TeamViewer(role: AppRole.salesExecutive, caps: caps));
-        expect(
-            [for (final t in tabs) t.label], ['Home', 'Wall', 'My Team', 'Me']);
+        expect([for (final t in tabs) t.label],
+            ['Home', 'CRM', 'Tasks', 'Wall', 'My Team', 'Me']);
       }
     });
 
-    test('Home has no Interviews card and no Scheduler announcements', () {
+    test('Home has the CRM but no Interviews card or announcements', () {
       expect(homeCardsFor(TeamViewer(role: AppRole.salesExecutive)), [
+        HomeCard.crm,
         HomeCard.schedule,
         HomeCard.offThisWeek,
         HomeCard.quickActions,
@@ -278,21 +303,23 @@ void main() {
       ]);
     });
 
-    test('Me has no Interviews tile and no empty Work section', () {
+    test('Me has a Work section with CRM and Tasks, and no Interviews', () {
       final sections = meSectionsFor(
           TeamViewer(role: AppRole.salesExecutive, caps: _caps()));
-      expect([for (final s in sections) s.title], ['Me', 'Account', 'Support']);
+      expect([for (final s in sections) s.title],
+          ['Me', 'Work', 'Account', 'Support']);
       final tiles = [for (final s in sections) ...s.tiles.map((t) => t.id)];
+      expect(tiles, containsAll(['tasks', 'crm']));
       expect(tiles, isNot(contains('interviews')));
       expect(tiles, contains('security-events'));
     });
 
-    test('Work comes back when the ESS gives the sales login HR tools', () {
+    test('Work also shows HR tools when the ESS gives them', () {
       final sections = meSectionsFor(TeamViewer(
           role: AppRole.salesExecutive,
           caps: _caps(hrScope: const ['documents'])));
       final work = sections.singleWhere((s) => s.title == 'Work');
-      expect([for (final t in work.tiles) t.id], ['hr-tools']);
+      expect([for (final t in work.tiles) t.id], ['tasks', 'crm', 'hr-tools']);
     });
 
     test('every other role keeps Interviews and announcements', () {

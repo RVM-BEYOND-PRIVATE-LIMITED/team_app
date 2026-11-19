@@ -449,6 +449,7 @@ class CrmDispositionBloc
     required this.callId,
     required this.lead,
     required String remarkIdempotencyKey,
+    this.autoDial = false,
   })  : _repository = repository,
         _key = remarkIdempotencyKey,
         super(CrmDispositionState(
@@ -505,6 +506,7 @@ class CrmDispositionBloc
   final CrmSetup setup;
   final int callId;
   final CrmLeadDetail lead;
+  final bool autoDial;
   final String _key;
 
   Future<void> _submit(Emitter<CrmDispositionState> emit) async {
@@ -518,7 +520,7 @@ class CrmDispositionBloc
         submitting: true, clearFailure: true, clearMessage: true));
     try {
       final result = await _repository.dispose(callId, state.draft,
-          idempotencyKey: _key);
+          autoDial: autoDial, idempotencyKey: _key);
       emit(state.copyWith(
         submitting: false,
         saved: true,

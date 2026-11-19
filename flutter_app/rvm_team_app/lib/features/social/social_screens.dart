@@ -2,10 +2,12 @@ import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/team_stage2_models.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
+import '../hr/employee_picker.dart';
 import '../stage2/stage2_shared.dart';
 import '../tasks/tasks_screen.dart';
 
@@ -18,6 +20,7 @@ class SocialHomeScreen extends StatefulWidget {
 
 class _SocialHomeScreenState extends State<SocialHomeScreen> {
   Future<(SocialMe, SocialHome?)>? _future;
+  String? _role;
 
   @override
   void initState() {
@@ -32,6 +35,7 @@ class _SocialHomeScreenState extends State<SocialHomeScreen> {
   Future<(SocialMe, SocialHome?)> _loadAll() async {
     final repo = stage2Repository();
     final me = await repo.socialMe();
+    _role = me.role;
     SocialHome? home;
     if (me.role == 'marketing') home = await repo.socialHome();
     return (me, home);
@@ -45,6 +49,25 @@ class _SocialHomeScreenState extends State<SocialHomeScreen> {
       appBar: AppBar(
         title: const Text('Social media'),
         actions: [
+          if (_role == 'marketing')
+            PopupMenuButton<String>(
+              tooltip: 'Create',
+              icon: const Icon(Icons.add_circle_outline),
+              onSelected: (value) async {
+                final route = switch (value) {
+                  'card' => '/social/new',
+                  'shoot' => '/social/shoot/new',
+                  _ => '/social/accounts',
+                };
+                await context.push(route);
+                if (mounted) _load();
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'card', child: Text('New card')),
+                PopupMenuItem(value: 'shoot', child: Text('Book a shoot')),
+                PopupMenuItem(value: 'accounts', child: Text('Social accounts')),
+              ],
+            ),
           IconButton(
               tooltip: 'Board',
               onPressed: () => context.push('/social/board'),
@@ -77,11 +100,16 @@ class _SocialHomeScreenState extends State<SocialHomeScreen> {
             padding: const EdgeInsets.all(RvmSpacing.md),
             children: [
               Stage2Section(title: 'Needs attention', children: [
-                if (home.stuck.isEmpty && home.kitty.isEmpty)
+                if (home.stuck.isEmpty)
                   TeamCard(child: Text('Nothing is stuck.')),
                 for (final card in home.stuck.take(8)) _CardTile(card: card),
-                for (final card in home.kitty.take(8)) _CardTile(card: card),
               ]),
+              if (home.kitty.isNotEmpty) ...[
+                const SizedBox(height: RvmSpacing.lg),
+                Stage2Section(title: 'Pending since long', children: [
+                  for (final card in home.kitty.take(8)) _CardTile(card: card),
+                ]),
+              ],
               const SizedBox(height: RvmSpacing.lg),
               Stage2Section(title: 'Today', children: [
                 for (final card in home.todayPosts) _CardTile(card: card),
@@ -221,7 +249,7 @@ class SocialBoardScreen extends StatefulWidget {
 }
 
 class _SocialBoardScreenState extends State<SocialBoardScreen> {
-  Future<List<SocialCard>>? _future;
+  Future<(List<SocialCard>, String)>? _future;
 
   @override
   void initState() {
@@ -229,13 +257,31 @@ class _SocialBoardScreenState extends State<SocialBoardScreen> {
     _load();
   }
 
-  void _load() => setState(() => _future = stage2Repository().socialCards());
+  void _load() => setState(() {
+        _future = _loadAll();
+      });
+
+  Future<(List<SocialCard>, String)> _loadAll() async {
+    final repo = stage2Repository();
+    final me = await repo.socialMe();
+    var cards = await repo.socialCards();
+    // Live cards drop off the boards after 7 days (7.6); they stay
+    // searchable on the calendar and card screen.
+    final cutoff = DateTime.now().subtract(const Duration(days: 7));
+    cards = cards
+        .where((c) =>
+            c.stage != 'live' ||
+            c.liveAt == null ||
+            c.liveAt!.isAfter(cutoff))
+        .toList();
+    return (cards, me.role);
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Board')),
-      body: FutureBuilder<List<SocialCard>>(
+      body: FutureBuilder<(List<SocialCard>, String)>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -246,7 +292,8 @@ class _SocialBoardScreenState extends State<SocialBoardScreen> {
                 snapshot.error is Failure ? snapshot.error as Failure : null,
                 onRetry: _load);
           }
-          final cards = snapshot.data ?? const [];
+          final (cards, role) = snapshot.data!;
+          final canMove = role == 'marketing';
           return ListView(
             padding: const EdgeInsets.all(RvmSpacing.md),
             children: [
@@ -255,7 +302,8 @@ class _SocialBoardScreenState extends State<SocialBoardScreen> {
                   title: stage[0].toUpperCase() + stage.substring(1),
                   children: [
                     for (final card in cards.where((c) => c.stage == stage))
-                      _BoardCard(card: card, onMoved: _load),
+                      _BoardCard(
+                          card: card, onMoved: _load, canMove: canMove),
                   ],
                 ),
             ],
@@ -267,9 +315,11 @@ class _SocialBoardScreenState extends State<SocialBoardScreen> {
 }
 
 class _BoardCard extends StatelessWidget {
-  const _BoardCard({required this.card, required this.onMoved});
+  const _BoardCard(
+      {required this.card, required this.onMoved, required this.canMove});
   final SocialCard card;
   final VoidCallback onMoved;
+  final bool canMove;
 
   @override
   Widget build(BuildContext context) {
@@ -283,7 +333,7 @@ class _BoardCard extends StatelessWidget {
       child: Row(
         children: [
           Expanded(child: Text(card.title)),
-          if (next != null)
+          if (next != null && canMove)
             TextButton(
               onPressed: () async {
                 try {
@@ -305,7 +355,7 @@ class _BoardCard extends StatelessWidget {
   }
 }
 
-/// `/social/card/:id` — one card with its brief and history (#54 item 7).
+/// `/social/card/:id` — one card with its brief, history and marketing moves.
 class SocialCardScreen extends StatefulWidget {
   const SocialCardScreen({super.key, required this.cardId});
   final String cardId;
@@ -314,7 +364,7 @@ class SocialCardScreen extends StatefulWidget {
 }
 
 class _SocialCardScreenState extends State<SocialCardScreen> {
-  Future<SocialCard>? _future;
+  Future<(SocialCard, List<SocialCardEvent>, String)>? _future;
 
   @override
   void initState() {
@@ -322,12 +372,71 @@ class _SocialCardScreenState extends State<SocialCardScreen> {
     _load();
   }
 
-  void _load() => setState(() => _future = stage2Repository().socialCard(widget.cardId));
+  void _load() => setState(() {
+        _future = _loadAll();
+      });
+
+  Future<(SocialCard, List<SocialCardEvent>, String)> _loadAll() async {
+    final repo = stage2Repository();
+    final card = await repo.socialCard(widget.cardId);
+    final events = await repo.cardEvents(widget.cardId);
+    final me = await repo.socialMe();
+    return (card, events, me.role);
+  }
+
+  Future<void> _setPostDate(SocialCard card) async {
+    final today = DateTime.now();
+    final initial = DateTime.tryParse(card.postDate ?? '') ?? today;
+    final day = await showDatePicker(
+        context: context,
+        initialDate: initial.isBefore(today) ? today : initial,
+        firstDate: today,
+        lastDate: today.add(const Duration(days: 365)));
+    if (day == null || !mounted) return;
+    await _save({'post_date': _iso(day)}, 'post');
+  }
+
+  Future<void> _assignEditor() async {
+    final person = await pickEmployee(context, title: 'Choose the editor');
+    if (person == null || !mounted) return;
+    await _save({'editor_id': person.id}, 'editor');
+  }
+
+  Future<void> _markShot(SocialCard card) async {
+    final shootId = card.shootId;
+    if (shootId == null) return;
+    try {
+      await stage2Repository().markShot(shootId,
+          key: 'shot-${DateTime.now().microsecondsSinceEpoch}');
+      _load();
+    } on Failure catch (f) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(f.message)));
+      }
+    }
+  }
+
+  Future<void> _save(Map<String, dynamic> patch, String prefix) async {
+    try {
+      await stage2Repository().moveCard(widget.cardId, patch,
+          key: '$prefix-${DateTime.now().microsecondsSinceEpoch}');
+      _load();
+    } on Failure catch (f) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(f.message)));
+      }
+    }
+  }
+
+  static String _iso(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Card')),
-        body: FutureBuilder<SocialCard>(
+        body: FutureBuilder<(SocialCard, List<SocialCardEvent>, String)>(
           future: _future,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
@@ -338,7 +447,8 @@ class _SocialCardScreenState extends State<SocialCardScreen> {
                   snapshot.error is Failure ? snapshot.error as Failure : null,
                   onRetry: _load);
             }
-            final card = snapshot.data!;
+            final (card, events, role) = snapshot.data!;
+            final marketing = role == 'marketing';
             return ListView(
               padding: const EdgeInsets.all(RvmSpacing.md),
               children: [
@@ -352,12 +462,37 @@ class _SocialCardScreenState extends State<SocialCardScreen> {
                       if (card.editorName != null)
                         Text('Editor: ${card.editorName}'),
                       if (card.accounts.isNotEmpty)
-                        Text('Accounts: ${card.accounts.map((a) => a.name).join(', ')}'),
-                      if (card.deadline != null) Text('Deadline: ${card.deadline}'),
-                      if (card.postDate != null) Text('Post: ${card.postDate}'),
+                        Text(
+                            'Accounts: ${card.accounts.map((a) => a.name).join(', ')}'),
+                      if (card.deadline != null)
+                        Text('Deadline: ${card.deadline}'),
+                      if (card.postDate != null)
+                        Text('Post: ${card.postDate}'),
                     ],
                   ),
                 ),
+                if (marketing) ...[
+                  const SizedBox(height: RvmSpacing.md),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                          onPressed: () => _assignEditor(),
+                          icon: const Icon(Icons.person_outline),
+                          label: const Text('Assign editor')),
+                      OutlinedButton.icon(
+                          onPressed: () => _setPostDate(card),
+                          icon: const Icon(Icons.event_outlined),
+                          label: const Text('Set post date')),
+                      if (card.kind == 'shoot' && card.shootId != null)
+                        OutlinedButton.icon(
+                            onPressed: () => _markShot(card),
+                            icon: const Icon(Icons.movie_creation_outlined),
+                            label: const Text('Mark shot')),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: RvmSpacing.md),
                 TeamSectionHeader(title: 'Brief'),
                 const SizedBox(height: RvmSpacing.sm),
@@ -367,6 +502,27 @@ class _SocialCardScreenState extends State<SocialCardScreen> {
                       : card.brief.entries
                           .map((e) => '${e.key}: ${e.value}')
                           .join('\n')),
+                ),
+                const SizedBox(height: RvmSpacing.md),
+                TeamSectionHeader(title: 'History'),
+                const SizedBox(height: RvmSpacing.sm),
+                TeamCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (events.isEmpty)
+                        const Text('No history yet.')
+                      else
+                        for (final event in events)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text(
+                                '${event.label}'
+                                '${event.actor.isEmpty ? '' : ' · ${event.actor}'}'
+                                '${event.at == null ? '' : ' · ${event.at!.toLocal()}'}'),
+                          ),
+                    ],
+                  ),
                 ),
               ],
             );
@@ -385,10 +541,21 @@ class SocialCalendarScreen extends StatefulWidget {
 class _SocialCalendarScreenState extends State<SocialCalendarScreen> {
   Future<(List<SocialCard>, List<SocialShoot>, List<SocialAccount>)>? _future;
   String? _account;
+  String? _editorId;
+  String? _editorName;
+  static const _lastAccountKey = 'social_last_account';
 
   @override
   void initState() {
     super.initState();
+    _restore();
+  }
+
+  Future<void> _restore() async {
+    final prefs = await SharedPreferences.getInstance();
+    final keep = prefs.getString(_lastAccountKey);
+    if (!mounted) return;
+    if (keep != null && keep.isNotEmpty) _account = keep;
     _load();
   }
 
@@ -398,10 +565,30 @@ class _SocialCalendarScreenState extends State<SocialCalendarScreen> {
 
   Future<(List<SocialCard>, List<SocialShoot>, List<SocialAccount>)> _loadAll() async {
     final repo = stage2Repository();
-    final cards = await repo.socialCards(account: _account);
+    final cards =
+        await repo.socialCards(account: _account, editor: _editorId);
     final shoots = await repo.shoots();
     final accounts = await repo.socialAccounts();
     return (cards, shoots, accounts);
+  }
+
+  Future<void> _pickEditor() async {
+    final person = await pickEmployee(context, title: 'Show one editor');
+    if (person == null || !mounted) return;
+    setState(() {
+      _editorId = person.id;
+      _editorName = person.fullName;
+    });
+    _load();
+  }
+
+  Future<void> _rememberAccount(String? id) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (id == null || id.isEmpty) {
+      await prefs.remove(_lastAccountKey);
+    } else {
+      await prefs.setString(_lastAccountKey, id);
+    }
   }
 
   @override
@@ -419,23 +606,58 @@ class _SocialCalendarScreenState extends State<SocialCalendarScreen> {
                   onRetry: _load);
             }
             final (cards, shoots, accounts) = snapshot.data!;
+            // Group the selector by brand, as the plan asks.
+            final brands = <String>{for (final a in accounts) a.brand};
             return ListView(
               padding: const EdgeInsets.all(RvmSpacing.md),
               children: [
-                DropdownButtonFormField<String?>(
-                  initialValue: _account,
-                  decoration: const InputDecoration(labelText: 'Account'),
-                  items: [
-                    const DropdownMenuItem<String?>(
-                        value: null, child: Text('All accounts')),
-                    for (final a in accounts)
-                      DropdownMenuItem<String?>(
-                          value: a.id, child: Text('${a.brand} · ${a.name}')),
-                  ],
-                  onChanged: (v) {
-                    _account = v;
-                    _load();
-                  },
+                for (final brand in brands) ...[
+                  Text(brand, style: Theme.of(context).textTheme.labelSmall),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('All'),
+                        selected: _account == null,
+                        onSelected: (_) {
+                          setState(() => _account = null);
+                          _rememberAccount(null);
+                          _load();
+                        },
+                      ),
+                      for (final a in accounts.where((a) => a.brand == brand))
+                        ChoiceChip(
+                          label: Text(a.name),
+                          selected: _account == a.id,
+                          onSelected: (_) {
+                            setState(() => _account = a.id);
+                            _rememberAccount(a.id);
+                            _load();
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: RvmSpacing.sm),
+                ],
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.person_outline),
+                  title: const Text('Editor'),
+                  subtitle: Text(_editorName ?? 'All editors'),
+                  trailing: _editorId == null
+                      ? const Icon(Icons.chevron_right)
+                      : IconButton(
+                          tooltip: 'Clear editor',
+                          onPressed: () {
+                            setState(() {
+                              _editorId = null;
+                              _editorName = null;
+                            });
+                            _load();
+                          },
+                          icon: const Icon(Icons.close)),
+                  onTap: _pickEditor,
                 ),
                 const SizedBox(height: RvmSpacing.md),
                 Stage2Section(title: 'Posts', children: [

@@ -254,6 +254,7 @@ class TeamBatch extends Equatable {
     this.joinedCount = 0,
     this.status,
     this.substituted = false,
+    this.meetLink,
   });
 
   final String id;
@@ -274,6 +275,10 @@ class TeamBatch extends Equatable {
   final int joinedCount;
   final String? status;
   final bool substituted;
+
+  /// The class card's Join link (RVM App Plan 6.2). Null until the Scheduler
+  /// sends `meet_link` on the batch.
+  final String? meetLink;
 
   factory TeamBatch.fromJson(Map<String, dynamic> json) {
     final faculty = json['faculty'];
@@ -310,6 +315,7 @@ class TeamBatch extends Equatable {
       joinedCount: _int(json['joined_count']) ?? 0,
       status: _str(json['status']),
       substituted: _bool(json['isSubstituted']),
+      meetLink: _str(json['meet_link'] ?? json['meetLink']),
     );
   }
 

@@ -102,14 +102,7 @@ class _NotificationsView extends StatelessWidget {
   }
 
   void _openSettings(BuildContext context) {
-    final bloc = context.read<NotificationsBloc>();
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (_) =>
-          BlocProvider.value(value: bloc, child: const _SettingsSheet()),
-    );
+    context.push('/notifications/settings');
   }
 }
 
@@ -196,50 +189,63 @@ class _NotificationTile extends StatelessWidget {
   }
 }
 
-class _SettingsSheet extends StatelessWidget {
-  const _SettingsSheet();
+/// `/notifications/settings` — the category opt-outs, with the same brown
+/// Ironwood header as the rest of the app. A full page (not a bottom sheet), so
+/// a small phone with many categories scrolls instead of overflowing.
+class NotificationSettingsScreen extends StatelessWidget {
+  const NotificationSettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) =>
+          getIt<NotificationsBloc>()..add(const NotificationsLoadRequested()),
+      child: const _NotificationSettingsView(),
+    );
+  }
+}
+
+class _NotificationSettingsView extends StatelessWidget {
+  const _NotificationSettingsView();
 
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<NotificationsBloc, NotificationsState>(
       builder: (context, state) {
         final settings = state.settings;
-        return Padding(
-          padding: const EdgeInsets.only(bottom: RvmSpacing.lg),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+        return Scaffold(
+          body: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                    RvmSpacing.md, 0, RvmSpacing.md, RvmSpacing.sm),
-                child: Text('Notification settings',
-                    style: Theme.of(context).textTheme.titleLarge),
+              const TeamPageHeader(
+                title: 'Notification settings',
+                subtitle: Text('Choose what reaches this phone'),
               ),
-              if (settings == null)
-                const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Center(child: CircularProgressIndicator()))
-              else ...[
-                Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: RvmSpacing.md),
-                  child: Text(
-                    'Quiet hours ${settings.quietFrom ?? '21:00'}–${settings.quietTo ?? '08:00'} IST',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-                for (final c in settings.categories)
-                  SwitchListTile(
-                    value: c.enabled,
-                    onChanged: state.savingSettings
-                        ? null
-                        : (v) => context.read<NotificationsBloc>().add(
-                            NotificationSettingToggled(
-                                category: c.category, enabled: v)),
-                    title: Text(c.label),
-                  ),
-              ],
+              Expanded(
+                child: settings == null
+                    ? const AppLoading(label: 'Loading settings')
+                    : ListView(
+                        padding: const EdgeInsets.all(RvmSpacing.md),
+                        children: [
+                          Text(
+                            'Quiet hours ${settings.quietFrom ?? '21:00'}–${settings.quietTo ?? '08:00'} IST',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: RvmSpacing.md),
+                          for (final c in settings.categories)
+                            SwitchListTile(
+                              contentPadding: EdgeInsets.zero,
+                              value: c.enabled,
+                              onChanged: state.savingSettings
+                                  ? null
+                                  : (v) => context
+                                      .read<NotificationsBloc>()
+                                      .add(NotificationSettingToggled(
+                                          category: c.category, enabled: v)),
+                              title: Text(c.label),
+                            ),
+                        ],
+                      ),
+              ),
             ],
           ),
         );

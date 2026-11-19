@@ -738,6 +738,68 @@ class ScoreBranch extends Equatable {
   List<Object?> get props => [locationId, name, numbers];
 }
 
+class DropoutRow extends Equatable {
+  const DropoutRow(
+      {required this.admissionId,
+      required this.locationId,
+      required this.day,
+      required this.reasonCode});
+  final String admissionId, day, reasonCode;
+  final int locationId;
+
+  String get reasonLabel => switch (reasonCode) {
+        'fees' => 'Fees',
+        'distance' => 'Distance',
+        'faculty' => 'Faculty',
+        'family' => 'Family',
+        'other' => 'Other',
+        _ => 'Not given',
+      };
+
+  static DropoutRow? tryParse(Object? value) {
+    final j = _map(value);
+    final admission = j == null ? null : _str(j['admission_id']);
+    if (admission == null || admission.isEmpty) return null;
+    return DropoutRow(
+        admissionId: admission,
+        locationId: _int(j['location_id']) ?? 0,
+        day: _str(j['day']),
+        reasonCode: _str(j['reason_code']));
+  }
+
+  @override
+  List<Object?> get props => [admissionId, locationId, day, reasonCode];
+}
+
+class OverdueTask extends Equatable {
+  const OverdueTask(
+      {required this.taskId,
+      required this.title,
+      required this.status,
+      required this.dueDate,
+      required this.daysOverdue,
+      required this.assigneeName});
+  final String taskId, title, status, dueDate, assigneeName;
+  final int daysOverdue;
+
+  static OverdueTask? tryParse(Object? value) {
+    final j = _map(value);
+    final id = j == null ? null : _str(j['task_id'] ?? j['id']);
+    if (id == null || id.isEmpty) return null;
+    return OverdueTask(
+        taskId: id,
+        title: _str(j['title']),
+        status: _str(j['status']),
+        dueDate: _str(j['due_date']),
+        daysOverdue: _int(j['days_overdue']) ?? 0,
+        assigneeName: _str(j['assignee_name']));
+  }
+
+  @override
+  List<Object?> get props =>
+      [taskId, title, status, dueDate, daysOverdue, assigneeName];
+}
+
 class Scorecard extends Equatable {
   const Scorecard({
     required this.audience,
@@ -745,10 +807,18 @@ class Scorecard extends Equatable {
     required this.startsOn,
     required this.endsOn,
     required this.branches,
+    this.dropouts = const [],
+    this.dropoutsAvailable = false,
+    this.overdueTasks = const [],
+    this.overdueTasksAvailable = false,
   });
 
   final String audience, periodKind, startsOn, endsOn;
   final List<ScoreBranch> branches;
+  final List<DropoutRow> dropouts;
+  final bool dropoutsAvailable;
+  final List<OverdueTask> overdueTasks;
+  final bool overdueTasksAvailable;
 
   static Scorecard fromJson(Map<String, dynamic> j) {
     final period = _map(j['period']);
@@ -760,7 +830,18 @@ class Scorecard extends Equatable {
       branches: [
         for (final b in _maps(j['branches']))
           if (ScoreBranch.tryParse(b) case final branch?) branch,
-      ]..sort((a, b) => a.locationId.compareTo(b.locationId)),
+      ],
+      dropoutsAvailable: _map(j['dropouts'])['available'] == true,
+      dropouts: [
+        for (final d in _map(j['dropouts'])['rows'] as List? ?? const [])
+          if (DropoutRow.tryParse(d) case final row?) row,
+      ],
+      overdueTasksAvailable:
+          _map(j['overdue_tasks'])['available'] == true,
+      overdueTasks: [
+        for (final t in _map(j['overdue_tasks'])['tasks'] as List? ?? const [])
+          if (OverdueTask.tryParse(t) case final task?) task,
+      ],
     );
   }
 
@@ -772,6 +853,10 @@ class Scorecard extends Equatable {
           periodKind: periodKind,
           startsOn: startsOn,
           endsOn: endsOn,
+          dropouts: dropouts,
+          dropoutsAvailable: dropoutsAvailable,
+          overdueTasks: overdueTasks,
+          overdueTasksAvailable: overdueTasksAvailable,
           branches: [
             for (final b in branches)
               ScoreBranch(
@@ -786,8 +871,17 @@ class Scorecard extends Equatable {
       : this;
 
   @override
-  List<Object?> get props =>
-      [audience, periodKind, startsOn, endsOn, branches];
+  List<Object?> get props => [
+        audience,
+        periodKind,
+        startsOn,
+        endsOn,
+        branches,
+        dropouts,
+        dropoutsAvailable,
+        overdueTasks,
+        overdueTasksAvailable,
+      ];
 }
 
 class ScoreTarget extends Equatable {
@@ -932,6 +1026,7 @@ class SocialCard extends Equatable {
     required this.liveAt,
     required this.createdAt,
     required this.editStage,
+    this.shootId,
   });
 
   final String id, kind, title, stage;
@@ -939,6 +1034,10 @@ class SocialCard extends Equatable {
   final List<SocialAccount> accounts;
   final Map<String, dynamic> brief;
   final String? deadline, postDate, postUrl, editStage;
+
+  /// The shoot row behind a shoot card, for POST /social/shoots/:id/shot.
+  final String? shootId;
+
   final DateTime? todoAt, doneAt, liveAt, createdAt;
 
   bool get isEditorAction => stage == 'todo';
@@ -968,6 +1067,11 @@ class SocialCard extends Equatable {
       liveAt: _date(j['live_at']),
       createdAt: _date(j['created_at']),
       editStage: j['edit_stage']?.toString(),
+      shootId: switch (j['shoot'] ?? j['shoot_id']) {
+        final Map m => _str(m['id']).isEmpty ? null : _str(m['id']),
+        final Object v when _str(v).isNotEmpty => _str(v),
+        _ => null,
+      },
     );
   }
 
@@ -988,6 +1092,7 @@ class SocialCard extends Equatable {
         liveAt,
         createdAt,
         editStage,
+        shootId,
       ];
 }
 
@@ -1083,6 +1188,38 @@ class SocialHome extends Equatable {
       [role, stuck, kitty, todayPosts, todayShoots];
 }
 
+class SocialCardEvent extends Equatable {
+  const SocialCardEvent(
+      {required this.id, required this.type, required this.actor, this.at});
+  final String id, type, actor;
+  final DateTime? at;
+
+  static SocialCardEvent? tryParse(Object? value) {
+    final j = _map(value);
+    if (j == null) return null;
+    final type = _str(j['type']);
+    if (type.isEmpty) return null;
+    return SocialCardEvent(
+        id: _str(j['id']).isEmpty ? '${type}_${_str(j['at'])}' : _str(j['id']),
+        type: type,
+        actor: _str(j['by'] ?? j['actor']),
+        at: _date(j['at']));
+  }
+
+  String get label => switch (type) {
+        'created' => 'Card created',
+        'done' => 'Marked Done',
+        'scheduled' => 'Post date set',
+        'live' => 'Went live',
+        'shot' => 'Shoot marked shot',
+        'moved' => 'Moved',
+        _ => type.replaceAll('_', ' '),
+      };
+
+  @override
+  List<Object?> get props => [id, type, actor, at];
+}
+
 class FreeSlot extends Equatable {
   const FreeSlot(
       {required this.day, required this.startTime, required this.endTime});
@@ -1100,6 +1237,154 @@ class FreeSlot extends Equatable {
 
   @override
   List<Object?> get props => [day, startTime, endTime];
+}
+
+// ── online classes (#132) ──────────────────────────────────────────────────
+
+class OnlineClass extends Equatable {
+  const OnlineClass({
+    required this.id,
+    required this.batchId,
+    required this.classDate,
+    required this.startTime,
+    required this.endTime,
+    this.meetLink,
+    this.joinOpenAt,
+    this.joinClosesAt,
+    this.status = '',
+  });
+  final String id, batchId, classDate, startTime, endTime, status;
+  final String? meetLink, joinOpenAt, joinClosesAt;
+
+  bool get joinOpen {
+    final open = DateTime.tryParse(joinOpenAt ?? '');
+    final close = DateTime.tryParse(joinClosesAt ?? '');
+    final now = DateTime.now();
+    return (meetLink ?? '').isNotEmpty &&
+        (open == null || !now.isBefore(open)) &&
+        (close == null || !now.isAfter(close));
+  }
+
+  static OnlineClass? tryParse(Object? value) {
+    final j = _map(value);
+    final id = j == null ? null : _str(j['id']);
+    if (id == null || id.isEmpty) return null;
+    return OnlineClass(
+      id: id,
+      batchId: _str(j['batch_id']),
+      classDate: _str(j['class_date'] ?? j['date']),
+      startTime: _str(j['start_time'] ?? j['start']),
+      endTime: _str(j['end_time'] ?? j['end']),
+      meetLink: _str(j['meet_link']),
+      joinOpenAt: _str(j['join_open_at']),
+      joinClosesAt: _str(j['join_closes_at']),
+      status: _str(j['status']),
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+        id,
+        batchId,
+        classDate,
+        startTime,
+        endTime,
+        meetLink,
+        joinOpenAt,
+        joinClosesAt,
+        status,
+      ];
+}
+
+class OnlineAttendanceStudent extends Equatable {
+  const OnlineAttendanceStudent({
+    required this.studentId,
+    required this.name,
+    required this.secondsOnline,
+    this.suggested,
+    this.feeHold = false,
+  });
+  final String studentId, name;
+  final int secondsOnline;
+  final String? suggested;
+  final bool feeHold;
+
+  OnlineAttendanceStudent copyWith({String? suggested}) =>
+      OnlineAttendanceStudent(
+          studentId: studentId,
+          name: name,
+          secondsOnline: secondsOnline,
+          suggested: suggested ?? this.suggested,
+          feeHold: feeHold);
+
+  static OnlineAttendanceStudent? tryParse(Object? value) {
+    final j = _map(value);
+    final id = j == null ? null : _str(j['student_id'] ?? j['id']);
+    if (id == null || id.isEmpty) return null;
+    return OnlineAttendanceStudent(
+      studentId: id,
+      name: _str(j['name'] ?? j['full_name']),
+      secondsOnline: _int(j['seconds_online'] ?? j['seconds']) ?? 0,
+      suggested: _str(j['suggested']).isEmpty ? null : _str(j['suggested']),
+      feeHold: j['fee_hold'] == true,
+    );
+  }
+
+  @override
+  List<Object?> get props => [studentId, name, secondsOnline, suggested, feeHold];
+}
+
+class OnlineUnmatched extends Equatable {
+  const OnlineUnmatched(
+      {required this.id, required this.displayName, required this.seconds,
+      this.matchedTo});
+  final String id, displayName;
+  final int seconds;
+  final String? matchedTo;
+
+  static OnlineUnmatched? tryParse(Object? value) {
+    final j = _map(value);
+    final id = j == null ? null : _str(j['id']);
+    if (id == null || id.isEmpty) return null;
+    return OnlineUnmatched(
+        id: id,
+        displayName: _str(j['display_name']),
+        seconds: _int(j['seconds']) ?? 0,
+        matchedTo: _str(j['matched_to']));
+  }
+
+  @override
+  List<Object?> get props => [id, displayName, seconds, matchedTo];
+}
+
+class OnlineAttendancePrefill extends Equatable {
+  const OnlineAttendancePrefill(
+      {required this.classId,
+      required this.classDate,
+      required this.students,
+      required this.unmatched});
+  final String classId, classDate;
+  final List<OnlineAttendanceStudent> students;
+  final List<OnlineUnmatched> unmatched;
+
+  static OnlineAttendancePrefill fromJson(Map<String, dynamic> j) {
+    final c = _map(j['class']);
+    return OnlineAttendancePrefill(
+      classId: _str(c['id']),
+      classDate: _str(c['date']),
+      students: [
+        for (final s in _maps(j['students']))
+          if (OnlineAttendanceStudent.tryParse(s) case final row?) row,
+      ],
+      unmatched: [
+        for (final u in _maps(j['unmatched']))
+          if (OnlineUnmatched.tryParse(u) case final row?) row,
+      ],
+    );
+  }
+
+  @override
+  List<Object?> get props => [classId, classDate, students, unmatched];
 }
 
 // ── desk and placement (#56) ───────────────────────────────────────────────
@@ -1161,6 +1446,35 @@ class LinkCandidate extends Equatable {
   @override
   List<Object?> get props =>
       [studentId, name, admissionNumber, course, batch, phoneMasked];
+}
+
+class FeePlanPending extends Equatable {
+  const FeePlanPending({
+    required this.admissionId,
+    required this.admissionNumber,
+    required this.studentName,
+    required this.admissionChannel,
+    this.createdAt,
+  });
+  final String admissionId, admissionNumber, studentName, admissionChannel;
+  final DateTime? createdAt;
+
+  static FeePlanPending? tryParse(Object? value) {
+    final j = _map(value);
+    final id = j == null ? null : _str(j['admission_id'] ?? j['id']);
+    if (id == null || id.isEmpty) return null;
+    return FeePlanPending(
+      admissionId: id,
+      admissionNumber: _str(j['admission_number']),
+      studentName: _str(j['student_name']),
+      admissionChannel: _str(j['admission_channel']),
+      createdAt: _date(j['created_at']),
+    );
+  }
+
+  @override
+  List<Object?> get props =>
+      [admissionId, admissionNumber, studentName, admissionChannel, createdAt];
 }
 
 class LinkRequest extends Equatable {
@@ -1304,12 +1618,16 @@ class PlacementVerification extends Equatable {
     required this.hasProof,
     required this.studentCall,
     required this.companyCall,
+    this.proofUrl,
   });
   final String id, source, status;
   final String? studentName, company, role;
   final DateTime? createdAt, studentCall, companyCall;
   final int ageDays;
   final bool flagged, hasProof;
+
+  /// The secure proof link the server returns, when it sends one.
+  final String? proofUrl;
 
   static PlacementVerification? tryParse(Object? value) {
     final j = _map(value);
@@ -1328,6 +1646,7 @@ class PlacementVerification extends Equatable {
       hasProof: j['has_proof'] == true,
       studentCall: _date(j['student_call']),
       companyCall: _date(j['company_call']),
+      proofUrl: _str(j['proof_url'] ?? j['proof_document_url']),
     );
   }
 
@@ -1345,6 +1664,7 @@ class PlacementVerification extends Equatable {
         hasProof,
         studentCall,
         companyCall,
+        proofUrl,
       ];
 }
 

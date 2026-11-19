@@ -280,6 +280,37 @@ class TeamStage2RemoteDataSource with DioExecutor {
         bodyOf(res);
       });
 
+  Future<void> createCard(Map<String, dynamic> body, {String? key}) =>
+      guard(() async {
+        final res = await _dio.post<Object?>('/social/cards',
+            data: body, options: _opts(TeamModule.social, key: key));
+        bodyOf(res);
+      });
+
+  Future<List<SocialCardEvent>> cardEvents(String id) => guard(() async {
+        final res = await _dio.get<Object?>('/social/cards/$id/events',
+            options: _opts(TeamModule.social));
+        final body = _map(bodyOf(res));
+        return [
+          for (final e in (body['events'] as List? ?? const []))
+            if (SocialCardEvent.tryParse(e) case final event?) event,
+        ];
+      });
+
+  Future<void> markShot(String shootId, {String? key}) => guard(() async {
+        final res = await _dio.post<Object?>('/social/shoots/$shootId/shot',
+            options: _opts(TeamModule.social, key: key));
+        bodyOf(res);
+      });
+
+  Future<void> updateAccount(String id, Map<String, dynamic> patch,
+          {String? key}) =>
+      guard(() async {
+        final res = await _dio.patch<Object?>('/social/accounts/$id',
+            data: patch, options: _opts(TeamModule.social, key: key));
+        bodyOf(res);
+      });
+
   Future<List<SocialShoot>> shoots({String? from, String? to}) =>
       guard(() async {
         final res = await _dio.get<Object?>('/social/shoots',
@@ -303,9 +334,8 @@ class TeamStage2RemoteDataSource with DioExecutor {
       guard(() async {
         final res = await _dio.post<Object?>('/social/free-slots',
             data: {
-              'from': from,
               'minutes': minutes,
-              'employees': employeeIds,
+              'people': employeeIds,
             },
             options: _opts(TeamModule.social));
         final body = _map(bodyOf(res));
@@ -330,6 +360,49 @@ class TeamStage2RemoteDataSource with DioExecutor {
           for (final a in (body['accounts'] as List? ?? const []))
             if (SocialAccount.tryParse(a) case final account?) account,
         ];
+      });
+
+  // ── online classes (#132) ────────────────────────────────────────────────
+
+  Future<List<OnlineClass>> onlineClassesToday() => guard(() async {
+        final res = await _dio.get<Object?>('/online-classes/today',
+            options: _opts(null));
+        final body = _map(bodyOf(res));
+        return [
+          for (final c in (body['classes'] as List? ?? const []))
+            if (OnlineClass.tryParse(c) case final row?) row,
+        ];
+      });
+
+  Future<List<OnlineClass>> onlineClassesForBatch(String batchId) =>
+      guard(() async {
+        final res = await _dio.get<Object?>('/online-classes/batch/$batchId',
+            options: _opts(null));
+        final body = _map(bodyOf(res));
+        return [
+          for (final c in (body['classes'] as List? ?? const []))
+            if (OnlineClass.tryParse(c) case final row?) row,
+        ];
+      });
+
+  Future<OnlineAttendancePrefill> onlineAttendance(String classId) =>
+      guard(() async {
+        final res = await _dio.get<Object?>(
+            '/online-classes/$classId/attendance',
+            options: _opts(null));
+        return OnlineAttendancePrefill.fromJson(_map(bodyOf(res)));
+      });
+
+  Future<void> matchOnlineAttendance(String classId,
+          {required String unmatchedId,
+          required String studentId,
+          String? key}) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+            '/online-classes/$classId/attendance/match',
+            data: {'unmatched_id': unmatchedId, 'student_id': studentId},
+            options: _opts(null, key: key));
+        bodyOf(res);
       });
 
   // ── student desk (#56) ──────────────────────────────────────────────────
@@ -391,6 +464,27 @@ class TeamStage2RemoteDataSource with DioExecutor {
               'reason': reason ?? 'Linked from the Team app',
             },
             options: _opts(TeamModule.desk, key: key));
+        bodyOf(res);
+      });
+
+  Future<List<FeePlanPending>> feePlanPending() => guard(() async {
+        final res = await _dio.get<Object?>('/admissions/fee-plan-pending',
+            options: _opts(null));
+        final body = _map(bodyOf(res));
+        return [
+          for (final a in (body['admissions'] as List? ?? const []))
+            if (FeePlanPending.tryParse(a) case final row?) row,
+        ];
+      });
+
+  Future<void> setFeePlan(String admissionId,
+          List<Map<String, dynamic>> installments,
+          {String? key}) =>
+      guard(() async {
+        final res = await _dio.put<Object?>(
+            '/admissions/$admissionId/installment-plan',
+            data: {'installments': installments},
+            options: _opts(null, key: key));
         bodyOf(res);
       });
 
@@ -500,6 +594,27 @@ class TeamStage2RemoteDataSource with DioExecutor {
           for (final r in (body['rows'] as List? ?? const []))
             if (PlacementVerification.tryParse(r) case final row?) row,
         ];
+      });
+
+  Future<String> placementProofUrl(String id) => guard(() async {
+        final res = await _dio.get<Object?>(
+            '/team/placement/verifications/$id/proof',
+            options: _opts(TeamModule.placement));
+        final url = _map(bodyOf(res))['url'];
+        if (url is! String || url.isEmpty) throw const ParseFailure();
+        return url;
+      });
+
+  Future<String> revealPlacement(String id,
+          {required String kind, String? key}) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+            '/team/placement/verifications/$id/reveal',
+            data: {'kind': kind},
+            options: _opts(TeamModule.placement, key: key));
+        final phone = _map(bodyOf(res))['phone'];
+        if (phone is! String || phone.isEmpty) throw const ParseFailure();
+        return phone;
       });
 
   Future<void> placementCall(String id,
@@ -618,8 +733,18 @@ class TeamStage2RemoteDataSource with DioExecutor {
 
   // ── test marks (#57) ────────────────────────────────────────────────────
 
-  Future<List<BatchTest>> batchTests(String batchId) => guard(() async {
-        final res = await _dio.get<Object?>('/test-scores',
+  Future<List<BatchTest>> batchTests(String batchId) async {
+    try {
+      return await _batchTestsAt('/staff/test-scores', batchId);
+    } on NotFoundFailure {
+      // The plan's path first; the older Scheduler path while #132 is open.
+      return _batchTestsAt('/test-scores', batchId);
+    }
+  }
+
+  Future<List<BatchTest>> _batchTestsAt(String path, String batchId) =>
+      guard(() async {
+        final res = await _dio.get<Object?>(path,
             queryParameters: {'batch_id': batchId},
             options: _opts(TeamModule.social));
         final body = bodyOf(res);
@@ -633,9 +758,18 @@ class TeamStage2RemoteDataSource with DioExecutor {
         ];
       });
 
-  Future<void> saveTest(Map<String, dynamic> body, {String? key}) =>
+  Future<void> saveTest(Map<String, dynamic> body, {String? key}) async {
+    try {
+      await _saveTestAt('/staff/test-scores', body, key: key);
+    } on NotFoundFailure {
+      await _saveTestAt('/test-scores', body, key: key);
+    }
+  }
+
+  Future<void> _saveTestAt(String path, Map<String, dynamic> body,
+          {String? key}) =>
       guard(() async {
-        final res = await _dio.post<Object?>('/test-scores',
+        final res = await _dio.post<Object?>(path,
             data: body, options: _opts(null, key: key));
         bodyOf(res);
       });

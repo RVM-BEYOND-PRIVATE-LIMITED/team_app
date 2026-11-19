@@ -1110,6 +1110,25 @@ class EssRemoteDataSource with DioExecutor {
             ],
           }));
 
+  Future<MeetAttendance> meetAttendance(
+          {required String batchId, required String date}) =>
+      guard(() async => MeetAttendance.fromJson(_body(await _dio.get(
+          '/me/batches/$batchId/meet-attendance',
+          queryParameters: {'date': date}))));
+
+  Future<void> saveMeetAttendance({
+    required String batchId,
+    required String date,
+    required Map<String, bool> present,
+  }) =>
+      guard(() async => _dio.post('/me/batches/$batchId/meet-attendance', data: {
+            'date': date,
+            'attendance': [
+              for (final entry in present.entries)
+                {'student_id': entry.key, 'present': entry.value},
+            ],
+          }));
+
   Future<ClassRosterStudent> updateClassRemark({
     required String batchId,
     required String date,

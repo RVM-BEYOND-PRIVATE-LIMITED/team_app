@@ -9,6 +9,7 @@ import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
+import '../stage2/stage2_shared.dart';
 
 /// Phase 2D, H7: the faculty "my day" — today's sessions (owned or covered), the indicators card
 /// and the remarks still due. Backend: `GET /api/ess/me/faculty-day`.
@@ -24,6 +25,7 @@ class _FacultyDayScreenState extends State<FacultyDayScreen> {
   bool _loading = true;
   Failure? _failure;
   FacultyDay? _day;
+  Map<String, String> _meetLinks = const {};
 
   @override
   void initState() {
@@ -41,9 +43,23 @@ class _FacultyDayScreenState extends State<FacultyDayScreen> {
     });
     try {
       final day = await getIt<EssRepository>().facultyDay(date: _dateIso);
+      Map<String, String> links = const {};
+      try {
+        final repo = stage2RepositoryOrNull();
+        if (repo != null) {
+          final classes = await repo.onlineClassesToday();
+          links = {
+            for (final c in classes)
+              if ((c.meetLink ?? '').isNotEmpty) c.batchId: c.meetLink!,
+          };
+        }
+      } on Failure {
+        links = const {};
+      }
       if (!mounted) return;
       setState(() {
         _day = day;
+        _meetLinks = links;
         _loading = false;
       });
     } on Failure catch (f) {
@@ -151,10 +167,10 @@ class _FacultyDayScreenState extends State<FacultyDayScreen> {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if ((s.meetLink ?? '').isNotEmpty)
+                      if ((_meetLinks[s.id] ?? s.meetLink ?? '').isNotEmpty)
                         TextButton(
                           onPressed: () async {
-                            final link = s.meetLink!;
+                            final link = _meetLinks[s.id] ?? s.meetLink!;
                             await launchUrl(Uri.parse(link),
                                 mode: LaunchMode.externalApplication);
                           },

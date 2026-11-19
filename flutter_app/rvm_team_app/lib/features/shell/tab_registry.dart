@@ -1,4 +1,3 @@
-import 'package:domain/domain.dart';
 import 'package:flutter/material.dart';
 
 import '../../auth/team_permissions.dart';
@@ -74,9 +73,7 @@ final List<TeamTabSpec> teamTabRegistry = [
   TeamTabSpec(
     id: 'crm',
     moduleTab: true,
-    visible: (v) =>
-        v.modules.contains(TeamModule.crm) &&
-        v.role == AppRole.salesExecutive,
+    visible: (v) => v.canUseModule(TeamModule.crm),
     tab: (_) => const TeamTab(
       id: 'crm',
       label: 'CRM',
@@ -88,11 +85,13 @@ final List<TeamTabSpec> teamTabRegistry = [
   ),
   // Priority tasks are a Scheduler read; an attendance-only punch token is
   // refused there. The Inbox tab is for portal sign-ins. Teaching roles use it
-  // to mark their batches instead (KP, 27 Oct). The sales workspace refuses
-  // both reads (#50).
+  // to mark their batches instead (KP, 27 Oct). A role that can read neither
+  // gets no tab: HR and placement have their own modules, not a refused Inbox.
   TeamTabSpec(
     id: 'inbox',
-    visible: (v) => !v.attendance && v.perms.canSeeInbox,
+    visible: (v) =>
+        !v.attendance &&
+        (v.perms.canSeeFacultyWork || v.perms.canSeePriorityTasks),
     tab: (v) {
       final teaching = v.perms.canSeeFacultyWork;
       return TeamTab(
@@ -107,7 +106,7 @@ final List<TeamTabSpec> teamTabRegistry = [
   TeamTabSpec(
     id: 'tasks',
     moduleTab: true,
-    visible: (v) => v.modules.contains(TeamModule.tasks),
+    visible: (v) => v.canUseModule(TeamModule.tasks),
     tab: (_) => const TeamTab(
       id: 'tasks',
       label: 'Tasks',
@@ -119,7 +118,7 @@ final List<TeamTabSpec> teamTabRegistry = [
   TeamTabSpec(
     id: 'social',
     moduleTab: true,
-    visible: (v) => v.modules.contains(TeamModule.social),
+    visible: (v) => v.canUseModule(TeamModule.social),
     tab: (_) => const TeamTab(
       id: 'social',
       label: 'Social',

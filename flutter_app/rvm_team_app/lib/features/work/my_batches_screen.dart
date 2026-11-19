@@ -1,12 +1,15 @@
 import 'package:core_bloc/core_bloc.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models.dart';
+import '../../domain/team_stage2_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
+import '../stage2/stage2_shared.dart';
 
 /// The batches the signed-in faculty/HOD teaches (`GET /api/batches` — the
 /// server already filters to the caller's own batches).
@@ -49,6 +52,27 @@ class _BatchesViewState extends State<_BatchesView> {
   String _status = 'all';
   _Sort _sort = _Sort.newest;
   final _search = TextEditingController();
+  Map<String, OnlineClass> _online = const {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOnline();
+  }
+
+  Future<void> _loadOnline() async {
+    final repo = stage2RepositoryOrNull();
+    if (repo == null) return;
+    try {
+      final classes = await repo.onlineClassesToday();
+      if (!mounted) return;
+      setState(() {
+        _online = {for (final c in classes) c.batchId: c};
+      });
+    } catch (_) {
+      // Batches still open; the Join button is simply absent.
+    }
+  }
 
   @override
   void dispose() {
@@ -167,7 +191,9 @@ class _BatchesViewState extends State<_BatchesView> {
                         separatorBuilder: (_, __) =>
                             const SizedBox(height: 12),
                         itemBuilder: (context, i) =>
-                            _BatchCard(batch: shown[i]),
+                            _BatchCard(
+                                batch: shown[i],
+                                online: _online[shown[i].id]),
                       ),
               ),
             ),
@@ -378,8 +404,9 @@ class _StatusPill extends StatelessWidget {
 }
 
 class _BatchCard extends StatelessWidget {
-  const _BatchCard({required this.batch});
+  const _BatchCard({required this.batch, this.online});
   final TeamBatch batch;
+  final OnlineClass? online;
 
   /// `HH:MM:SS` → `HH:MM`; anything else passes through untouched.
   static String _hhmm(String? t) {
@@ -421,6 +448,8 @@ class _BatchCard extends StatelessWidget {
     final dates = [from, to].where((d) => d.isNotEmpty).join(' → ');
     final roll =
         batch.scheduleDays.isEmpty ? const <int>[] : batch.scheduleDays;
+    final meetLink = (online?.meetLink ?? batch.meetLink) ?? '';
+    final canJoin = meetLink.isNotEmpty && (online == null || online!.joinOpen);
 
     return Material(
       color: p.card,
@@ -555,6 +584,12 @@ class _BatchCard extends StatelessWidget {
                           fontSize: 11, color: p.muted),
                     ),
                   ),
+                  if (canJoin)
+                    TextButton(
+                      onPressed: () => launchUrl(Uri.parse(meetLink),
+                          mode: LaunchMode.externalApplication),
+                      child: const Text('Join'),
+                    ),
                   const Spacer(),
                   InkWell(
                     onTap: () => context.push('/work/batch/${batch.id}/mark',

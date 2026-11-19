@@ -1,7 +1,11 @@
 import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
+import 'package:domain/domain.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../auth/team_permissions.dart';
+import '../../bloc/team_auth_bloc.dart';
 import '../../domain/team_stage2_models.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
@@ -53,16 +57,31 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final role =
+        context.watch<TeamAuthBloc>().state.identity?.role ?? AppRole.unknown;
     return Scaffold(
       backgroundColor: p.canvas,
       appBar: AppBar(
         title: const Text('Scorecard'),
         actions: [
-          IconButton(
-              tooltip: 'Targets',
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => const TargetsScreen())),
-              icon: const Icon(Icons.flag_outlined)),
+          if (canSeeBranchScorecards(role))
+            IconButton(
+                tooltip: 'Every branch',
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const BranchScorecardsScreen())),
+                icon: const Icon(Icons.stacked_bar_chart_outlined)),
+          if (canSeeCeoScorecard(role))
+            IconButton(
+                tooltip: 'CEO scorecard',
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const CeoScorecardScreen())),
+                icon: const Icon(Icons.workspace_premium_outlined)),
+          if (canSeeTargets(role))
+            IconButton(
+                tooltip: 'Targets',
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const TargetsScreen())),
+                icon: const Icon(Icons.flag_outlined)),
         ],
       ),
       body: Column(
@@ -134,6 +153,48 @@ class _ScoreBody extends StatelessWidget {
             ),
           ),
           const SizedBox(height: RvmSpacing.sm),
+        ],
+        if (card.dropoutsAvailable) ...[
+          const SizedBox(height: RvmSpacing.md),
+          TeamSectionHeader(title: 'Dropouts this week'),
+          const SizedBox(height: RvmSpacing.sm),
+          TeamCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (card.dropouts.isEmpty)
+                  const Text('No dropouts this week.')
+                else
+                  for (final d in card.dropouts)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                          '${d.day} · ${d.reasonLabel} · admission ${d.admissionId.length > 8 ? d.admissionId.substring(0, 8) : d.admissionId}'),
+                    ),
+              ],
+            ),
+          ),
+        ],
+        if (card.overdueTasksAvailable) ...[
+          const SizedBox(height: RvmSpacing.md),
+          TeamSectionHeader(title: "HoO's overdue tasks"),
+          const SizedBox(height: RvmSpacing.sm),
+          TeamCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (card.overdueTasks.isEmpty)
+                  const Text('No overdue tasks.')
+                else
+                  for (final t in card.overdueTasks)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(
+                          '${t.title}${t.assigneeName.isEmpty ? '' : ' · ${t.assigneeName}'} · ${t.daysOverdue}d overdue'),
+                    ),
+              ],
+            ),
+          ),
         ],
       ],
     );
@@ -251,17 +312,18 @@ class _BranchScorecardsScreenState extends State<BranchScorecardsScreen> {
                   DataRow(cells: [
                     DataCell(Text(key.replaceAll('_', ' '))),
                     for (final b in card.branches)
-                      DataCell(Text(scoreValue(b.numbers.firstWhere(
-                          (n) => n.key == key,
-                          orElse: () => ScoreNumber(
-                              key: '',
-                              value: null,
-                              unit: '',
-                              target: null,
-                              better: '',
-                              state: 'none',
-                              available: false,
-                              detail: {}))))),
+                      DataCell(_ScoreCell(
+                          number: b.numbers.firstWhere(
+                              (n) => n.key == key,
+                              orElse: () => ScoreNumber(
+                                  key: '',
+                                  value: null,
+                                  unit: '',
+                                  target: null,
+                                  better: '',
+                                  state: 'none',
+                                  available: false,
+                                  detail: {})))),
                   ]),
               ],
             ),
@@ -363,5 +425,21 @@ class _TargetsScreenState extends State<TargetsScreen> {
             );
           },
         ),
+      );
+}
+
+
+class _ScoreCell extends StatelessWidget {
+  const _ScoreCell({required this.number});
+  final ScoreNumber number;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(scoreValue(number)),
+          const SizedBox(width: 4),
+          Icon(scoreIcon(number.state), size: 14, color: scoreColor(context, number.state)),
+        ],
       );
 }

@@ -1,6 +1,7 @@
 import 'package:core_bloc/core_bloc.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -215,6 +216,12 @@ class _SessionCard extends StatelessWidget {
               padding: EdgeInsets.only(right: 4),
               child: TeamPill(
                   label: 'Covered', tone: TeamPillTone.info, dense: true),
+            ),
+          if ((session.meetLink ?? '').isNotEmpty)
+            TextButton(
+              onPressed: () => launchUrl(Uri.parse(session.meetLink!),
+                  mode: LaunchMode.externalApplication),
+              child: const Text('Join'),
             ),
           TeamPill(
             label: session.marked ? 'Marked' : 'Mark',

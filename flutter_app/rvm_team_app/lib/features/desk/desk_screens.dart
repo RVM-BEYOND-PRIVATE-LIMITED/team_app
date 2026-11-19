@@ -110,6 +110,9 @@ class _DeskHomeScreenState extends State<DeskHomeScreen> {
       case 'view_requests':
         Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => const ViewRequestsScreen()));
+      case 'fee_plan_pending':
+        Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const FeePlanScreen()));
       default:
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('This queue opens on the Scheduler web.')));
@@ -132,6 +135,13 @@ class _LinkPhoneScreenState extends State<LinkPhoneScreen> {
   LinkCandidate? _picked;
   String? _error;
   bool _busy = false;
+  Future<List<LinkRequest>>? _requests;
+
+  @override
+  void initState() {
+    super.initState();
+    _requests = stage2Repository().linkRequests();
+  }
 
   @override
   void dispose() {
@@ -149,6 +159,30 @@ class _LinkPhoneScreenState extends State<LinkPhoneScreen> {
       body: ListView(
         padding: const EdgeInsets.all(RvmSpacing.md),
         children: [
+          FutureBuilder<List<LinkRequest>>(
+            future: _requests,
+            builder: (context, snapshot) {
+              final requests = snapshot.data ?? const <LinkRequest>[];
+              if (requests.isEmpty) return const SizedBox.shrink();
+              return Stage2Section(title: 'Waiting to be linked', children: [
+                for (final r in requests)
+                  TeamCard(
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(r.studentName),
+                      subtitle: Text(
+                          '${r.admissionNumber}${r.phoneMasked == null ? '' : ' · ${r.phoneMasked}'}'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () {
+                        _search.text = r.admissionNumber;
+                        _find();
+                      },
+                    ),
+                  ),
+              ]);
+            },
+          ),
+          const SizedBox(height: RvmSpacing.md),
           TextField(
             controller: _search,
             decoration: const InputDecoration(
@@ -437,4 +471,141 @@ class _ViewRequestsScreenState extends State<ViewRequestsScreen> {
       }
     }
   }
+}
+
+
+/// `/desk/fee-plan` — enter the instalment plan for an app registration.
+class FeePlanScreen extends StatefulWidget {
+  const FeePlanScreen({super.key});
+  @override
+  State<FeePlanScreen> createState() => _FeePlanScreenState();
+}
+
+class _FeePlanScreenState extends State<FeePlanScreen> {
+  final _admission = TextEditingController();
+  final _total = TextEditingController();
+  final _count = TextEditingController(text: '3');
+  DateTime _firstDue = DateTime.now();
+  bool _busy = false;
+  Future<List<FeePlanPending>>? _pending;
+
+  @override
+  void initState() {
+    super.initState();
+    _pending = stage2Repository().feePlanPending();
+  }
+
+  @override
+  void dispose() {
+    _admission.dispose();
+    _total.dispose();
+    _count.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDue() async {
+    final day = await showDatePicker(
+        context: context,
+        initialDate: _firstDue,
+        firstDate: DateTime.now().subtract(const Duration(days: 30)),
+        lastDate: DateTime.now().add(const Duration(days: 730)));
+    if (day != null && mounted) setState(() => _firstDue = day);
+  }
+
+  String _iso(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Future<void> _save() async {
+    final admissionId = _admission.text.trim();
+    final totalRupees = int.tryParse(_total.text.trim());
+    final count = int.tryParse(_count.text.trim()) ?? 0;
+    if (admissionId.isEmpty || totalRupees == null || totalRupees <= 0 || count <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Enter the admission id, total amount and instalment count.')));
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final base = totalRupees ~/ count;
+      final remainder = totalRupees % count;
+      final instalments = <Map<String, dynamic>>[
+        for (var i = 0; i < count; i++)
+          {
+            'amount': base + (i == count - 1 ? remainder : 0),
+            'due_date': _iso(
+                DateTime(_firstDue.year, _firstDue.month + i, _firstDue.day)),
+          },
+      ];
+      await stage2Repository().setFeePlan(admissionId, instalments,
+          key: 'fee-plan-${DateTime.now().microsecondsSinceEpoch}');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Fee plan saved.')));
+        Navigator.of(context).pop(true);
+      }
+    } on Failure catch (failure) {
+      if (mounted) {
+        setState(() => _busy = false);
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(failure.message)));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Fee plan')),
+        body: ListView(
+          padding: const EdgeInsets.all(RvmSpacing.md),
+          children: [
+            FutureBuilder<List<FeePlanPending>>(
+              future: _pending,
+              builder: (context, snapshot) {
+                final rows = snapshot.data ?? const <FeePlanPending>[];
+                if (rows.isEmpty) return const SizedBox.shrink();
+                return Stage2Section(title: 'Waiting for a plan', children: [
+                  for (final r in rows)
+                    TeamCard(
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(r.studentName),
+                        subtitle: Text(
+                            '${r.admissionNumber} · ${r.admissionChannel}'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () {
+                          _admission.text = r.admissionId;
+                          setState(() {});
+                        },
+                      ),
+                    ),
+                ]);
+              },
+            ),
+            const SizedBox(height: RvmSpacing.md),
+            TextField(
+                controller: _admission,
+                decoration:
+                    const InputDecoration(labelText: 'Admission id')),
+            TextField(
+                controller: _total,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Total fee (₹)')),
+            TextField(
+                controller: _count,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Instalments')),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.event_outlined),
+              title: const Text('First instalment due'),
+              subtitle: Text(_iso(_firstDue)),
+              onTap: _pickDue,
+            ),
+            const SizedBox(height: RvmSpacing.lg),
+            FilledButton(
+                onPressed: _busy ? null : _save,
+                child: const Text('Save fee plan')),
+          ],
+        ),
+      );
 }

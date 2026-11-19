@@ -24,8 +24,15 @@ class CrmCalendarScreen extends StatelessWidget {
   }
 }
 
-class _CrmCalendarView extends StatelessWidget {
+class _CrmCalendarView extends StatefulWidget {
   const _CrmCalendarView();
+
+  @override
+  State<_CrmCalendarView> createState() => _CrmCalendarViewState();
+}
+
+class _CrmCalendarViewState extends State<_CrmCalendarView> {
+  String _kind = 'week';
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +83,23 @@ class _CrmCalendarView extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.all(RvmSpacing.md),
               children: [
-                for (final day in days) ...[
+                SegmentedButton<String>(
+                  segments: const [
+                    ButtonSegment(value: 'day', label: Text('Day')),
+                    ButtonSegment(value: 'week', label: Text('Week')),
+                  ],
+                  selected: {_kind},
+                  onSelectionChanged: (v) =>
+                      setState(() => _kind = v.first),
+                ),
+                const SizedBox(height: RvmSpacing.md),
+                for (final day in days.where((day) {
+                  if (_kind != 'day') return true;
+                  final now = DateTime.now();
+                  return day.year == now.year &&
+                      day.month == now.month &&
+                      day.day == now.day;
+                })) ...[
                   Padding(
                     padding:
                         const EdgeInsets.only(bottom: RvmSpacing.sm, top: 4),

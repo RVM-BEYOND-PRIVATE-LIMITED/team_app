@@ -82,6 +82,15 @@ class TeamStage2Repository with ConnectivityGuard {
   Future<void> moveCard(String id, Map<String, dynamic> patch,
           {String? key}) =>
       _read(() => _remote.moveCard(id, patch, key: key));
+  Future<void> createCard(Map<String, dynamic> body, {String? key}) =>
+      _read(() => _remote.createCard(body, key: key));
+  Future<List<SocialCardEvent>> cardEvents(String id) =>
+      _read(() => _remote.cardEvents(id));
+  Future<void> markShot(String id, {String? key}) =>
+      _read(() => _remote.markShot(id, key: key));
+  Future<void> updateAccount(String id, Map<String, dynamic> patch,
+          {String? key}) =>
+      _read(() => _remote.updateAccount(id, patch, key: key));
   Future<List<SocialShoot>> shoots({String? from, String? to}) =>
       _read(() => _remote.shoots(from: from, to: to));
   Future<List<FreeSlot>> freeSlots({
@@ -94,6 +103,20 @@ class TeamStage2Repository with ConnectivityGuard {
   Future<void> bookShoot(Map<String, dynamic> body, {String? key}) =>
       _read(() => _remote.bookShoot(body, key: key));
   Future<List<SocialAccount>> socialAccounts() => _read(_remote.socialAccounts);
+
+  // online classes
+  Future<List<OnlineClass>> onlineClassesToday() =>
+      _read(_remote.onlineClassesToday);
+  Future<List<OnlineClass>> onlineClassesForBatch(String batchId) =>
+      _read(() => _remote.onlineClassesForBatch(batchId));
+  Future<OnlineAttendancePrefill> onlineAttendance(String classId) =>
+      _read(() => _remote.onlineAttendance(classId));
+  Future<void> matchOnlineAttendance(String classId,
+          {required String unmatchedId,
+          required String studentId,
+          String? key}) =>
+      _read(() => _remote.matchOnlineAttendance(classId,
+          unmatchedId: unmatchedId, studentId: studentId, key: key));
 
   // desk
   Future<List<DeskQueue>> deskCounts() => _read(_remote.deskCounts);
@@ -112,6 +135,12 @@ class TeamStage2Repository with ConnectivityGuard {
           requestId: requestId,
           reason: reason,
           key: key));
+  Future<List<FeePlanPending>> feePlanPending() =>
+      _read(_remote.feePlanPending);
+  Future<void> setFeePlan(String admissionId,
+          List<Map<String, dynamic>> installments,
+          {String? key}) =>
+      _read(() => _remote.setFeePlan(admissionId, installments, key: key));
   Future<List<PhoneChangeRequest>> phoneChanges() => _read(_remote.phoneChanges);
   Future<void> decidePhoneChange(String id,
           {required bool approve, required String reason, String? key}) =>
@@ -145,6 +174,11 @@ class TeamStage2Repository with ConnectivityGuard {
   Future<List<PlacementVerification>> verifications(
           {String status = 'pending'}) =>
       _read(() => _remote.verifications(status: status));
+  Future<String> placementProofUrl(String id) =>
+      _read(() => _remote.placementProofUrl(id));
+  Future<String> revealPlacement(String id,
+          {required String kind, String? key}) =>
+      _read(() => _remote.revealPlacement(id, kind: kind, key: key));
   Future<void> placementCall(String id,
           {required String kind,
           required String outcome,

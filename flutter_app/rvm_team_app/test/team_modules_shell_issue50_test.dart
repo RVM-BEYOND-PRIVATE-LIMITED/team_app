@@ -177,11 +177,14 @@ void main() {
       final bloc = TeamModulesBloc(() async => _open);
       addTearDown(bloc.close);
       final router = await pumpRouter(tester, bloc);
-      for (final prefix in _prefixes) {
+      // Tasks carries everyone's shoots (RVM App Plan 6.1/7.5), so it is the
+      // one module that is open without a reply.
+      for (final prefix in _prefixes.where((p) => p != '/tasks')) {
         expect(await open(tester, router, prefix), '/home', reason: prefix);
         expect(await open(tester, router, '$prefix/item/1'), '/home',
             reason: prefix);
       }
+      expect(await open(tester, router, '/tasks'), '/tasks');
     });
 
     testWidgets('an open module passes, the others still go home',
@@ -217,9 +220,10 @@ void main() {
       await answer(tester, bloc, const TeamModulesLoadRequested());
 
       expect(bloc.state.modules, TeamModules.none);
-      for (final prefix in _prefixes) {
+      for (final prefix in _prefixes.where((p) => p != '/tasks')) {
         expect(await open(tester, router, prefix), '/home', reason: prefix);
       }
+      expect(await open(tester, router, '/tasks'), '/tasks');
     });
 
     // A call sends the app to the background; a slow network on the refresh
@@ -276,11 +280,11 @@ void main() {
       addTearDown(bloc.close);
       final router = await pumpRouter(tester, bloc);
       await answer(tester, bloc, const TeamModulesLoadRequested());
-      expect(await open(tester, router, '/tasks'), '/home');
+      expect(await open(tester, router, '/crm'), '/home');
 
       await answer(tester, bloc, const TeamModulesRefreshRequested());
       expect(here(router), '/home');
-      expect(await open(tester, router, '/tasks'), '/tasks');
+      expect(await open(tester, router, '/crm'), '/crm');
     });
 
     // A push tap that opens the app: PushService sends its route with go()
@@ -551,12 +555,12 @@ void main() {
 
         expect(tester.takeException(), isNull);
         if (reply.key == 'open modules') {
-          // The open Tasks module adds its tab. The Sales CRM is for a sales
-          // sign-in, so an admin does not get its tab or Home card.
+          // A role issue 1 does not name keeps the server's modules: the open
+          // Tasks and CRM add their tabs, and CRM its Home card.
           expect(looks(tester), isNot(today));
           expect(find.text('Tasks'), findsWidgets);
-          expect(find.text('CRM'), findsNothing);
-          expect(find.text('Sales CRM'), findsNothing);
+          expect(find.text('CRM'), findsWidgets);
+          expect(find.text('Sales CRM'), findsWidgets);
         } else {
           expect(looks(tester), today);
         }
@@ -571,20 +575,21 @@ void main() {
       });
     }
 
-    testWidgets('an open CRM shows its tab and Home card for a sales sign-in',
+    testWidgets('a sales sign-in gets CRM and Tasks from the issue 1 rules',
         (tester) async {
       await pumpShell(tester, role: AppRole.salesExecutive);
-      final before = looks(tester);
-      expect(before, isNot(contains('CRM')));
+      expect(find.text('CRM'), findsWidgets);
+      expect(find.text('Sales CRM'), findsWidgets);
+      expect(find.text('Tasks'), findsWidgets);
       await tester.pumpWidget(const SizedBox());
 
-      final modules = registerModules(() async => _open);
+      final modules = registerModules(() async => TeamModules.none);
       await pumpShell(tester, role: AppRole.salesExecutive);
 
       expect(tester.takeException(), isNull);
       expect(find.text('CRM'), findsWidgets);
       expect(find.text('Sales CRM'), findsWidgets);
-      expect(looks(tester), isNot(before));
+      expect(find.text('Tasks'), findsWidgets);
       expect(modules.asks, [1]);
     });
 

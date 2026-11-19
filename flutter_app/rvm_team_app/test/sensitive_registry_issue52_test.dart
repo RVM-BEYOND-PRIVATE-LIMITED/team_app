@@ -137,11 +137,22 @@ void main() {
           final viewer =
               TeamViewer(role: role, attendance: attendance, caps: _caps());
           for (final tab in teamTabsFor(viewer)) {
-            expect(tab.sensitive, isFalse, reason: '$role ${tab.id}');
+            expect(tab.sensitive, tab.id == 'crm',
+                reason: '$role ${tab.id}');
           }
+          const sensitiveModuleTiles = {
+            'crm',
+            'ops',
+            'fees',
+            'desk',
+            'placement',
+            'complaints',
+          };
           for (final section in meSectionsFor(viewer)) {
             for (final tile in section.tiles) {
-              expect(tile.sensitive, isFalse, reason: '$role ${tile.id}');
+              expect(tile.sensitive,
+                  sensitiveModuleTiles.contains(tile.id),
+                  reason: '$role ${tile.id}');
             }
           }
         }

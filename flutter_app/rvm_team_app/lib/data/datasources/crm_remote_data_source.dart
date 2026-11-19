@@ -48,11 +48,15 @@ class CrmRemoteDataSource with DioExecutor {
         return CrmHome.fromJson(_map(bodyOf(res)));
       });
 
-  Future<CrmNextLead> next({CrmBucket? bucket, String? idempotencyKey}) =>
+  Future<CrmNextLead> next(
+          {CrmBucket? bucket, bool? autoDial, String? idempotencyKey}) =>
       guard(() async {
         final res = await _dio.post<Object?>(
           '/crm/dialer/next',
-          data: {if (bucket != null) 'bucket': bucket.wire},
+          data: {
+            if (bucket != null) 'bucket': bucket.wire,
+            if (autoDial != null) 'auto_dial': autoDial,
+          },
           options: _options(idempotencyKey: idempotencyKey),
         );
         return CrmNextLead.fromJson(_map(bodyOf(res)));
@@ -191,12 +195,13 @@ class CrmRemoteDataSource with DioExecutor {
   Future<CrmDisposeResult> dispose(
     int callId,
     CrmDispositionDraft draft, {
+    bool? autoDial,
     String? idempotencyKey,
   }) =>
       guard(() async {
         final res = await _dio.post<Object?>(
           '/crm/calls/$callId/dispose',
-          data: draft.toJson(),
+          data: {...draft.toJson(), if (autoDial != null) 'auto_dial': autoDial},
           options: _options(idempotencyKey: idempotencyKey),
         );
         return CrmDisposeResult.fromJson(_map(bodyOf(res)));

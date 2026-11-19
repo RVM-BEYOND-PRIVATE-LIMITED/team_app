@@ -171,6 +171,28 @@ class _MarksScreenState extends State<MarksScreen> {
         'scores': [for (final row in _rows) row.toJson()],
       }, key: 'marks-${DateTime.now().microsecondsSinceEpoch}');
       if (mounted) {
+        final low = [
+          for (final row in _rows)
+            if (!row.absent && row.marks != null && max > 0 && row.marks! < max * 0.4)
+              row.name,
+        ];
+        if (low.isNotEmpty) {
+          await showDialog<void>(
+            context: context,
+            builder: (dialog) => AlertDialog(
+              title: const Text('Low scores'),
+              content: Text(
+                  '${low.length} student${low.length == 1 ? '' : 's'} scored below 40%: '
+                  '${low.join(', ')}. The faculty and HOD alert is raised by the server.'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(dialog),
+                    child: const Text('OK')),
+              ],
+            ),
+          );
+        }
+        if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(content: Text('Marks saved.')));
         Navigator.of(context).pop();
@@ -195,19 +217,36 @@ class _MarksRow extends StatelessWidget {
   final ValueChanged<MarksRosterRow> onChanged;
   final bool next;
 
+  bool get _low =>
+      !row.absent && row.marks != null && max > 0 && row.marks! < max * 0.4;
+
   @override
   Widget build(BuildContext context) => TeamCard(
+        borderColor: _low ? Theme.of(context).colorScheme.error : null,
         child: Row(
           children: [
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(row.name,
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleSmall
-                          ?.copyWith(fontWeight: FontWeight.w700)),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(row.name,
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w700)),
+                      ),
+                      if (_low) ...[
+                        const SizedBox(width: 6),
+                        TeamPill(
+                            label: 'Low score',
+                            tone: TeamPillTone.danger,
+                            dense: true),
+                      ],
+                    ],
+                  ),
                   Text(row.admissionNumber,
                       style: Theme.of(context).textTheme.bodySmall),
                 ],

@@ -1,8 +1,12 @@
 import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
+import 'package:domain/domain.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../auth/team_permissions.dart';
+import '../../bloc/team_auth_bloc.dart';
 import '../../domain/team_stage2_models.dart';
 import '../../platform/call_launcher.dart';
 import '../../injection.dart';
@@ -32,13 +36,19 @@ class _OpsHomeScreenState extends State<OpsHomeScreen> {
 
   Future<(List<PendingCount>, BranchHealth, BranchHealthMoney?)> _loadAll() async {
     final repo = stage2Repository();
+    final role = context.read<TeamAuthBloc>().state.identity?.role ??
+        AppRole.unknown;
     final counts = await repo.pendingCounts();
     final health = await repo.branchHealth();
     BranchHealthMoney? money;
-    try {
-      money = await repo.branchHealthMoney();
-    } catch (_) {
-      money = null;
+    // An Admin Manager sees counts only, never a rupee figure (RVM App Plan
+    // 6.3/6.4): do not even ask the money route for that role.
+    if (canSeeFeeFigures(role)) {
+      try {
+        money = await repo.branchHealthMoney();
+      } catch (_) {
+        money = null;
+      }
     }
     return (counts, health, money);
   }
@@ -134,6 +144,9 @@ class _OpsHomeScreenState extends State<OpsHomeScreen> {
                                 : '${branch.attendancePct!.toStringAsFixed(1)}%'),
                             _stat('Dropouts', branch.dropouts),
                             _stat('Overdue', branch.overdueTotal),
+                            _stat('Overdue 1–30', branch.overdue1to30),
+                            _stat('Overdue 31–60', branch.overdue31to60),
+                            _stat('Overdue 60+', branch.overdueOver60),
                           ],
                         ),
                       ],
@@ -186,6 +199,8 @@ class _OpsHomeScreenState extends State<OpsHomeScreen> {
         context.push('/desk/views');
       case 'link_requests':
         context.push('/desk/link');
+      case 'fee_plan_pending':
+        context.push('/desk/fee-plan');
       case 'placement_verifications':
         context.push('/placement');
       default:

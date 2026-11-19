@@ -55,6 +55,7 @@ Future<void> startCrmCall(
   BuildContext context, {
   required int leadId,
   String origin = 'dialer',
+  bool autoDial = false,
 }) async {
   final repo = crmRepository();
   final messenger = ScaffoldMessenger.of(context);
@@ -71,7 +72,8 @@ Future<void> startCrmCall(
     if (result is CallLaunchFailure) {
       messenger.showSnackBar(SnackBar(content: Text(result.message)));
     }
-    router.push('/crm/lead/$leadId/dispose?callId=${started.callId}&origin=$origin');
+    router.push('/crm/lead/$leadId/dispose?callId=${started.callId}'
+        '&origin=$origin${autoDial ? '&autoDial=1' : ''}');
   } on Failure catch (failure) {
     messenger.showSnackBar(SnackBar(content: Text(failure.message)));
   }

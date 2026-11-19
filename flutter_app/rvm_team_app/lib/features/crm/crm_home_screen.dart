@@ -265,7 +265,9 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
 
   Future<void> _startNext(BuildContext context, {CrmBucket? bucket}) async {
     try {
-      final next = await crmRepository().next(bucket: bucket);
+      final autoDial = context.read<CrmHomeBloc>().state.autoDial;
+      final next =
+          await crmRepository().next(bucket: bucket, autoDial: autoDial);
       if (!context.mounted) return;
       final lead = next.lead;
       if (lead == null) {
@@ -275,7 +277,8 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
       }
       await startCrmCall(context,
           leadId: lead.id,
-          origin: bucket == null ? 'dialer' : 'dialer');
+          origin: bucket == null ? 'dialer' : 'dialer',
+          autoDial: autoDial);
     } catch (failure) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)

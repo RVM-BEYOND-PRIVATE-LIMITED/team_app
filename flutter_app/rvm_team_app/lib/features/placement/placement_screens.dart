@@ -1,6 +1,7 @@
 import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/team_stage2_models.dart';
@@ -33,8 +34,14 @@ class _PlacementHomeScreenState extends State<PlacementHomeScreen> {
   Future<(List<PlacementFollowup>, List<PlacementVerification>)> _loadAll() async {
     final repo = stage2Repository();
     final follows = await repo.companyFollowups();
-    final tasks = await repo.verifications();
-    return (follows, tasks);
+    final pending = await repo.verifications();
+    List<PlacementVerification> flagged = const [];
+    try {
+      flagged = await repo.verifications(status: 'flagged');
+    } on Failure {
+      flagged = const [];
+    }
+    return (follows, [...pending, ...flagged]);
   }
 
   @override
@@ -323,9 +330,27 @@ class _PlacementVerifyScreenState extends State<PlacementVerifyScreen> {
                         Text('Flagged: older than 14 days',
                             style: TextStyle(
                                 color: Theme.of(context).colorScheme.error)),
-                      Text(task.hasProof
-                          ? 'Proof attached · open in the secure viewer on the server'
-                          : 'No proof from the student'),
+                      if (task.hasProof)
+                        TextButton.icon(
+                          onPressed: () async {
+                            try {
+                              final url = task.proofUrl?.isNotEmpty == true
+                                  ? task.proofUrl!
+                                  : await stage2Repository()
+                                      .placementProofUrl(task.id);
+                              if (mounted) {
+                                await launchUrl(Uri.parse(url),
+                                    mode: LaunchMode.externalApplication);
+                              }
+                            } on Failure catch (f) {
+                              if (mounted) setState(() => _message = f.message);
+                            }
+                          },
+                          icon: const Icon(Icons.open_in_new, size: 16),
+                          label: const Text('Open proof'),
+                        )
+                      else
+                        Text('No proof from the student'),
                     ],
                   ),
                 ),
@@ -371,13 +396,25 @@ class _PlacementVerifyScreenState extends State<PlacementVerifyScreen> {
   }
 
   Future<void> _call({required String kind, required String outcome}) async {
+    if (kind == 'company') {
+      setState(() => _message =
+          'Company numbers live in Campus. Call the company from the company calling list.');
+      return;
+    }
     setState(() => _busy = true);
     try {
-      await stage2Repository().placementCall(widget.id,
-          kind: kind,
-          outcome: outcome,
-          key: 'place-call-${DateTime.now().microsecondsSinceEpoch}');
-      if (mounted) setState(() => _message = 'Call logged.');
+      final result = await getIt<CallLauncher>().dial(() =>
+          stage2Repository().revealPlacement(widget.id,
+              kind: kind,
+              key: 'place-reveal-${DateTime.now().microsecondsSinceEpoch}'));
+      if (mounted) setState(() => _message = result.message);
+      if (result is CallDialerOpened) {
+        await stage2Repository().placementCall(widget.id,
+            kind: kind,
+            outcome: outcome,
+            key: 'place-call-${DateTime.now().microsecondsSinceEpoch}');
+        if (mounted) setState(() => _message = 'Call logged.');
+      }
     } on Failure catch (failure) {
       if (mounted) setState(() => _message = failure.message);
     } finally {

@@ -2166,8 +2166,34 @@ class NotificationCategorySetting extends Equatable {
         'acknowledgements' => 'Acknowledgements',
         'polls' => 'Polls',
         'helpdesk' => 'Helpdesk',
-        _ => category,
+        'crm_callback' => 'CRM callbacks',
+        'crm_call' => 'CRM calls',
+        'crm_lead_assigned' || 'crm_lead_assign' => 'CRM lead assigned',
+        'crm_followup' || 'crm_follow_up' => 'CRM follow-ups',
+        'crm_alert' => 'CRM alerts',
+        'leave' => 'Leave',
+        'attendance' => 'Attendance',
+        'fees' => 'Fees',
+        'placement' => 'Placement',
+        'payroll' => 'Payroll',
+        'security' => 'Security',
+        _ => _humanize(category),
       };
+
+  /// A server key nobody has named yet still reads as words, never
+  /// `crm_lead_assign`.
+  static String _humanize(String key) {
+    final words = key
+        .replaceAll(RegExp(r'[_-]+'), ' ')
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.isEmpty) return key;
+    final first = words.first;
+    words[0] = first[0].toUpperCase() + first.substring(1);
+    return words.join(' ');
+  }
   factory NotificationCategorySetting.fromJson(Map<String, dynamic> j) =>
       NotificationCategorySetting(
           category: _str(j['category']) ?? '', enabled: _bool(j['enabled']));
@@ -3513,6 +3539,57 @@ class ClassRoster extends Equatable {
   @override
   List<Object?> get props =>
       [batchId, batchName, date, alreadyMarked, canEdit, students];
+}
+
+class MeetAttendanceRow extends Equatable {
+  const MeetAttendanceRow({
+    required this.studentId,
+    required this.name,
+    this.admissionNumber,
+    required this.present,
+  });
+  final String studentId, name;
+  final String? admissionNumber;
+  final bool present;
+
+  MeetAttendanceRow copyWith({bool? present}) => MeetAttendanceRow(
+      studentId: studentId,
+      name: name,
+      admissionNumber: admissionNumber,
+      present: present ?? this.present);
+
+  static MeetAttendanceRow? tryParse(Object? value) {
+    final j = _map(value);
+    if (j == null) return null;
+    final id = _str(j['student_id'] ?? j['id']) ?? '';
+    if (id.isEmpty) return null;
+    return MeetAttendanceRow(
+      studentId: id,
+      name: _str(j['name'] ?? j['full_name']) ?? '',
+      admissionNumber: _str(j['admission_number']),
+      present: _bool(j['present']),
+    );
+  }
+
+  @override
+  List<Object?> get props => [studentId, name, admissionNumber, present];
+}
+
+class MeetAttendance extends Equatable {
+  const MeetAttendance({required this.date, required this.rows});
+  final String date;
+  final List<MeetAttendanceRow> rows;
+
+  static MeetAttendance fromJson(Map<String, dynamic> j) => MeetAttendance(
+        date: _str(j['date']) ?? '',
+        rows: [
+          for (final r in _maps(j['students'] ?? j['rows']))
+            if (MeetAttendanceRow.tryParse(r) case final row?) row,
+        ],
+      );
+
+  @override
+  List<Object?> get props => [date, rows];
 }
 
 class ApprovalChainEntry extends Equatable {

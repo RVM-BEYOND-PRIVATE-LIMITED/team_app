@@ -11,10 +11,12 @@ import '../../bloc/team_auth_bloc.dart';
 import '../../bloc/team_modules_bloc.dart';
 import '../../data/repositories/ess_repository.dart';
 import '../../domain/ess_models.dart';
+import '../../domain/team_stage2_models.dart';
 import '../../injection.dart';
 import '../../widgets/secure_scope.dart';
 import '../security/sensitive_gate.dart';
 import '../../router/module_routes.dart';
+import '../stage2/stage2_shared.dart';
 import 'open_modules.dart';
 import 'tab_registry.dart';
 
@@ -47,6 +49,7 @@ class _TeamShellState extends State<TeamShell> {
   final Set<String> _opened = {'home'};
 
   late final CapabilitiesBloc _caps = getIt<CapabilitiesBloc>();
+  Future<TeamAccess>? _access;
   bool _loading = true;
   Failure? _failure;
 
@@ -176,7 +179,7 @@ class _TeamShellState extends State<TeamShell> {
     ));
     final index = _index.clamp(0, tabs.length - 1);
     final open = {..._opened, tabs[index].id};
-    return Scaffold(
+    final shell = Scaffold(
       backgroundColor: p.canvas,
       body: IndexedStack(
         index: index,
@@ -195,6 +198,68 @@ class _TeamShellState extends State<TeamShell> {
           _opened.add(tabs[i].id);
         }),
       ),
+    );
+    return _GlobalAccessGate(
+      future: _access ??= stage2RepositoryOrNull()?.access(),
+      child: shell,
+    );
+  }
+}
+
+/// One bound phone and one live session for the whole app (RVM App Plan 6.6).
+/// A failed check never blocks the app; the sensitive screens keep their own
+/// stricter gate.
+class _GlobalAccessGate extends StatelessWidget {
+  const _GlobalAccessGate({required this.future, required this.child});
+  final Future<TeamAccess>? future;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = future;
+    if (pending == null) return child;
+    return FutureBuilder<TeamAccess>(
+      future: pending,
+      builder: (context, snapshot) {
+        final access = snapshot.data;
+        if (access == null) return child;
+        if (!access.devicePending &&
+            access.sessionLive &&
+            !access.sessionSuperseded) {
+          return child;
+        }
+        return Scaffold(
+          body: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(access.devicePending
+                      ? Icons.phone_android
+                      : Icons.devices_other,
+                      size: 56),
+                  const SizedBox(height: 14),
+                  Text(access.devicePending
+                      ? 'This phone is waiting for HR'
+                      : 'Signed in on another phone'),
+                  const SizedBox(height: 8),
+                  Text(access.devicePending
+                      ? 'HR has to approve this phone before the Team app opens here.'
+                      : 'This sign-in ended when you signed in on another phone.'),
+                  const SizedBox(height: 18),
+                  TextButton(
+                    onPressed: () => context
+                        .read<TeamAuthBloc>()
+                        .add(const TeamSignedOut()),
+                    child: const Text('Sign out'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

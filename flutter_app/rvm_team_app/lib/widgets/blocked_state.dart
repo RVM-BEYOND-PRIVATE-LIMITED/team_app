@@ -33,6 +33,13 @@ enum BlockedReason {
         'Tell HR if this is wrong.',
   ),
 
+  /// This sign-in is not on the phone HR bound to the employee.
+  deviceNotBound(
+    icon: Icons.phone_disabled_outlined,
+    title: 'This phone is not approved',
+    message: 'Ask HR to approve this phone, then try again.',
+  ),
+
   /// The lead belongs to another caller (Scheduler `CRM_NOT_YOUR_LEAD`).
   notOwner(
     icon: Icons.person_off_outlined,
@@ -99,6 +106,8 @@ BlockedReason? blockedReasonFor(Object? failure) => switch (failure) {
         BlockedReason.outsideShift,
       ForbiddenFailure(code: 'DEVICE_APPROVAL_PENDING') =>
         BlockedReason.pilotOnly,
+      ForbiddenFailure(code: 'DEVICE_NOT_BOUND') =>
+        BlockedReason.deviceNotBound,
       ForbiddenFailure(code: 'SESSION_SUPERSEDED') =>
         BlockedReason.notOwner,
       ForbiddenFailure(code: 'CRM_NOT_YOUR_LEAD') => BlockedReason.notOwner,

@@ -72,6 +72,7 @@ class _CrmDispositionScreenState extends State<CrmDispositionScreen> {
         callId: widget.callId,
         lead: lead,
         remarkIdempotencyKey: IdempotencyInterceptor.newKey(),
+        autoDial: widget.autoDial,
       );
       setState(() {
         _setup = setup;
@@ -504,7 +505,7 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
         router.go('/crm');
         return;
       }
-      await startCrmCall(context, leadId: next.lead!.id);
+      await startCrmCall(context, leadId: next.lead!.id, autoDial: true);
     } on Failure catch (failure) {
       messenger.showSnackBar(SnackBar(content: Text(failure.message)));
       router.go('/crm');
