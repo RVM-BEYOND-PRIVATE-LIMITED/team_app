@@ -8,3 +8,9 @@
 - Never push local `main` to `origin/main`: that deploys. Local-only unless the
   user says otherwise.
 - Only the user may change this rule.
+
+## Builds
+
+- Do NOT build a `.apk`, run the app on a device, or start a build unless the
+  user explicitly asks. Only run analyze/tests to verify code changes.
+- Only the user may change this rule.
