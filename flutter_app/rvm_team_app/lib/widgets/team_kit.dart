@@ -12,10 +12,12 @@ import 'package:flutter/rendering.dart';
 import 'team_buttons.dart';
 import 'team_fit_text.dart';
 
-// The kit buttons (TeamPrimaryButton among them) live in team_buttons.dart;
-// every screen that imports the kit gets them from here, and TeamFitText.
+// The kit buttons (TeamPrimaryButton among them) live in team_buttons.dart
+// and the loading skeletons in team_skeleton.dart; every screen that imports
+// the kit gets them from here, and TeamFitText.
 export 'team_buttons.dart';
 export 'team_fit_text.dart';
+export 'team_skeleton.dart';
 
 /// Shared building blocks of the Team RVM app on rvm-ds@1 (team_app #156;
 /// kit components.html): white work area, soft grey cards with no border,
