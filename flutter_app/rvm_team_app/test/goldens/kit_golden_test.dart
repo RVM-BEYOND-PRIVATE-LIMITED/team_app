@@ -58,6 +58,23 @@ void main() {
           ]),
         ),
       ),
+      caption(context, 'on the shell: the surface card (.hero .card)'),
+      TeamSummaryBlock(children: [
+        TeamCard(
+          onTap: () {},
+          child: Builder(
+            builder: (context) => Row(children: [
+              const Icon(Icons.call_rounded),
+              const SizedBox(width: RvmSpacing.s3),
+              Expanded(
+                child: Text('[Next call, time]',
+                    style: Theme.of(context).textTheme.bodyMedium),
+              ),
+              const TeamPill(label: 'Due'),
+            ]),
+          ),
+        ),
+      ]),
       caption(context, 'tight card of rows, icon boxes, info rows'),
       TeamCard(
         tight: true,

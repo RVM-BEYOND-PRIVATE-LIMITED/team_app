@@ -296,6 +296,10 @@ enum TeamCardVariant {
 /// home, marks, the outcome sheet); the kit card itself has neither. The
 /// fill is a [Material], so a tap ripples on it (theme_lock_test.dart reads
 /// its colour).
+///
+/// On the shell (a TeamShellScope: the summary block, the headers) the
+/// surface card is the kit's `.hero .card`: shell-surface with on-shell
+/// words and icons (`.hero{color:var(--color-on-shell)}`).
 class TeamCard extends StatelessWidget {
   const TeamCard({
     super.key,
@@ -332,9 +336,12 @@ class TeamCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final onShell = TeamShellScope.of(context) &&
+        variant == TeamCardVariant.surface &&
+        color == null;
     final fill = color ??
         switch (variant) {
-          TeamCardVariant.surface => p.surface,
+          TeamCardVariant.surface => onShell ? p.shellSurface : p.surface,
           TeamCardVariant.highlight => p.primaryTint,
           TeamCardVariant.goodNews => p.accentTint,
           TeamCardVariant.inverse => p.inverse,
@@ -348,7 +355,9 @@ class TeamCard extends StatelessWidget {
     Widget content = Padding(
         padding: padding ?? (tight ? tightPadding : padded), child: child);
     if (variant == TeamCardVariant.inverse && color == null) {
-      content = _OnInverse(child: content);
+      content = _Recoloured(color: p.onInverse, child: content);
+    } else if (onShell) {
+      content = _Recoloured(color: p.onShell, child: content);
     }
     return Padding(
       padding: margin ?? EdgeInsets.zero,
@@ -362,29 +371,29 @@ class TeamCard extends StatelessWidget {
   }
 }
 
-/// Words and icons on the inverse card take on-secondary (`.card.inverse
-/// {color:var(--color-on-secondary)}`): the text theme, the default text
-/// style and the icon theme below are re-coloured, so a child styled from
-/// the theme reads on the dark fill.
-class _OnInverse extends StatelessWidget {
-  const _OnInverse({required this.child});
+/// Words and icons on a dark card take [color]: on-secondary on the
+/// inverse card (`.card.inverse{color:var(--color-on-secondary)}`),
+/// on-shell on the shell card (`.hero .card`). The text theme, the default
+/// text style and the icon theme below are re-coloured, so a child styled
+/// from the theme reads on the dark fill.
+class _Recoloured extends StatelessWidget {
+  const _Recoloured({required this.color, required this.child});
 
+  final Color color;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
     final theme = Theme.of(context);
     return Theme(
       data: theme.copyWith(
-        textTheme: theme.textTheme
-            .apply(bodyColor: p.onInverse, displayColor: p.onInverse),
-        iconTheme: theme.iconTheme.copyWith(color: p.onInverse),
+        textTheme: theme.textTheme.apply(bodyColor: color, displayColor: color),
+        iconTheme: theme.iconTheme.copyWith(color: color),
       ),
       child: DefaultTextStyle.merge(
-        style: TextStyle(color: p.onInverse),
+        style: TextStyle(color: color),
         child: IconTheme.merge(
-          data: IconThemeData(color: p.onInverse),
+          data: IconThemeData(color: color),
           child: child,
         ),
       ),
@@ -512,6 +521,10 @@ enum TeamPillTone {
 /// A kit pill (components.html `.pill`): 24 high, 9 px sides, Inter 12/700,
 /// fully rounded; [dense] is a smaller 20 high pill for counts and tight
 /// cells (not a kit size). The fill and words follow [tone].
+///
+/// On the shell (a TeamShellScope) the neutral pill is the kit's `.hero
+/// .pill` (shell-surface-2, on-shell words, as [TeamPillTone.onDark]) and
+/// the good-news pill `.hero .pill.good` (the yellow with dark words).
 class TeamPill extends StatelessWidget {
   const TeamPill({
     super.key,
@@ -537,9 +550,16 @@ class TeamPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final onShell = TeamShellScope.of(context);
     // (fill, words, edge). The edge is the fill (no visible border) except
     // for warning's yellow outline.
     final (bg, fg, edge) = switch (tone) {
+      TeamPillTone.neutral when onShell => (
+          p.shellSurface2,
+          p.onShell,
+          p.shellSurface2
+        ),
+      TeamPillTone.success when onShell => (p.accent, p.onAccent, p.accent),
       TeamPillTone.neutral => (p.surface2, p.text, p.surface2),
       TeamPillTone.clay => (p.primaryTint, p.text, p.primaryTint),
       TeamPillTone.orange => (p.primaryTint, p.text, p.primaryTint),
@@ -1184,10 +1204,16 @@ class TeamFieldLabel extends StatelessWidget {
   }
 }
 
-/// A thin progress bar: the orange fill on the surface-2 track, fully
+/// A thin progress bar: a text-coloured fill on the surface-2 track, fully
 /// rounded. A new [value] slides the fill there in 200 ms on the kit easing
 /// (at once under reduce motion); the first build shows the value as it is
 /// (a fill-in on first view is #157's metric work, waiting on the CEO).
+///
+/// The default fill is the text colour, not the orange: the orange is
+/// 2.30:1 on the surface-2 track, under the 3:1 a graphic needs (WCAG
+/// 1.4.11; #156 review), the same reason the icon box lost its orange
+/// icon. The kit has no progress bar; whether the orange should stay here
+/// is a question for the designer. [color] still sets the fill.
 class TeamProgressBar extends StatelessWidget {
   const TeamProgressBar(
       {super.key, required this.value, this.color, this.height = 5});
@@ -1207,7 +1233,7 @@ class TeamProgressBar extends StatelessWidget {
         builder: (context, v, _) => LinearProgressIndicator(
           value: v,
           minHeight: height,
-          color: color ?? p.primary,
+          color: color ?? p.text,
           backgroundColor: p.surface2,
         ),
       ),

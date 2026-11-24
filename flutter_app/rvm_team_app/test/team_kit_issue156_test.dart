@@ -288,6 +288,57 @@ void main() {
     });
   }
 
+  for (final dark in [false, true]) {
+    final p = dark ? RvmPalette.dark : RvmPalette.light;
+    final name = dark ? 'dark' : 'light';
+
+    testWidgets('$name: on the shell the card is .hero .card', (tester) async {
+      await _pump(
+          tester,
+          const TeamShellScope(
+            child: TeamCard(
+              child: Row(children: [
+                Icon(Icons.call_rounded),
+                Text('Calls today'),
+              ]),
+            ),
+          ),
+          dark: dark);
+      expect(_card(tester).color, p.shellSurface);
+      final words = drawnColor(tester, find.text('Calls today'));
+      expect(words, p.onShell);
+      expect(contrast(words, p.shellSurface), greaterThanOrEqualTo(4.5));
+      expect(drawnColor(tester, find.byIcon(Icons.call_rounded)), p.onShell);
+      // The other variants and a caller's colour keep their fills.
+      await _pump(
+          tester,
+          const TeamShellScope(
+              child: TeamCard(
+                  variant: TeamCardVariant.goodNews, child: Text('Paid'))),
+          dark: dark);
+      expect(_card(tester).color, p.accentTint);
+    });
+
+    testWidgets('$name: on the shell the pills are .hero .pill and .pill.good',
+        (tester) async {
+      for (final (tone, fill, words) in [
+        (TeamPillTone.neutral, p.shellSurface2, p.onShell),
+        (TeamPillTone.success, p.accent, p.onAccent),
+        (TeamPillTone.danger, p.dangerTint, p.danger),
+      ]) {
+        await _pump(
+            tester,
+            TeamShellScope(
+                child: Center(child: TeamPill(label: 'Pill', tone: tone))),
+            dark: dark);
+        expect(fillAbove(tester, find.text('Pill')), fill, reason: '$tone');
+        final c = drawnColor(tester, find.text('Pill'));
+        expect(c, words, reason: '$tone');
+        expect(contrast(c, fill), greaterThanOrEqualTo(4.5), reason: '$tone');
+      }
+    });
+  }
+
   group('TeamAvatar initials', () {
     test('one by default, two on request where the name has two words', () {
       expect(TeamAvatar.initialsOf('Rishi Ojha'), 'R');
@@ -505,12 +556,32 @@ void main() {
       expect(value(tester), closeTo(0.8, 1e-9));
     });
 
-    testWidgets('orange on the surface-2 track', (tester) async {
-      await _pump(tester, const TeamProgressBar(value: 0.5));
-      final bar = tester.widget<LinearProgressIndicator>(
-          find.byType(LinearProgressIndicator));
-      expect(bar.color, RvmPalette.light.primary);
-      expect(bar.backgroundColor, RvmPalette.light.surface2);
+    for (final dark in [false, true]) {
+      final p = dark ? RvmPalette.dark : RvmPalette.light;
+      testWidgets(
+          '${dark ? 'dark' : 'light'}: the text colour on the surface-2 '
+          'track, 3:1 or more (WCAG 1.4.11)', (tester) async {
+        await _pump(tester, const TeamProgressBar(value: 0.5), dark: dark);
+        final bar = tester.widget<LinearProgressIndicator>(
+            find.byType(LinearProgressIndicator));
+        expect(bar.color, p.text);
+        expect(bar.backgroundColor, p.surface2);
+        expect(contrast(p.text, p.surface2), greaterThanOrEqualTo(3));
+        // The orange it had: 2.30:1 on the light track (#156 review); the
+        // fill is the same role in both themes.
+        if (!dark) expect(contrast(p.primary, p.surface2), lessThan(3));
+      });
+    }
+
+    testWidgets('a colour still sets the fill', (tester) async {
+      await _pump(
+          tester, TeamProgressBar(value: 0.5, color: RvmPalette.light.inverse));
+      expect(
+          tester
+              .widget<LinearProgressIndicator>(
+                  find.byType(LinearProgressIndicator))
+              .color,
+          RvmPalette.light.inverse);
     });
   });
 }
