@@ -12,13 +12,8 @@ class SplashScreen extends StatelessWidget {
     return Scaffold(
       body: Container(
         width: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [RvmColors.ironwood, RvmColors.ironwoodEnd],
-          ),
-        ),
+        // The flat shell, which follows dark mode (#070606 there).
+        color: p.shell,
         child: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,

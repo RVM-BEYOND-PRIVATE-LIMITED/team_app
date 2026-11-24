@@ -5,9 +5,9 @@ import 'package:flutter/services.dart';
 /// The one header every bottom-tab screen wears, so Home · Inbox · Wall · Me ·
 /// My Team read as a single, finished app instead of five separate screens.
 ///
-/// It paints the brand "Ironwood" gradient full-bleed behind the status bar
-/// (with light status icons), reserves the top safe-area inset, and rounds its
-/// bottom corners. Callers pass a [title] and, optionally, an [eyebrow] line
+/// It paints the flat shell (rvm-ds@1 `shell`, which follows dark mode)
+/// full-bleed behind the status bar (with light status icons), reserves the
+/// top safe-area inset, and rounds its bottom corners. Callers pass a [title] and, optionally, an [eyebrow] line
 /// above it, a [subtitle] below it, a [leading] avatar/icon, trailing [actions]
 /// and a [footer] row (e.g. a role pill, a location or a segmented control).
 class TeamPageHeader extends StatelessWidget {
@@ -46,14 +46,10 @@ class TeamPageHeader extends StatelessWidget {
           .copyWith(statusBarColor: Colors.transparent),
       child: Container(
         width: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [RvmColors.ironwood, RvmColors.ironwoodEnd],
-          ),
+        decoration: BoxDecoration(
+          color: p.shell,
           borderRadius:
-              BorderRadius.vertical(bottom: Radius.circular(RvmRadii.xl)),
+              const BorderRadius.vertical(bottom: Radius.circular(RvmRadii.xl)),
         ),
         child: SafeArea(
           bottom: false,
@@ -212,6 +208,7 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
     final current = (maxExtent - shrinkOffset).clamp(minExtent, maxExtent);
     final expandedOpacity = (1 - t * 1.4).clamp(0.0, 1.0);
     final compactOpacity = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
+    final p = context.palette;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light
           .copyWith(statusBarColor: Colors.transparent),
@@ -222,13 +219,9 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
             children: [
               Positioned.fill(
                 child: Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [RvmColors.ironwood, RvmColors.ironwoodEnd],
-                    ),
-                    borderRadius: BorderRadius.vertical(
+                  decoration: BoxDecoration(
+                    color: p.shell,
+                    borderRadius: const BorderRadius.vertical(
                         bottom: Radius.circular(RvmRadii.xl)),
                   ),
                 ),
@@ -432,10 +425,12 @@ class TeamHeaderAction extends StatelessWidget {
           Container(
             width: 40,
             height: 40,
+            // The same translucent ring as before, from the on-shell colour
+            // (the kit's bell look is the header pass, plan step 9).
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.09),
+              color: p.onShell.withValues(alpha: 0.09),
               shape: BoxShape.circle,
-              border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+              border: Border.all(color: p.onShell.withValues(alpha: 0.10)),
             ),
             child: IconButton(
               tooltip: tooltip,
@@ -461,7 +456,7 @@ class TeamHeaderAction extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: p.secondary,
                   shape: BoxShape.circle,
-                  border: Border.all(color: RvmColors.ironwood, width: 1.5),
+                  border: Border.all(color: p.shell, width: 1.5),
                 ),
               ),
             ),
@@ -523,7 +518,7 @@ class _HeaderBack extends StatelessWidget {
         height: 38,
         margin: const EdgeInsets.only(top: 2),
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.09),
+          color: p.onShell.withValues(alpha: 0.09),
           shape: BoxShape.circle,
         ),
         child:

@@ -3,8 +3,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Files that still keep a literal colour (rvm-ds@1 flip, team_app #156):
-///  * the shell header band (the remapped `RvmColors.ironwood`) and the
-///    white content drawn on it, until the header pass (build plan step 9);
 ///  * the fixed-dark image cropper;
 ///  * medal/celebration artwork that is the same in both themes;
 ///  * the notification small-icon tint and the TEST SERVER ribbon;
@@ -12,25 +10,22 @@ import 'package:flutter_test/flutter_test.dart';
 ///
 /// The list only shrinks: a file leaves it once it has no literal left
 /// (wall_widgets, punch_screen, outcome_sheet and id_card_screen left at the
-/// flip). Every other file must use `context.palette` or `ColorScheme`: no
+/// flip; team_header, splash_screen, team_shell and bank_details_screen
+/// when their shell bands took `p.shell`). Every other file must use `context.palette` or `ColorScheme`: no
 /// `RvmColors` (its legacy names hold light values that do not follow dark
 /// mode), no `Color(0x..)`, `Color.fromARGB/fromRGBO` or `Colors.*` other
 /// than `Colors.transparent`, and no `Theme.cardColor` (read the palette).
 const _allowList = {
   'lib/app_feedback.dart',
-  'lib/features/auth/splash_screen.dart',
   'lib/features/home/home_screen.dart',
-  'lib/features/me/bank_details_screen.dart',
   'lib/features/me/profile_screen.dart',
   'lib/features/requests/approvals_screen.dart',
   'lib/features/requests/requests_screen.dart',
-  'lib/features/shell/team_shell.dart',
   'lib/main.dart',
   'lib/push/push_service.dart',
   'lib/widgets/badge_kit.dart',
   'lib/widgets/env_ribbon.dart',
   'lib/widgets/image_crop_screen.dart',
-  'lib/widgets/team_header.dart',
   'lib/widgets/team_kit.dart',
 };
 

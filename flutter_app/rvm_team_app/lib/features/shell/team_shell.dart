@@ -317,7 +317,7 @@ class _AccessError extends StatelessWidget {
                   width: 68,
                   height: 68,
                   decoration: BoxDecoration(
-                    color: RvmColors.ironwood,
+                    color: p.shell,
                     borderRadius: BorderRadius.circular(RvmRadii.lg),
                   ),
                   child:

@@ -8,7 +8,9 @@
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rvm_team_app/features/auth/splash_screen.dart';
 import 'package:rvm_team_app/widgets/team_header.dart';
+import 'package:rvm_team_app/widgets/team_kit.dart';
 
 double _contrast(Color a, Color b) {
   final la = a.computeLuminance(), lb = b.computeLuminance();
@@ -25,6 +27,23 @@ Color _drawn(WidgetTester tester, Finder finder) {
   final color = tester.widget<RichText>(rich.first).text.style?.color;
   expect(color, isNotNull, reason: '$finder draws no colour');
   return color!;
+}
+
+/// The fill of the nearest box above [finder] (a Container's colour or its
+/// BoxDecoration's), so a band or a pill is read as drawn.
+Color _fillAbove(WidgetTester tester, Finder finder) {
+  for (final e in find
+      .ancestor(of: finder, matching: find.byType(Container))
+      .evaluate()) {
+    final c = e.widget as Container;
+    final d = c.decoration;
+    if (d is BoxDecoration) {
+      expect(d.gradient, isNull, reason: 'the shell is flat (rvm-ds@1)');
+      if (d.color != null) return d.color!;
+    }
+    if (c.color != null) return c.color!;
+  }
+  throw StateError('no filled box above $finder');
 }
 
 /// [color] composited on [background] (a translucent colour reads as what
@@ -113,6 +132,90 @@ void main() {
         final off = _drawn(tester, find.byIcon(Icons.done_all_rounded));
         expect(off, p.shellMuted);
         expect(_contrast(off, p.shell), greaterThanOrEqualTo(3));
+      });
+    });
+
+    group('$name: the shell bands follow the theme', () {
+      testWidgets('page header and its collapsed band are the flat shell',
+          (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: CustomScrollView(slivers: [
+              const TeamCollapsingHeader(
+                title: 'Inbox',
+                contentHeight: 140,
+                expanded: TeamPageHeader(title: 'Inbox expanded'),
+              ),
+              SliverList.builder(
+                  itemCount: 40,
+                  itemBuilder: (_, i) =>
+                      SizedBox(height: 60, child: Text('$i'))),
+            ]),
+          ),
+        ));
+        expect(_fillAbove(tester, find.text('Inbox expanded')), p.shell);
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+        await tester.pumpAndSettle();
+        expect(find.text('Inbox expanded'), findsNothing);
+        // Collapsed, the band sits behind the compact bar (a Stack sibling).
+        final band = tester
+            .widgetList<Container>(find.descendant(
+                of: find.byType(TeamCollapsingHeader),
+                matching: find.byType(Container)))
+            .map((c) => c.decoration)
+            .whereType<BoxDecoration>()
+            .first;
+        expect(band.gradient, isNull);
+        expect(band.color, p.shell);
+      });
+
+      testWidgets('the splash is the flat shell', (tester) async {
+        await tester
+            .pumpWidget(MaterialApp(theme: theme, home: const SplashScreen()));
+        expect(_fillAbove(tester, find.text('Team RVM')), p.shell);
+      });
+
+      testWidgets('TeamPill.dark is the kit inverse pill', (tester) async {
+        await tester.pumpWidget(MaterialApp(
+            theme: theme,
+            home: const Scaffold(
+                body: Center(
+                    child: TeamPill(label: 'Paid', tone: TeamPillTone.dark)))));
+        final fill = _fillAbove(tester, find.text('Paid'));
+        expect(fill, p.inverse);
+        final words = _drawn(tester, find.text('Paid'));
+        expect(words, p.onInverse);
+        expect(_contrast(words, fill), greaterThanOrEqualTo(4.5));
+        // It stands out from the work area in both themes (the old ironwood
+        // fill was 1.03:1 on the dark work area).
+        expect(_contrast(fill, p.bg), greaterThanOrEqualTo(3));
+      });
+
+      testWidgets('the selected on-dark segment count is the shell pill',
+          (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: ColoredBox(
+              color: p.shell,
+              child: TeamSegmentedTabs(
+                labels: const ['Pending', 'Done'],
+                counts: const ['4', '9'],
+                selectedIndex: 0,
+                onChanged: (_) {},
+                onDark: true,
+              ),
+            ),
+          ),
+        ));
+        final thumb = _fillAbove(tester, find.text('Pending'));
+        expect(thumb, p.onShell);
+        final pill = _fillAbove(tester, find.text('4'));
+        expect(pill, p.shell);
+        expect(_contrast(pill, thumb), greaterThanOrEqualTo(3));
+        expect(_contrast(_drawn(tester, find.text('4')), pill),
+            greaterThanOrEqualTo(4.5));
       });
     });
   }

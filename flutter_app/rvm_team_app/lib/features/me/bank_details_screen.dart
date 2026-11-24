@@ -472,7 +472,7 @@ class _HeaderBack extends StatelessWidget {
         width: 38,
         height: 38,
         decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.09),
+          color: p.onShell.withValues(alpha: 0.09),
           shape: BoxShape.circle,
         ),
         child: Icon(Icons.arrow_back_ios_new_rounded,

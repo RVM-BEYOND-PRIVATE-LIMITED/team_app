@@ -385,8 +385,17 @@ enum TeamPillTone {
   warning,
   danger,
   info,
+
+  /// The kit's inverse pill (components.html `.pill.inv`): the dark
+  /// button's fill and words, light in dark mode.
   dark,
-  onDark
+
+  /// On the shell: a translucent on-shell fill with on-shell words.
+  onDark,
+
+  /// The shell's own pill, the same in both themes: shell fill, on-shell
+  /// words. For a light thumb on the shell (the selected on-dark segment).
+  shell
 }
 
 class TeamPill extends StatelessWidget {
@@ -421,12 +430,13 @@ class TeamPill extends StatelessWidget {
       TeamPillTone.warning => (p.warningSoft, p.warning, p.accent),
       TeamPillTone.danger => (p.dangerSoft, p.danger, p.dangerSoft),
       TeamPillTone.info => (p.infoSoft, p.info, p.infoSoft),
-      TeamPillTone.dark => (RvmColors.ironwood, p.onShell, RvmColors.ironwood),
+      TeamPillTone.dark => (p.inverse, p.onInverse, p.inverse),
       TeamPillTone.onDark => (
           Colors.white.withValues(alpha: 0.13),
           p.onShell,
           Colors.white.withValues(alpha: 0.10)
         ),
+      TeamPillTone.shell => (p.shell, p.onShell, p.shell),
     };
     final textStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
           color: fg,
@@ -713,7 +723,7 @@ class TeamSegmentedTabs extends StatelessWidget {
                           label: counts![i],
                           tone: onDark
                               ? (i == selectedIndex
-                                  ? TeamPillTone.dark
+                                  ? TeamPillTone.shell
                                   : TeamPillTone.onDark)
                               : (i == selectedIndex
                                   ? TeamPillTone.clay
