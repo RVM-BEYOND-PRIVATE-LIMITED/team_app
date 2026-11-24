@@ -15,6 +15,12 @@ import 'package:rvm_team_app/widgets/team_kit.dart';
 
 import 'support/on_shell.dart';
 
+/// The fill of TeamSegmentedTabs' sliding thumb.
+Color _thumb(WidgetTester tester) => (tester
+        .widget<DecoratedBox>(find.byKey(TeamSegmentedTabs.thumbKey))
+        .decoration as BoxDecoration)
+    .color!;
+
 /// An asset bundle with nothing in it, so TeamBrandMark shows its fallback.
 class _NoAssets extends CachingAssetBundle {
   @override
@@ -180,7 +186,9 @@ void main() {
             ),
           ),
         ));
-        final thumb = fillAbove(tester, find.text('Pending'));
+        // The thumb slides under the tabs (plan step 8), so it is a sibling
+        // of the words, not a box above them.
+        final thumb = _thumb(tester);
         expect(thumb, p.onShell);
         final pill = fillAbove(tester, find.text('4'));
         expect(pill, p.shell);
@@ -325,12 +333,13 @@ void main() {
           ),
         ));
         // Selected: shell words on the on-shell thumb.
-        final thumb = fillAbove(tester, find.text('Pending'));
+        final thumb = _thumb(tester);
         expect(thumb, p.onShell);
         expectReads(tester, find.text('Pending'),
             roles: [p.shell], background: thumb, min: 4.5);
-        // Unselected: shell-muted on the translucent track over the shell.
+        // Unselected: shell-muted on the shell-surface track.
         final track = over(fillAbove(tester, find.text('Done')), p.shell);
+        expect(track, p.shellSurface);
         expectReads(tester, find.text('Done'),
             roles: [p.shellMuted], background: track, min: 4.5);
         final count = over(fillAbove(tester, find.text('9')), track);

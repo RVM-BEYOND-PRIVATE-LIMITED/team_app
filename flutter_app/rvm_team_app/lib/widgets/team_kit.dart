@@ -7,13 +7,17 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 
+import 'team_buttons.dart';
+
 // The kit buttons (TeamPrimaryButton among them) live in team_buttons.dart;
 // every screen that imports the kit gets them from here.
 export 'team_buttons.dart';
 
-/// Shared building blocks for the Team RVM design language: warm ivory canvas,
-/// white cards with hairline sand borders, pill badges, soft icon tiles and
-/// segmented controls. Every screen uses these so the app reads as one product.
+/// Shared building blocks of the Team RVM app on rvm-ds@1 (team_app #156;
+/// kit components.html): white work area, soft grey cards with no border,
+/// pills, icon boxes and the segmented tabs. Every colour comes from
+/// `context.palette`; every screen uses these so the app reads as one
+/// product.
 
 // ── remote photos ─────────────────────────────────────────────────────────
 
@@ -262,54 +266,131 @@ class TeamScaffold extends StatelessWidget {
   }
 }
 
-/// A white card with the reference's 18px radius and hairline sand border.
+/// The kit card variants (components.html `card`; README "Cards").
+enum TeamCardVariant {
+  /// `.card`: the soft grey surface, the default.
+  surface,
+
+  /// `.card.note`: the orange tint, "something needs the user" (README
+  /// "Colours", primary-tint).
+  highlight,
+
+  /// `.card.good`: the yellow tint, good news only (paid, placed, on shift).
+  goodNews,
+
+  /// `.card.inverse`: the dark fill with on-secondary words (light in dark
+  /// mode), e.g. Home's Sales CRM card.
+  inverse,
+}
+
+/// A kit card (components.html `.card`; README "Cards: radius 18, soft grey,
+/// no border, no shadow"): radius 18, padding 16, or 8 / 16 when [tight]
+/// (`.card.tight`, a card of list rows).
+///
+/// [variant] picks the fill. [color] still overrides it and [borderColor]
+/// still draws a 1 px edge for the callers that mark a state with one (CRM
+/// home, marks, the outcome sheet); the kit card itself has neither. The
+/// fill is a [Material], so a tap ripples on it (theme_lock_test.dart reads
+/// its colour).
 class TeamCard extends StatelessWidget {
   const TeamCard({
     super.key,
     this.child,
-    this.padding = const EdgeInsets.all(RvmSpacing.md),
+    this.padding,
     this.margin,
     this.onTap,
     this.color,
     this.borderColor,
-    this.radius = RvmRadii.lg,
+    this.radius = RvmRadius.card,
+    this.variant = TeamCardVariant.surface,
+    this.tight = false,
   });
 
   final Widget? child;
-  final EdgeInsetsGeometry padding;
+
+  /// Defaults to 16 all round, or 8 / 16 when [tight].
+  final EdgeInsetsGeometry? padding;
   final EdgeInsetsGeometry? margin;
   final VoidCallback? onTap;
   final Color? color;
   final Color? borderColor;
   final double radius;
+  final TeamCardVariant variant;
+  final bool tight;
+
+  /// `.card` padding.
+  static const padded = EdgeInsets.all(RvmSpacing.md);
+
+  /// `.card.tight` padding.
+  static const tightPadding =
+      EdgeInsets.symmetric(horizontal: RvmSpacing.md, vertical: RvmSpacing.sm);
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final content = Padding(padding: padding, child: child);
+    final p = context.palette;
+    final fill = color ??
+        switch (variant) {
+          TeamCardVariant.surface => p.surface,
+          TeamCardVariant.highlight => p.primaryTint,
+          TeamCardVariant.goodNews => p.accentTint,
+          TeamCardVariant.inverse => p.inverse,
+        };
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(radius),
+      side: borderColor == null
+          ? BorderSide.none
+          : BorderSide(color: borderColor!),
+    );
+    Widget content = Padding(
+        padding: padding ?? (tight ? tightPadding : padded), child: child);
+    if (variant == TeamCardVariant.inverse && color == null) {
+      content = _OnInverse(child: content);
+    }
     return Padding(
       padding: margin ?? EdgeInsets.zero,
       child: Material(
-        color: color ?? theme.cardColor,
-        borderRadius: BorderRadius.circular(radius),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(radius),
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(radius),
-              border: Border.all(color: borderColor ?? theme.dividerColor),
-            ),
-            child: content,
-          ),
+        color: fill,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(onTap: onTap, customBorder: shape, child: content),
+      ),
+    );
+  }
+}
+
+/// Words and icons on the inverse card take on-secondary (`.card.inverse
+/// {color:var(--color-on-secondary)}`): the text theme, the default text
+/// style and the icon theme below are re-coloured, so a child styled from
+/// the theme reads on the dark fill.
+class _OnInverse extends StatelessWidget {
+  const _OnInverse({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        textTheme: theme.textTheme
+            .apply(bodyColor: p.onInverse, displayColor: p.onInverse),
+        iconTheme: theme.iconTheme.copyWith(color: p.onInverse),
+      ),
+      child: DefaultTextStyle.merge(
+        style: TextStyle(color: p.onInverse),
+        child: IconTheme.merge(
+          data: IconThemeData(color: p.onInverse),
+          child: child,
         ),
       ),
     );
   }
 }
 
-/// Section heading: an optional leading dot, a title, an optional count badge,
-/// a muted caption and a trailing action/link.
+/// Section heading (components.html `.sect`): an h3 title (Outfit 18/22
+/// 600), an optional leading dot, count pill and muted caption, and a
+/// trailing action such as a text-sm button ("History").
 class TeamSectionHeader extends StatelessWidget {
   const TeamSectionHeader({
     super.key,
@@ -329,8 +410,8 @@ class TeamSectionHeader extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final Color? dotColor;
 
-  /// Overrides the default 15px title style so narrow headers can keep the
-  /// whole title visible next to a trailing action.
+  /// Overrides the kit h3 title so narrow headers can keep the whole title
+  /// visible next to a trailing action.
   final TextStyle? titleStyle;
 
   @override
@@ -339,39 +420,45 @@ class TeamSectionHeader extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     return Padding(
       padding: padding,
-      child: Row(
+      // The title group and the trailing action share a line when they fit
+      // (`.sect{justify-content:space-between}`); when they do not (large
+      // text, a long title) the action moves under the title instead of
+      // squeezing it to nothing.
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: RvmSpacing.sm,
         children: [
-          if (dotColor != null) ...[
-            Container(
-              width: 8,
-              height: 8,
-              decoration:
-                  BoxDecoration(color: dotColor, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: RvmSpacing.sm),
-          ],
-          Flexible(
-            child: Text(title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: titleStyle ??
-                    text.titleMedium
-                        ?.copyWith(fontSize: 15, fontWeight: FontWeight.w700)),
-          ),
-          if (count != null) ...[
-            const SizedBox(width: RvmSpacing.sm),
-            TeamPill(label: count!, tone: TeamPillTone.neutral),
-          ],
-          if (caption != null) ...[
-            const SizedBox(width: RvmSpacing.sm),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            if (dotColor != null) ...[
+              Container(
+                width: 8,
+                height: 8,
+                decoration:
+                    BoxDecoration(color: dotColor, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: RvmSpacing.sm),
+            ],
             Flexible(
-              child: Text(caption!,
+              child: Text(title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall?.copyWith(color: p.muted)),
+                  style: titleStyle ?? RvmType.h3.copyWith(color: p.text)),
             ),
-          ],
-          const Spacer(),
+            if (count != null) ...[
+              const SizedBox(width: RvmSpacing.sm),
+              TeamPill(label: count!, tone: TeamPillTone.neutral),
+            ],
+            if (caption != null) ...[
+              const SizedBox(width: RvmSpacing.sm),
+              Flexible(
+                child: Text(caption!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: text.bodySmall?.copyWith(color: p.textMuted)),
+              ),
+            ],
+          ]),
           if (trailing != null) trailing!,
         ],
       ),
@@ -381,20 +468,36 @@ class TeamSectionHeader extends StatelessWidget {
 
 // ── pills & badges ────────────────────────────────────────────────────────
 
+/// A pill's meaning (#156 "Colour meanings"; kit components.html `pill`;
+/// build plan 3 "Pills").
 enum TeamPillTone {
+  /// `.pill`: surface-2 with text-coloured words.
   neutral,
+
+  /// The old clay accent: the orange tint with text-coloured words (never
+  /// orange words, README rule 2).
   clay,
+
+  /// The orange tint with text-coloured words.
   orange,
+
+  /// Good news (`.pill.good`): the yellow tint, dark words.
   success,
+
+  /// Warning: dark words with a yellow outline (#156 "Colour meanings").
   warning,
+
+  /// Bad (`.pill.badp`): crimson on its tint.
   danger,
+
+  /// Information: the kit's grey (`info`) on surface-2.
   info,
 
   /// The kit's inverse pill (components.html `.pill.inv`): the dark
   /// button's fill and words, light in dark mode.
   dark,
 
-  /// On the shell: a translucent on-shell fill with on-shell words.
+  /// On the shell (`.hero .pill`): shell-surface-2 with on-shell words.
   onDark,
 
   /// The shell's own pill, the same in both themes: shell fill, on-shell
@@ -402,6 +505,9 @@ enum TeamPillTone {
   shell
 }
 
+/// A kit pill (components.html `.pill`): 24 high, 9 px sides, Inter 12/700,
+/// fully rounded; [dense] is a smaller 20 high pill for counts and tight
+/// cells (not a kit size). The fill and words follow [tone].
 class TeamPill extends StatelessWidget {
   const TeamPill({
     super.key,
@@ -418,69 +524,68 @@ class TeamPill extends StatelessWidget {
   final bool dot;
   final bool dense;
 
+  /// `.pill{height:24px}`.
+  static const height = 24.0;
+
+  /// The [dense] pill's height.
+  static const denseHeight = 20.0;
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final (bg, fg, border) = switch (tone) {
-      TeamPillTone.neutral => (p.card, p.muted, p.line),
-      // The kit's colour meanings (build plan 2.2 and 3, "Pills"): good is
-      // the yellow tint with dark text, warning dark text with a yellow
-      // outline, bad crimson on its tint, info grey, orange the primary
-      // tint with dark text (never orange text). The full pill restyle is
-      // build plan step 8.
-      TeamPillTone.clay => (p.cardElevated, p.text, p.cardElevated),
+    // (fill, words, edge). The edge is the fill (no visible border) except
+    // for warning's yellow outline.
+    final (bg, fg, edge) = switch (tone) {
+      TeamPillTone.neutral => (p.surface2, p.text, p.surface2),
+      TeamPillTone.clay => (p.primaryTint, p.text, p.primaryTint),
       TeamPillTone.orange => (p.primaryTint, p.text, p.primaryTint),
       TeamPillTone.success => (p.successSoft, p.success, p.successSoft),
-      TeamPillTone.warning => (p.warningSoft, p.warning, p.accent),
-      TeamPillTone.danger => (p.dangerSoft, p.danger, p.dangerSoft),
-      TeamPillTone.info => (p.infoSoft, p.info, p.infoSoft),
+      TeamPillTone.warning => (p.bg, p.text, p.accent),
+      TeamPillTone.danger => (p.dangerTint, p.danger, p.dangerTint),
+      TeamPillTone.info => (p.surface2, p.info, p.surface2),
       TeamPillTone.dark => (p.inverse, p.onInverse, p.inverse),
-      TeamPillTone.onDark => (
-          Colors.white.withValues(alpha: 0.13),
-          p.onShell,
-          Colors.white.withValues(alpha: 0.10)
-        ),
+      TeamPillTone.onDark => (p.shellSurface2, p.onShell, p.shellSurface2),
       TeamPillTone.shell => (p.shell, p.onShell, p.shell),
     };
-    final textStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: fg,
-          fontSize: dense ? 9.5 : 10.5,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.1,
-        );
+    final textStyle =
+        (dense ? RvmType.pill.copyWith(fontSize: 11) : RvmType.pill)
+            .copyWith(color: fg);
     return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: dense ? 7 : 9,
-        vertical: dense ? 3 : 4.5,
-      ),
+      constraints: BoxConstraints(minHeight: dense ? denseHeight : height),
+      padding: EdgeInsets.symmetric(horizontal: dense ? 7 : 9),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: border),
+        borderRadius: BorderRadius.circular(RvmRadius.full),
+        border: Border.all(
+            color: edge, width: tone == TeamPillTone.warning ? 1.5 : 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (dot) ...[
             Container(
-              width: 5,
-              height: 5,
+              width: 6,
+              height: 6,
               decoration: BoxDecoration(color: fg, shape: BoxShape.circle),
             ),
             const SizedBox(width: 5),
           ],
           if (icon != null) ...[
-            Icon(icon, size: dense ? 10 : 12, color: fg),
+            Icon(icon, size: dense ? 11 : 13, color: fg),
             const SizedBox(width: 4),
           ],
-          Text(label, style: textStyle),
+          // Whole words before anything else: with too little room (a
+          // narrow cell at large text) the label wraps instead of
+          // overflowing. With unbounded room (a FittedBox) it is one line.
+          Flexible(child: Text(label, style: textStyle)),
         ],
       ),
     );
   }
 }
 
-/// Soft rounded-square icon tile used in cards, quick actions and sheets.
+/// The kit's icon box (components.html `.row .ic`): 40 square, radius 12,
+/// surface-2, a 20 px icon in the text colour.
 class TeamIconBadge extends StatelessWidget {
   const TeamIconBadge({
     super.key,
@@ -488,8 +593,8 @@ class TeamIconBadge extends StatelessWidget {
     this.color,
     this.background,
     this.size = 40,
-    this.iconSize = 19,
-    this.radius = 12,
+    this.iconSize = RvmSize.iconMd,
+    this.radius = RvmRadius.md,
   });
 
   final IconData icon;
@@ -501,15 +606,17 @@ class TeamIconBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    // The text colour, not the orange: an orange icon is 2.3:1 on
+    // surface-2, under the 3:1 an icon needs (WCAG 1.4.11).
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: background ?? context.palette.cardElevated,
+        color: background ?? p.surface2,
         borderRadius: BorderRadius.circular(radius),
       ),
-      child:
-          Icon(icon, size: iconSize, color: color ?? context.palette.primary),
+      child: Icon(icon, size: iconSize, color: color ?? p.text),
     );
   }
 }
@@ -554,7 +661,21 @@ class _PhotoLinkRefresherState extends State<PhotoLinkRefresher> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// Initials avatar with the reference's warm gradient ring treatment.
+/// An avatar (components.html `.avatar`): the person's photo, or their
+/// initials in Inter 800 on a disc.
+///
+/// On the shell (a TeamShellScope: the Team headers and summary block) the
+/// disc is the kit's `.avatar`, on-shell with shell-coloured letters, the
+/// same in both themes. The kit draws avatars only there; on the work area
+/// that disc would vanish (on-shell is 1.0:1 on the grey card), so it takes
+/// the work area's icon-box look instead (`.row .ic`: surface-2 with
+/// text-coloured letters).
+///
+/// One initial by default; [twoInitials] shows the first letters of the
+/// first and last words ("Rohit Kumar" -> "RK"), as the hand-drawn screens
+/// do. The default stays one initial because tests pin it
+/// (avatar_issue22_test.dart "R", profile_issue13_test.dart "T"); the
+/// screens that are drawn with two opt in.
 class TeamAvatar extends StatelessWidget {
   const TeamAvatar({
     super.key,
@@ -563,9 +684,10 @@ class TeamAvatar extends StatelessWidget {
     this.photoCacheKey,
     this.size = 44,
     this.background,
-    this.foreground = RvmColors.white,
+    this.foreground,
     this.rounded = false,
     this.radius = 14,
+    this.twoInitials = false,
   });
 
   final String name;
@@ -574,80 +696,97 @@ class TeamAvatar extends StatelessWidget {
   /// The person + stored-photo stamp; see [SafePhoto.cacheKey].
   final String? photoCacheKey;
   final double size;
+
+  /// Defaults to the on-shell disc on the shell, surface-2 elsewhere.
   final Color? background;
-  final Color foreground;
+
+  /// Defaults to shell-coloured letters on the shell, text elsewhere.
+  final Color? foreground;
   final bool rounded;
   final double radius;
+  final bool twoInitials;
+
+  /// The letters [TeamAvatar] shows for [name]: the first character
+  /// (grapheme, so a Hindi name keeps its whole first letter) of the first
+  /// word, and with [two] also of the last word when there are two or more.
+  static String initialsOf(String name, {bool two = false}) {
+    final words =
+        name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    if (words.isEmpty) return '?';
+    String first(String word) => word.characters.first.toUpperCase();
+    if (!two || words.length < 2) return first(words.first);
+    return first(words.first) + first(words.last);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final trimmed = name.trim();
-    final initial = trimmed.isEmpty ? '?' : trimmed[0].toUpperCase();
+    final p = context.palette;
+    final initials = initialsOf(name, two: twoInitials);
     final url = photoUrl;
     final hasPhoto = url != null && url.isNotEmpty;
-    final fallback = Text(
-      initial,
-      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            color: foreground,
-            fontSize: size * 0.38,
-            fontWeight: FontWeight.w700,
+    final onShell = TeamShellScope.of(context);
+    final fill = background ?? (onShell ? p.onShell : p.surface2);
+    final letters = foreground ?? (onShell ? p.shell : p.text);
+    // `.avatar`: Inter 800 at the body size on a 48 disc (15 / 48); one
+    // letter keeps the old, larger share of the disc. The disc does not
+    // grow with the text size, so large text scales the letters down to
+    // fit inside it instead of cutting them off.
+    final fallback = Padding(
+      padding: EdgeInsets.all(size * 0.14),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          initials,
+          maxLines: 1,
+          style: RvmType.body.copyWith(
+            color: letters,
+            fontSize: size * (initials.characters.length > 1 ? 15 / 48 : 0.38),
+            height: 1,
+            fontWeight: FontWeight.w800,
           ),
+        ),
+      ),
     );
     // One image path for every shape: SafePhoto. It swallows DNS/TLS/timeout
     // failures (issue13's Supabase host on issue22's profile screen) so the
     // fallback initial is always shown and nothing reaches the framework.
-    if (!hasPhoto) {
-      return Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: rounded ? BoxShape.rectangle : BoxShape.circle,
-          borderRadius: rounded ? BorderRadius.circular(radius) : null,
-          color: background ?? const Color(0xFFC67B5C),
-        ),
-        clipBehavior: rounded ? Clip.antiAlias : Clip.none,
-        alignment: Alignment.center,
-        child: fallback,
-      );
-    }
-    final image = SafePhoto(
-      url: url,
-      fallback: fallback,
-      width: size,
-      height: size,
-      cacheKey: photoCacheKey,
-    );
-    if (rounded) {
-      return Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(radius),
-          color: background ?? const Color(0xFFC67B5C),
-        ),
-        clipBehavior: Clip.antiAlias,
-        alignment: Alignment.center,
-        child: image,
-      );
-    }
+    final child = hasPhoto
+        ? SafePhoto(
+            url: url,
+            fallback: fallback,
+            width: size,
+            height: size,
+            cacheKey: photoCacheKey,
+          )
+        : fallback;
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: background ?? const Color(0xFFC67B5C),
+        shape: rounded ? BoxShape.rectangle : BoxShape.circle,
+        borderRadius: rounded ? BorderRadius.circular(radius) : null,
+        color: fill,
       ),
-      clipBehavior: Clip.none,
+      clipBehavior: Clip.antiAlias,
       alignment: Alignment.center,
-      child: ClipOval(child: image),
+      child: child,
     );
   }
 }
 
 // ── controls ──────────────────────────────────────────────────────────────
 
-/// Pill segmented control. Light by default; set [onDark] for the header
-/// variant used on Time & Leave.
+/// The kit's segmented tabs (components.html `tabs`): a pill track on the
+/// soft grey with 4 px padding, equal tabs 40 high in Inter 14/700, and a
+/// selected thumb on the white work area with the small shadow (`.tab.is-on`)
+/// that SLIDES to the tapped tab (#156 "the sliding selected tab") in
+/// 200 ms on the kit easing; under reduce motion it moves at once.
+///
+/// [onDark] is the variant for the shell (Requests and Approvals headers):
+/// the track is shell-surface, the thumb on-shell with shell words, the
+/// other tabs shell-muted. [expand] false sizes every tab to the widest
+/// label instead of filling the width (the kit's tabs are equal,
+/// `flex:1 1 0`).
 class TeamSegmentedTabs extends StatelessWidget {
   const TeamSegmentedTabs({
     super.key,
@@ -666,82 +805,118 @@ class TeamSegmentedTabs extends StatelessWidget {
   final bool onDark;
   final bool expand;
 
+  /// The sliding thumb's key, for tests.
+  static const thumbKey = ValueKey('team-segmented-thumb');
+
   @override
   Widget build(BuildContext context) {
+    if (labels.isEmpty) return const SizedBox.shrink();
     final p = context.palette;
-    final text = Theme.of(context).textTheme;
-    final track = onDark ? Colors.white.withValues(alpha: 0.13) : p.card;
-    final selected = onDark ? p.onShell : p.cardElevated;
+    final n = labels.length;
+    final selected = selectedIndex.clamp(0, n - 1);
+    final track = onDark ? p.shellSurface : p.surface;
+    final thumb = onDark ? p.onShell : p.bg;
     final selectedText = onDark ? p.shell : p.text;
-    final unselectedText = onDark ? p.shellMuted : p.muted;
+    // `.tab` words are the text colour whether selected or not; on the
+    // shell the others are shell-muted.
+    final otherText = onDark ? p.shellMuted : p.text;
+    final duration = RvmMotion.of(context, RvmMotion.base);
 
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: track,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-            color: onDark ? Colors.white.withValues(alpha: 0.08) : p.line),
-      ),
-      child: Row(
-        mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-        children: [
-          for (var i = 0; i < labels.length; i++)
-            Flexible(
-              flex: expand ? 1 : 0,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => onChanged(i),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOut,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                  decoration: BoxDecoration(
-                    color: i == selectedIndex ? selected : Colors.transparent,
-                    borderRadius: BorderRadius.circular(999),
+    Widget segment(int i) {
+      final on = i == selected;
+      final count =
+          counts != null && i < counts!.length && counts![i].isNotEmpty
+              ? counts![i]
+              : null;
+      return Semantics(
+        button: true,
+        selected: on,
+        inMutuallyExclusiveGroup: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onChanged(i),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: RvmSpacing.sm, vertical: RvmSpacing.xs),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // The label comes first: when a tab is tight (large text,
+                  // a narrow phone) it keeps most of the room and the count
+                  // scales down, so the label never disappears.
+                  Flexible(
+                    flex: 3,
+                    child: AnimatedDefaultTextStyle(
+                      duration: duration,
+                      curve: RvmMotion.curve,
+                      style: RvmType.buttonMd
+                          .copyWith(color: on ? selectedText : otherText),
+                      child: Text(labels[i],
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        labels[i],
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.labelMedium?.copyWith(
-                          color: i == selectedIndex
-                              ? selectedText
-                              : unselectedText,
-                          fontWeight: i == selectedIndex
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          fontSize: 12,
-                        ),
-                      ),
-                      if (counts != null &&
-                          i < counts!.length &&
-                          counts![i].isNotEmpty) ...[
-                        const SizedBox(width: 5),
-                        TeamPill(
-                          label: counts![i],
+                  if (count != null) ...[
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: TeamPill(
+                          label: count,
                           tone: onDark
-                              ? (i == selectedIndex
-                                  ? TeamPillTone.shell
-                                  : TeamPillTone.onDark)
-                              : (i == selectedIndex
-                                  ? TeamPillTone.clay
-                                  : TeamPillTone.neutral),
+                              ? (on ? TeamPillTone.shell : TeamPillTone.onDark)
+                              : (on ? TeamPillTone.clay : TeamPillTone.neutral),
                           dense: true,
                         ),
-                      ],
-                    ],
-                  ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    // The thumb is a sibling under the row of tabs, a 1/n wide box that
+    // AnimatedAlign slides from tab to tab.
+    Widget body = Stack(
+      children: [
+        Positioned.fill(
+          child: AnimatedAlign(
+            duration: duration,
+            curve: RvmMotion.curve,
+            alignment: Alignment(n == 1 ? 0 : -1 + 2 * selected / (n - 1), 0),
+            child: FractionallySizedBox(
+              widthFactor: 1 / n,
+              heightFactor: 1,
+              child: DecoratedBox(
+                key: thumbKey,
+                decoration: BoxDecoration(
+                  color: thumb,
+                  borderRadius: BorderRadius.circular(RvmRadius.full),
+                  boxShadow: onDark ? null : RvmShadow.sm,
                 ),
               ),
             ),
-        ],
+          ),
+        ),
+        Row(children: [
+          for (var i = 0; i < n; i++) Expanded(child: segment(i)),
+        ]),
+      ],
+    );
+    if (!expand) body = IntrinsicWidth(child: body);
+    return Container(
+      padding: const EdgeInsets.all(RvmSpacing.xs),
+      decoration: BoxDecoration(
+        color: track,
+        borderRadius: BorderRadius.circular(RvmRadius.full),
       ),
+      child: body,
     );
   }
 }
@@ -775,6 +950,10 @@ class TeamFieldLabel extends StatelessWidget {
   }
 }
 
+/// A thin progress bar: the orange fill on the surface-2 track, fully
+/// rounded. A new [value] slides the fill there in 200 ms on the kit easing
+/// (at once under reduce motion); the first build shows the value as it is
+/// (a fill-in on first view is #157's metric work, waiting on the CEO).
 class TeamProgressBar extends StatelessWidget {
   const TeamProgressBar(
       {super.key, required this.value, this.color, this.height = 5});
@@ -786,12 +965,17 @@ class TeamProgressBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(999),
-      child: LinearProgressIndicator(
-        value: value.clamp(0, 1),
-        minHeight: height,
-        color: color ?? context.palette.primary,
-        backgroundColor: p.sand,
+      borderRadius: BorderRadius.circular(RvmRadius.full),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: value.clamp(0, 1).toDouble()),
+        duration: RvmMotion.of(context, RvmMotion.base),
+        curve: RvmMotion.curve,
+        builder: (context, v, _) => LinearProgressIndicator(
+          value: v,
+          minHeight: height,
+          color: color ?? p.primary,
+          backgroundColor: p.surface2,
+        ),
       ),
     );
   }
@@ -799,7 +983,14 @@ class TeamProgressBar extends StatelessWidget {
 
 // ── rows and notices ──────────────────────────────────────────────────────
 
-/// A soft notice block (device status, warnings, hints).
+/// A notice block (device status, warnings, hints): a small kit card in
+/// the tone's fill (no kit section of its own; the fills are the kit
+/// card's: highlight, good news, the danger tint, surface), radius 16,
+/// padding 12. The icon, title and words take a colour that reads on the
+/// fill (orange is never small text or a thin icon on a light fill, README
+/// rule 2): text-coloured, crimson for danger, on-inverse or on-shell on
+/// the dark tones. Warning is the white card with the yellow outline (#156
+/// "Colour meanings").
 class TeamNotice extends StatelessWidget {
   const TeamNotice({
     super.key,
@@ -819,46 +1010,68 @@ class TeamNotice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final (bg, fg) = switch (tone) {
-      TeamPillTone.warning => (p.warningSoft, p.warning),
-      TeamPillTone.danger => (p.dangerSoft, p.danger),
-      TeamPillTone.success => (p.successSoft, p.success),
-      TeamPillTone.info => (p.infoSoft, p.info),
-      // The kit's highlight card colour ("something needs the user"), which
-      // follows dark mode; the old warm literals stayed light in dark mode,
-      // under light text.
-      TeamPillTone.orange => (p.primaryTint, p.primary),
-      _ => (p.primaryTint, p.primary),
+    // (fill, edge, icon, title, words)
+    final (bg, edge, ic, head, body) = switch (tone) {
+      TeamPillTone.warning => (p.bg, p.accent, p.text, p.text, p.textMuted),
+      TeamPillTone.danger => (
+          p.dangerTint,
+          null,
+          p.danger,
+          p.text,
+          p.textMuted
+        ),
+      TeamPillTone.success => (p.accentTint, null, p.text, p.text, p.textMuted),
+      TeamPillTone.info || TeamPillTone.neutral => (
+          p.surface,
+          null,
+          p.textMuted,
+          p.text,
+          p.textMuted
+        ),
+      TeamPillTone.dark => (
+          p.inverse,
+          null,
+          p.onInverse,
+          p.onInverse,
+          p.onInverse
+        ),
+      TeamPillTone.onDark || TeamPillTone.shell => (
+          p.shellSurface,
+          null,
+          p.onShell,
+          p.onShell,
+          p.shellMuted
+        ),
+      // clay / orange: the highlight card ("something needs the user").
+      TeamPillTone.clay || TeamPillTone.orange => (
+          p.primaryTint,
+          null,
+          p.text,
+          p.text,
+          p.textMuted
+        ),
     };
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(RvmSpacing.s3),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(RvmRadii.md),
-        border: Border.all(color: fg.withValues(alpha: 0.14)),
+        borderRadius: BorderRadius.circular(RvmRadius.lg),
+        border: edge == null ? null : Border.all(color: edge, width: 1.5),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 18, color: fg),
+          Icon(icon, size: RvmSize.iconMd, color: ic),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (title != null) ...[
-                  Text(title!,
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: p.ink)),
+                  Text(title!, style: RvmType.label.copyWith(color: head)),
                   const SizedBox(height: 2),
                 ],
-                Text(text,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: p.muted, height: 1.4)),
+                Text(text, style: RvmType.bodySm.copyWith(color: body)),
               ],
             ),
           ),
@@ -869,7 +1082,9 @@ class TeamNotice extends StatelessWidget {
   }
 }
 
-/// Label/value row used inside detail cards.
+/// Label/value row used inside detail cards: the label in body-sm muted,
+/// the value in body-sm 700 (JetBrains Mono for numbers that must line up,
+/// [mono]; kit `.mono`).
 class TeamInfoRow extends StatelessWidget {
   const TeamInfoRow(
       {super.key,
@@ -885,29 +1100,23 @@ class TeamInfoRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final valueStyle = mono
+        ? RvmType.mono.copyWith(fontSize: RvmType.bodySm.fontSize)
+        : RvmType.bodySm.copyWith(fontWeight: FontWeight.w700);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: RvmSpacing.xs),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
               child: Text(label,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: p.muted))),
+                  style: RvmType.bodySm.copyWith(color: p.textMuted))),
           const SizedBox(width: RvmSpacing.sm),
           Flexible(
             child: Text(
               value,
               textAlign: TextAlign.right,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: valueColor ?? p.ink,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures:
-                        mono ? const [FontFeature.tabularFigures()] : null,
-                    letterSpacing: mono ? 0.4 : null,
-                  ),
+              style: valueStyle.copyWith(color: valueColor ?? p.text),
             ),
           ),
         ],

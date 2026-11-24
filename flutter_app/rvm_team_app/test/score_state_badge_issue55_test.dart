@@ -147,9 +147,9 @@ void main() {
       expect(find.text('No target'), findsOneWidget);
       final colors = _paintedColors(tester);
       expect(colors.intersection(_signalColors), isEmpty);
-      // The look of every other neutral pill: the card grey, muted text and
-      // the border hairline.
-      expect(colors, containsAll([_p.card, _p.muted, _p.line]));
+      // The look of every other neutral pill, the kit's `.pill` (team_app
+      // #156, plan step 8): surface-2 with text-coloured words.
+      expect(colors, containsAll([_p.surface2, _p.text]));
     });
 
     testWidgets('an unknown server state shows no color', (tester) async {

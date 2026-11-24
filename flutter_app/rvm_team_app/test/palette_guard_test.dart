@@ -11,7 +11,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// The list only shrinks: a file leaves it once it has no literal left
 /// (wall_widgets, punch_screen, outcome_sheet and id_card_screen left at the
 /// flip; team_header, splash_screen, team_shell and bank_details_screen
-/// when their shell bands took `p.shell`). Every other file must use `context.palette` or `ColorScheme`: no
+/// when their shell bands took `p.shell`; team_kit at the kit widgets, plan
+/// step 8). Every other file must use `context.palette` or `ColorScheme`: no
 /// `RvmColors` (its legacy names hold light values that do not follow dark
 /// mode), no `Color(0x..)`, `Color.fromARGB/fromRGBO` or `Colors.*` other
 /// than `Colors.transparent`, and no `Theme.cardColor` (read the palette).
@@ -26,7 +27,6 @@ const _allowList = {
   'lib/widgets/badge_kit.dart',
   'lib/widgets/env_ribbon.dart',
   'lib/widgets/image_crop_screen.dart',
-  'lib/widgets/team_kit.dart',
 };
 
 /// Every colour token on a line: a literal, a legacy `RvmColors` constant,
