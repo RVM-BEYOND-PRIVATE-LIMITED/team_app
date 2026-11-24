@@ -7,6 +7,19 @@ import '../../bloc/team_auth_bloc.dart';
 import '../../domain/models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_kit.dart';
+
+/// The kit pill for an attendance percentage, against the 80 / 65 marks:
+/// good news (yellow tint), the yellow outline, crimson; grey with no
+/// figure. The fill tells the bands apart: since rvm-ds@1 good and warning
+/// text are the text colour (colour meanings still to confirm, build plan
+/// section 10 question 1), so 80%+ and 65-79% had become one colour.
+TeamPillTone attendanceHealthTone(double? pct) {
+  if (pct == null) return TeamPillTone.neutral;
+  if (pct >= 80) return TeamPillTone.success;
+  if (pct >= 65) return TeamPillTone.warning;
+  return TeamPillTone.danger;
+}
 
 Color _healthColor(BuildContext context, double? pct) {
     final p = context.palette;
@@ -75,7 +88,6 @@ class FacultyIndicatorsScreen extends StatelessWidget {
   }
 
   Widget _body(BuildContext context, FacultyReport? report) {
-    final p = context.palette;
     if (report == null) {
       return const AppEmpty(message: 'No attendance data for this month yet.');
     }
@@ -113,9 +125,12 @@ class FacultyIndicatorsScreen extends StatelessWidget {
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      _HealthKey(color: p.success, label: '80%+'),
-                      _HealthKey(color: p.warning, label: '65–79%'),
-                      _HealthKey(color: p.danger, label: 'Below 65%'),
+                      TeamPill(
+                          label: '80%+', tone: attendanceHealthTone(80)),
+                      TeamPill(
+                          label: '65–79%', tone: attendanceHealthTone(65)),
+                      TeamPill(
+                          label: 'Below 65%', tone: attendanceHealthTone(0)),
                     ],
                   ),
                   if (report.missingSessions > 0) ...[
@@ -147,27 +162,6 @@ class FacultyIndicatorsScreen extends StatelessWidget {
   }
 }
 
-class _HealthKey extends StatelessWidget {
-  const _HealthKey({required this.color, required this.label});
-  final Color color;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-        const SizedBox(width: 4),
-        Text(label, style: Theme.of(context).textTheme.labelSmall),
-      ],
-    );
-  }
-}
-
 class _BatchRow extends StatelessWidget {
   const _BatchRow({required this.batch});
   final FacultyBatchReport batch;
@@ -190,10 +184,10 @@ class _BatchRow extends StatelessWidget {
                 Expanded(
                     child: Text(batch.batchName,
                         style: const TextStyle(fontWeight: FontWeight.w600))),
-                Text(pct == null ? '—' : '${pct.toStringAsFixed(1)}%',
-                    style: TextStyle(
-                        color: _healthColor(context, pct),
-                        fontWeight: FontWeight.w700)),
+                // The band shows as the key's pill (attendanceHealthTone).
+                TeamPill(
+                    label: pct == null ? '—' : '${pct.toStringAsFixed(1)}%',
+                    tone: attendanceHealthTone(pct)),
               ],
             ),
             const SizedBox(height: 4),

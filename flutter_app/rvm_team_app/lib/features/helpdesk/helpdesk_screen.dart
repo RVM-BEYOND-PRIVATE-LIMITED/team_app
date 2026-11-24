@@ -9,6 +9,7 @@ import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
 import 'bloc/helpdesk_bloc.dart';
 import 'raise_ticket_sheet.dart';
 
@@ -146,34 +147,30 @@ class _TicketCard extends StatelessWidget {
   }
 }
 
+/// A ticket status as the pill shows it: its words and its kit pill.
+///
+/// The states are told apart by the pill's fill, not by a text colour:
+/// since rvm-ds@1 good and warning text are the text colour (build plan
+/// 2.2; colour meanings still to confirm, plan section 10 question 1), so
+/// Open, In progress and Resolved had become one colour. Open needs the
+/// team (the orange tint), in progress and on hold wait (the yellow
+/// outline), resolved and closed are done (the yellow tint, good news).
+(String, TeamPillTone) helpdeskStatusLook(String status) => switch (status) {
+      'open' => ('Open', TeamPillTone.orange),
+      'in_progress' => ('In progress', TeamPillTone.warning),
+      'on_hold' => ('On hold', TeamPillTone.warning),
+      'resolved' => ('Resolved', TeamPillTone.success),
+      'closed' => ('Closed', TeamPillTone.success),
+      'withdrawn' => ('Withdrawn', TeamPillTone.neutral),
+      _ => (status, TeamPillTone.neutral),
+    };
+
 class _StatusPill extends StatelessWidget {
   const _StatusPill({required this.status});
   final String status;
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    final (label, color) = switch (status) {
-      'open' => ('Open', p.text),
-      'in_progress' => ('In progress', p.warning),
-      'on_hold' => ('On hold', p.warning),
-      'resolved' => ('Resolved', p.success),
-      'closed' => ('Closed', p.success),
-      'withdrawn' => (
-          'Withdrawn',
-          Theme.of(context).colorScheme.onSurfaceVariant
-        ),
-      _ => (status, Theme.of(context).colorScheme.onSurfaceVariant),
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(999)),
-      child: Text(label,
-          style: Theme.of(context)
-              .textTheme
-              .labelSmall
-              ?.copyWith(color: color, fontWeight: FontWeight.w600)),
-    );
+    final (label, tone) = helpdeskStatusLook(status);
+    return TeamPill(label: label, tone: tone);
   }
 }

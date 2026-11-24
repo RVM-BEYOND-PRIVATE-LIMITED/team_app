@@ -7,7 +7,11 @@
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rvm_team_app/features/fees/outcome/outcome_sheet.dart';
+import 'package:rvm_team_app/features/helpdesk/helpdesk_screen.dart';
 import 'package:rvm_team_app/features/home/home_screen.dart';
+import 'package:rvm_team_app/features/my_team/my_team_screen.dart';
+import 'package:rvm_team_app/features/work/faculty_indicators_screen.dart';
 import 'package:rvm_team_app/widgets/team_kit.dart';
 
 double _contrast(Color a, Color b) {
@@ -142,6 +146,75 @@ void main() {
         // Orange is never small text (kit README rule 2).
         expect(color, isNot(p.primary), reason: '$tone');
       }
+    });
+
+    testWidgets('$theme: the chosen outcome is marked in the text colour',
+        (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: dark ? RvmTheme.dark() : RvmTheme.light(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+              child: FollowupOutcomeSheet(clock: () => DateTime(2026, 11, 13))),
+        ),
+      ));
+      await tester.tap(find.text('Answered'));
+      await tester.pumpAndSettle();
+      final card = tester.widget<TeamCard>(find.ancestor(
+          of: find.text('Answered'), matching: find.byType(TeamCard)));
+      final fill = card.color!;
+      expect(fill, p.primaryTint);
+      // The ring and the radio: 3:1 on the tint (the orange was 2.37:1).
+      final radio = tester
+          .widget<Icon>(find.byIcon(Icons.radio_button_checked_rounded))
+          .color!;
+      for (final mark in [card.borderColor!, radio]) {
+        expect(mark, p.text);
+        expect(_contrast(mark, fill), greaterThanOrEqualTo(3));
+      }
+    });
+
+    testWidgets('$theme: states told apart by colour alone have their own pill',
+        (tester) async {
+      // Since the flip good and warning text are the text colour (colour
+      // meanings to confirm, plan section 10 question 1), so these states
+      // differ by the kit pill's fill and border instead.
+      Future<(Color, Color)> look(TeamPillTone tone) async {
+        await _pump(tester, TeamPill(label: 'x', tone: tone), dark: dark);
+        final box = tester
+            .widget<Container>(find.ancestor(
+                of: find.text('x'), matching: find.byType(Container)))
+            .decoration! as BoxDecoration;
+        return (box.color!, (box.border! as Border).top.color);
+      }
+
+      for (final (what, tones) in [
+        (
+          'helpdesk Open / In progress / Resolved',
+          [
+            for (final s in ['open', 'in_progress', 'resolved'])
+              helpdeskStatusLook(s).$2
+          ]
+        ),
+        (
+          'My Team In / Done / On leave / Not in',
+          [
+            for (final s in ['in', 'done', 'on_leave', 'absent'])
+              teamTodayLook(s).$2
+          ]
+        ),
+        (
+          'attendance 80%+ / 65-79% / below 65%',
+          [
+            for (final pct in [92.0, 70.0, 40.0]) attendanceHealthTone(pct)
+          ]
+        ),
+      ]) {
+        final looks = [for (final t in tones) await look(t)];
+        expect(looks.toSet(), hasLength(looks.length), reason: what);
+      }
+      // The words stay the real ones.
+      expect(helpdeskStatusLook('in_progress').$1, 'In progress');
+      expect(teamTodayLook('on_leave').$1, 'On leave');
     });
   }
 }

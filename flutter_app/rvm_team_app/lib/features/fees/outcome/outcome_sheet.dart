@@ -338,8 +338,11 @@ class _OutcomeOption extends StatelessWidget {
         child: TeamCard(
           onTap: onTap,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          // The orange tint marks the choice; the ring and the radio are
+          // the text colour, like the theme's Radio and the kit's `.check`:
+          // orange on its own tint is 2.37:1, under the 3:1 a state needs.
           color: selected ? scheme.primaryContainer : null,
-          borderColor: selected ? scheme.primary : null,
+          borderColor: selected ? scheme.onSurface : null,
           child: Row(
             children: [
               TeamIconBadge(
@@ -363,7 +366,7 @@ class _OutcomeOption extends StatelessWidget {
                     ? Icons.radio_button_checked_rounded
                     : Icons.radio_button_unchecked_rounded,
                 size: 22,
-                color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
               ),
             ],
           ),

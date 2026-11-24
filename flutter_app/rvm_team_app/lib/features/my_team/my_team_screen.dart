@@ -184,15 +184,7 @@ class _TeamRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final scheme = Theme.of(context).colorScheme;
-    final (label, color) = switch (person.state) {
-      'in' => ('In', p.success),
-      'done' => ('Done', p.text),
-      'on_leave' => ('On leave', p.warning),
-      'week_off' => ('Week off', scheme.onSurfaceVariant),
-      'holiday' => ('Holiday', scheme.onSurfaceVariant),
-      _ => ('Not in', p.danger),
-    };
+    final (label, tone) = teamTodayLook(person.state);
     return ListTile(
       contentPadding: EdgeInsets.zero,
       onTap: () => showColleagueProfile(context, person.card),
@@ -206,7 +198,7 @@ class _TeamRow extends StatelessWidget {
       trailing: person.late
           ? Text('Late',
               style: TextStyle(color: p.danger, fontWeight: FontWeight.w600))
-          : _Chip(label: label, color: color),
+          : TeamPill(label: label, tone: tone),
     );
   }
 }
@@ -574,6 +566,21 @@ class _Avatar extends StatelessWidget {
     );
   }
 }
+
+/// Where a colleague is today, as the pill shows it: its words and its kit
+/// pill. The fill tells the states apart (since rvm-ds@1 good and warning
+/// text are the text colour, so In, Done and On leave had become one
+/// colour; colour meanings still to confirm, build plan section 10
+/// question 1): in is good news (yellow tint), on leave the yellow outline,
+/// not in crimson, the rest grey.
+(String, TeamPillTone) teamTodayLook(String state) => switch (state) {
+      'in' => ('In', TeamPillTone.success),
+      'done' => ('Done', TeamPillTone.neutral),
+      'on_leave' => ('On leave', TeamPillTone.warning),
+      'week_off' => ('Week off', TeamPillTone.info),
+      'holiday' => ('Holiday', TeamPillTone.info),
+      _ => ('Not in', TeamPillTone.danger),
+    };
 
 class _Chip extends StatelessWidget {
   const _Chip({required this.label, required this.color, this.dense = false});
