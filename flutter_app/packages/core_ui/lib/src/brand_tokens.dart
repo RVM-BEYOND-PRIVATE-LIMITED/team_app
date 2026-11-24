@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'rvm_ds_tokens.g.dart';
+
 /// Brand primitives shared across both apps. Change here => changes everywhere.
 ///
 /// Team RVM's palette is taken from the 2026 design reference: ironwood-brown
@@ -34,13 +36,20 @@ abstract final class RvmColors {
   static const infoSoft = Color(0xFFEEF2FD);
 }
 
-/// 4pt spacing scale.
+/// 4pt spacing scale. xs ... xl are the kit's space 1, 2, 4, 6 and 8; the
+/// s* names add the kit steps the old scale did not have (rvm-ds@1 `space`).
 abstract final class RvmSpacing {
   static const xs = 4.0;
   static const sm = 8.0;
   static const md = 16.0;
   static const lg = 24.0;
   static const xl = 32.0;
+
+  static const s3 = RvmDsSpace.s3; // 12
+  static const s5 = RvmDsSpace.s5; // 20
+  static const s10 = RvmDsSpace.s10; // 40
+  static const s12 = RvmDsSpace.s12; // 48
+  static const s16 = RvmDsSpace.s16; // 64
 }
 
 abstract final class RvmRadii {
@@ -49,6 +58,71 @@ abstract final class RvmRadii {
   static const md = 14.0;
   static const lg = 18.0;
   static const xl = 24.0;
+}
+
+/// rvm-ds@1 corner radii (`radius`). [RvmRadii] keeps the old values until
+/// the flip (build plan step 5).
+abstract final class RvmRadius {
+  static const sm = RvmDsRadius.sm; // 8
+  static const md = RvmDsRadius.md; // 12: list-row icon boxes
+  static const lg = RvmDsRadius.lg; // 16: fields, quick-action tiles
+  static const xl = RvmDsRadius.xl; // 22: the floating tab bar
+  static const card = RvmDsRadius.card; // 18: cards
+  static const full = RvmDsRadius.full; // pills: buttons, chips, tabs
+
+  /// Bottom corners of the summary block under the app bar (README "Shape
+  /// and size": "rounded bottom corners (26)"; components.html `.hero`).
+  static const summary = 26.0;
+}
+
+/// rvm-ds@1 sizes (`size`), in logical pixels.
+abstract final class RvmSize {
+  /// Button heights (README: 58 main action in a summary block, 52
+  /// standard, 44 secondary, 36 small).
+  static const controlSm = RvmDsSize.controlSm;
+  static const controlMd = RvmDsSize.controlMd;
+  static const controlLg = RvmDsSize.controlLg;
+  static const controlXl = RvmDsSize.controlXl;
+
+  /// Minimum tap target in the apps (`tap-min-app`).
+  static const tapMin = RvmDsSize.tapMinApp;
+
+  static const iconSm = RvmDsSize.iconSm;
+  static const iconMd = RvmDsSize.iconMd;
+  static const iconLg = RvmDsSize.iconLg;
+  static const appBar = RvmDsSize.appBar;
+  static const tabBar = RvmDsSize.tabBar;
+  static const field = RvmDsSize.field;
+}
+
+/// rvm-ds@1 shadows (`shadow`). Cards have none (README "Cards: ... no
+/// shadow"); [sm] is the selected segmented tab and the switch thumb.
+abstract final class RvmShadow {
+  static const sm = RvmDsShadow.sm;
+  static const md = RvmDsShadow.md;
+  static const lg = RvmDsShadow.lg;
+
+  /// The orange glow under the main (fade) button.
+  static const glowPrimary = RvmDsShadow.glowPrimary;
+}
+
+/// rvm-ds@1 motion (`motion`; README "Motion").
+abstract final class RvmMotion {
+  /// 120 ms: the button press.
+  static const fast = RvmDsMotion.fast;
+
+  /// 200 ms: screen changes and small state changes.
+  static const base = RvmDsMotion.base;
+
+  /// 320 ms: bottom sheets.
+  static const slow = RvmDsMotion.slow;
+
+  /// The kit easing, `cubic-bezier(.2,.8,.2,1)`.
+  static const curve = RvmDsMotion.easing;
+
+  /// "Button press: scale to 0.97 in 120 ms" (README "Motion";
+  /// components.html `.btn:active{transform:scale(.97)}`).
+  static const pressScale = 0.97;
 }
 
 /// The type scale used by the design reference. Plus Jakarta Sans is bundled in

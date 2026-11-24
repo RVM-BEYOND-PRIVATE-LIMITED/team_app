@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'brand_tokens.dart';
+import 'rvm_ds_tokens.g.dart';
 
 /// Semantic colours for the Team RVM design system.
 ///
@@ -8,9 +9,11 @@ import 'brand_tokens.dart';
 /// Screens must read a role from [RvmPalette] (or `ColorScheme`) instead of
 /// using a raw `RvmColors` constant, so Light and Dark render correctly.
 ///
-/// Light keeps the warm ivory/clay identity. Dark is built on Ironwood
-/// (`#1C0E0B`) with Forge Orange as the action colour. Both palettes are
-/// checked by `palette_contrast_test.dart` for WCAG AA body text.
+/// The original roles (canvas ... outline) still carry the warm ivory/clay
+/// look. The rvm-ds@1 kit roles (bg ... paper, team_app #156) sit beside
+/// them with the generated kit values, and the old names become aliases of
+/// the kit roles at the flip (build plan step 5). Both palettes are checked
+/// by `palette_contrast_test.dart` for WCAG AA.
 @immutable
 class RvmPalette extends ThemeExtension<RvmPalette> {
   const RvmPalette({
@@ -39,6 +42,39 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
     required this.infoSoft,
     required this.line,
     required this.outline,
+    required this.bg,
+    required this.surface2,
+    required this.text,
+    required this.textMuted,
+    required this.border,
+    required this.primaryHover,
+    required this.primaryFrom,
+    required this.primaryTo,
+    required this.primaryTint,
+    required this.inverse,
+    required this.onInverse,
+    required this.accent,
+    required this.onAccent,
+    required this.accentTint,
+    required this.onDanger,
+    required this.dangerFrom,
+    required this.dangerTo,
+    required this.dangerTint,
+    required this.focus,
+    required this.whatsapp,
+    required this.whatsappFrom,
+    required this.whatsappTo,
+    required this.onWhatsapp,
+    required this.shell,
+    required this.onShell,
+    required this.shellMuted,
+    required this.shellSurface,
+    required this.shellSurface2,
+    required this.shellBorder,
+    required this.dangerOnShell,
+    required this.photo,
+    required this.onPhoto,
+    required this.paper,
     required this.isDark,
   });
 
@@ -96,6 +132,126 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
   /// Stronger control border.
   final Color outline;
 
+  // rvm-ds@1 kit roles (team_app #156, plan 2.1). Generated values from
+  // rvm_ds_tokens.g.dart. Screens move onto these during the re-theme; the
+  // old roles above keep their values until the flip (plan step 5).
+  //
+  // Seven kit names already exist above with the old look, so they stay
+  // there until the flip: surface, primary, onPrimary and the status
+  // colours (success, warning, danger, info).
+
+  /// Working area behind cards (kit `bg`). The old [canvas] becomes an
+  /// alias of this at the flip (plan 2.2).
+  final Color bg;
+
+  /// Icon boxes, skeleton blocks, the disabled button fill (kit
+  /// `surface-2`).
+  final Color surface2;
+
+  /// All body text on [bg] and the kit surfaces (kit `text`).
+  final Color text;
+
+  /// Secondary text, captions and hints (kit `text-muted`).
+  final Color textMuted;
+
+  /// Field borders, list-row separators, outline buttons (kit `border`).
+  final Color border;
+
+  /// Pressed or hovered flat orange (kit `primary-hover`).
+  final Color primaryHover;
+
+  /// Start (left) of the orange fade (kit `primary-from`).
+  final Color primaryFrom;
+
+  /// End (right) of the orange fade (kit `primary-to`).
+  final Color primaryTo;
+
+  /// Highlight card: something needs the user (kit `primary-tint`).
+  final Color primaryTint;
+
+  /// The dark button and the inverse card (kit `secondary`; renamed
+  /// because [secondary] is already the old accent role).
+  final Color inverse;
+
+  /// Text and icons on [inverse] (kit `on-secondary`).
+  final Color onInverse;
+
+  /// Yellow: good news only (paid, placed, on shift), as a fill with
+  /// [onAccent] text (kit `accent`).
+  final Color accent;
+
+  /// Text on [accent] (kit `on-accent`).
+  final Color onAccent;
+
+  /// Good-news card and the good pill (kit `accent-tint`).
+  final Color accentTint;
+
+  /// Text and icons on the danger fade (kit `on-danger`; the kit uses it
+  /// only in `.btn-danger`).
+  ///
+  /// Dark deviates from the kit on purpose: the kit's dark `on-danger`
+  /// (#14100F) is 4.14:1 on [dangerFrom] and 2.18:1 on [dangerTo], below
+  /// WCAG AA. The fade is the same in both themes, so dark uses the light
+  /// value (#FFFFFF: 4.56:1 and 8.66:1). Recorded as a question for Prakash
+  /// (build plan section 10, question 2).
+  final Color onDanger;
+
+  /// Start (left) of the crimson fade (kit `danger-from`).
+  final Color dangerFrom;
+
+  /// End (right) of the crimson fade (kit `danger-to`).
+  final Color dangerTo;
+
+  /// The bad pill and danger notices (kit `danger-tint`).
+  final Color dangerTint;
+
+  /// Focus ring (kit `focus`).
+  final Color focus;
+
+  /// WhatsApp green. Nothing else is green (kit `whatsapp`).
+  final Color whatsapp;
+
+  /// Start (left) of the WhatsApp fade (kit `whatsapp-from`).
+  final Color whatsappFrom;
+
+  /// End (right) of the WhatsApp fade (kit `whatsapp-to`).
+  final Color whatsappTo;
+
+  /// Text on the WhatsApp fade (kit `on-whatsapp`).
+  final Color onWhatsapp;
+
+  /// Near-black shell: status bar, app bar, summary block and tab bar
+  /// (kit `shell`).
+  final Color shell;
+
+  /// Text and icons on [shell] and the shell surfaces (kit `on-shell`).
+  /// Use this, never [canvas], on dark headers (#156 dark-mode bug).
+  final Color onShell;
+
+  /// Secondary text and inactive tabs on the shell (kit `shell-muted`).
+  final Color shellMuted;
+
+  /// A card or outline button inside the shell (kit `shell-surface`).
+  final Color shellSurface;
+
+  /// Pills inside the shell (kit `shell-surface-2`).
+  final Color shellSurface2;
+
+  /// Dividers and rings inside the shell (kit `shell-border`).
+  final Color shellBorder;
+
+  /// Danger text on the shell (kit `danger-on-shell`).
+  final Color dangerOnShell;
+
+  /// Placeholder behind photos and videos (kit `photo`).
+  final Color photo;
+
+  /// Text on [photo] (kit `on-photo`).
+  final Color onPhoto;
+
+  /// Warm paper colour, the same in both themes (kit `paper`).
+  final Color paper;
+
   final bool isDark;
 
   /// Compatibility aliases used by the existing design system.
@@ -103,6 +259,22 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
   Color get header => brand;
   Color get onHeader => onBrand;
   Color get surfaceElevated => cardElevated;
+
+  /// The orange fade: the ONE main button per screen, play buttons (kit
+  /// `gradient.primary`, left to right).
+  LinearGradient get primaryGradient => _fade(primaryFrom, primaryTo);
+
+  /// The WhatsApp fade (kit `gradient.whatsapp`).
+  LinearGradient get whatsappGradient => _fade(whatsappFrom, whatsappTo);
+
+  /// The crimson fade for destructive main actions (kit `gradient.danger`).
+  LinearGradient get dangerGradient => _fade(dangerFrom, dangerTo);
+
+  static LinearGradient _fade(Color from, Color to) => LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [from, to],
+      );
 
   static const light = RvmPalette(
     canvas: Color(0xFFF9F6F1),
@@ -133,6 +305,39 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
     infoSoft: Color(0xFFEEF2FD),
     line: Color(0xFFEDE4DA),
     outline: Color(0xFFD8CCBF),
+    bg: RvmDsLight.bg,
+    surface2: RvmDsLight.surface2,
+    text: RvmDsLight.text,
+    textMuted: RvmDsLight.textMuted,
+    border: RvmDsLight.border,
+    primaryHover: RvmDsLight.primaryHover,
+    primaryFrom: RvmDsLight.primaryFrom,
+    primaryTo: RvmDsLight.primaryTo,
+    primaryTint: RvmDsLight.primaryTint,
+    inverse: RvmDsLight.secondary,
+    onInverse: RvmDsLight.onSecondary,
+    accent: RvmDsLight.accent,
+    onAccent: RvmDsLight.onAccent,
+    accentTint: RvmDsLight.accentTint,
+    onDanger: RvmDsLight.onDanger,
+    dangerFrom: RvmDsLight.dangerFrom,
+    dangerTo: RvmDsLight.dangerTo,
+    dangerTint: RvmDsLight.dangerTint,
+    focus: RvmDsLight.focus,
+    whatsapp: RvmDsLight.whatsapp,
+    whatsappFrom: RvmDsLight.whatsappFrom,
+    whatsappTo: RvmDsLight.whatsappTo,
+    onWhatsapp: RvmDsLight.onWhatsapp,
+    shell: RvmDsLight.shell,
+    onShell: RvmDsLight.onShell,
+    shellMuted: RvmDsLight.shellMuted,
+    shellSurface: RvmDsLight.shellSurface,
+    shellSurface2: RvmDsLight.shellSurface2,
+    shellBorder: RvmDsLight.shellBorder,
+    dangerOnShell: RvmDsLight.dangerOnShell,
+    photo: RvmDsLight.photo,
+    onPhoto: RvmDsLight.onPhoto,
+    paper: RvmDsLight.paper,
     isDark: false,
   );
 
@@ -162,6 +367,40 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
     infoSoft: Color(0xFF1E2A4A),
     line: Color(0xFF47302B),
     outline: Color(0xFF5C423B),
+    bg: RvmDsDark.bg,
+    surface2: RvmDsDark.surface2,
+    text: RvmDsDark.text,
+    textMuted: RvmDsDark.textMuted,
+    border: RvmDsDark.border,
+    primaryHover: RvmDsDark.primaryHover,
+    primaryFrom: RvmDsDark.primaryFrom,
+    primaryTo: RvmDsDark.primaryTo,
+    primaryTint: RvmDsDark.primaryTint,
+    inverse: RvmDsDark.secondary,
+    onInverse: RvmDsDark.onSecondary,
+    accent: RvmDsDark.accent,
+    onAccent: RvmDsDark.onAccent,
+    accentTint: RvmDsDark.accentTint,
+    // Not RvmDsDark.onDanger (2.18:1 on dangerTo): see [onDanger].
+    onDanger: RvmDsLight.onDanger,
+    dangerFrom: RvmDsDark.dangerFrom,
+    dangerTo: RvmDsDark.dangerTo,
+    dangerTint: RvmDsDark.dangerTint,
+    focus: RvmDsDark.focus,
+    whatsapp: RvmDsDark.whatsapp,
+    whatsappFrom: RvmDsDark.whatsappFrom,
+    whatsappTo: RvmDsDark.whatsappTo,
+    onWhatsapp: RvmDsDark.onWhatsapp,
+    shell: RvmDsDark.shell,
+    onShell: RvmDsDark.onShell,
+    shellMuted: RvmDsDark.shellMuted,
+    shellSurface: RvmDsDark.shellSurface,
+    shellSurface2: RvmDsDark.shellSurface2,
+    shellBorder: RvmDsDark.shellBorder,
+    dangerOnShell: RvmDsDark.dangerOnShell,
+    photo: RvmDsDark.photo,
+    onPhoto: RvmDsDark.onPhoto,
+    paper: RvmDsDark.paper,
     isDark: true,
   );
 
@@ -192,6 +431,39 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
     Color? infoSoft,
     Color? line,
     Color? outline,
+    Color? bg,
+    Color? surface2,
+    Color? text,
+    Color? textMuted,
+    Color? border,
+    Color? primaryHover,
+    Color? primaryFrom,
+    Color? primaryTo,
+    Color? primaryTint,
+    Color? inverse,
+    Color? onInverse,
+    Color? accent,
+    Color? onAccent,
+    Color? accentTint,
+    Color? onDanger,
+    Color? dangerFrom,
+    Color? dangerTo,
+    Color? dangerTint,
+    Color? focus,
+    Color? whatsapp,
+    Color? whatsappFrom,
+    Color? whatsappTo,
+    Color? onWhatsapp,
+    Color? shell,
+    Color? onShell,
+    Color? shellMuted,
+    Color? shellSurface,
+    Color? shellSurface2,
+    Color? shellBorder,
+    Color? dangerOnShell,
+    Color? photo,
+    Color? onPhoto,
+    Color? paper,
     bool? isDark,
   }) {
     return RvmPalette(
@@ -220,6 +492,39 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
       infoSoft: infoSoft ?? this.infoSoft,
       line: line ?? this.line,
       outline: outline ?? this.outline,
+      bg: bg ?? this.bg,
+      surface2: surface2 ?? this.surface2,
+      text: text ?? this.text,
+      textMuted: textMuted ?? this.textMuted,
+      border: border ?? this.border,
+      primaryHover: primaryHover ?? this.primaryHover,
+      primaryFrom: primaryFrom ?? this.primaryFrom,
+      primaryTo: primaryTo ?? this.primaryTo,
+      primaryTint: primaryTint ?? this.primaryTint,
+      inverse: inverse ?? this.inverse,
+      onInverse: onInverse ?? this.onInverse,
+      accent: accent ?? this.accent,
+      onAccent: onAccent ?? this.onAccent,
+      accentTint: accentTint ?? this.accentTint,
+      onDanger: onDanger ?? this.onDanger,
+      dangerFrom: dangerFrom ?? this.dangerFrom,
+      dangerTo: dangerTo ?? this.dangerTo,
+      dangerTint: dangerTint ?? this.dangerTint,
+      focus: focus ?? this.focus,
+      whatsapp: whatsapp ?? this.whatsapp,
+      whatsappFrom: whatsappFrom ?? this.whatsappFrom,
+      whatsappTo: whatsappTo ?? this.whatsappTo,
+      onWhatsapp: onWhatsapp ?? this.onWhatsapp,
+      shell: shell ?? this.shell,
+      onShell: onShell ?? this.onShell,
+      shellMuted: shellMuted ?? this.shellMuted,
+      shellSurface: shellSurface ?? this.shellSurface,
+      shellSurface2: shellSurface2 ?? this.shellSurface2,
+      shellBorder: shellBorder ?? this.shellBorder,
+      dangerOnShell: dangerOnShell ?? this.dangerOnShell,
+      photo: photo ?? this.photo,
+      onPhoto: onPhoto ?? this.onPhoto,
+      paper: paper ?? this.paper,
       isDark: isDark ?? this.isDark,
     );
   }
@@ -253,6 +558,39 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
       infoSoft: Color.lerp(infoSoft, other.infoSoft, t)!,
       line: Color.lerp(line, other.line, t)!,
       outline: Color.lerp(outline, other.outline, t)!,
+      bg: Color.lerp(bg, other.bg, t)!,
+      surface2: Color.lerp(surface2, other.surface2, t)!,
+      text: Color.lerp(text, other.text, t)!,
+      textMuted: Color.lerp(textMuted, other.textMuted, t)!,
+      border: Color.lerp(border, other.border, t)!,
+      primaryHover: Color.lerp(primaryHover, other.primaryHover, t)!,
+      primaryFrom: Color.lerp(primaryFrom, other.primaryFrom, t)!,
+      primaryTo: Color.lerp(primaryTo, other.primaryTo, t)!,
+      primaryTint: Color.lerp(primaryTint, other.primaryTint, t)!,
+      inverse: Color.lerp(inverse, other.inverse, t)!,
+      onInverse: Color.lerp(onInverse, other.onInverse, t)!,
+      accent: Color.lerp(accent, other.accent, t)!,
+      onAccent: Color.lerp(onAccent, other.onAccent, t)!,
+      accentTint: Color.lerp(accentTint, other.accentTint, t)!,
+      onDanger: Color.lerp(onDanger, other.onDanger, t)!,
+      dangerFrom: Color.lerp(dangerFrom, other.dangerFrom, t)!,
+      dangerTo: Color.lerp(dangerTo, other.dangerTo, t)!,
+      dangerTint: Color.lerp(dangerTint, other.dangerTint, t)!,
+      focus: Color.lerp(focus, other.focus, t)!,
+      whatsapp: Color.lerp(whatsapp, other.whatsapp, t)!,
+      whatsappFrom: Color.lerp(whatsappFrom, other.whatsappFrom, t)!,
+      whatsappTo: Color.lerp(whatsappTo, other.whatsappTo, t)!,
+      onWhatsapp: Color.lerp(onWhatsapp, other.onWhatsapp, t)!,
+      shell: Color.lerp(shell, other.shell, t)!,
+      onShell: Color.lerp(onShell, other.onShell, t)!,
+      shellMuted: Color.lerp(shellMuted, other.shellMuted, t)!,
+      shellSurface: Color.lerp(shellSurface, other.shellSurface, t)!,
+      shellSurface2: Color.lerp(shellSurface2, other.shellSurface2, t)!,
+      shellBorder: Color.lerp(shellBorder, other.shellBorder, t)!,
+      dangerOnShell: Color.lerp(dangerOnShell, other.dangerOnShell, t)!,
+      photo: Color.lerp(photo, other.photo, t)!,
+      onPhoto: Color.lerp(onPhoto, other.onPhoto, t)!,
+      paper: Color.lerp(paper, other.paper, t)!,
       isDark: t < 0.5 ? isDark : other.isDark,
     );
   }
