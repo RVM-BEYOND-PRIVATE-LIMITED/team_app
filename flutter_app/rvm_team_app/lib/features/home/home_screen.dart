@@ -183,10 +183,13 @@ class _HomeHeader extends StatelessWidget {
             child: Container(
               width: 11,
               height: 11,
+              // Yellow, not green: green is WhatsApp-only and yellow is the
+              // kit's good news (README "Colours"; to confirm, build plan
+              // section 10, question 7). The ring is the shell behind it.
               decoration: BoxDecoration(
-                color: p.success,
+                color: p.accent,
                 shape: BoxShape.circle,
-                border: Border.all(color: RvmColors.ironwood, width: 2),
+                border: Border.all(color: p.shell, width: 2),
               ),
             ),
           ),
@@ -211,7 +214,7 @@ class _HomeHeader extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(Icons.location_on_outlined,
-                      size: 12, color: p.canvas.withValues(alpha: 0.7)),
+                      size: 12, color: p.shellMuted),
                   const SizedBox(width: 3),
                   Flexible(
                     child: Text(
@@ -220,7 +223,7 @@ class _HomeHeader extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             fontSize: 11,
-                            color: p.canvas.withValues(alpha: 0.72),
+                            color: p.shellMuted,
                           ),
                     ),
                   ),
@@ -341,7 +344,7 @@ class _ScheduleCard extends StatelessWidget {
                           style:
                               Theme.of(context).textTheme.labelMedium?.copyWith(
                                     fontSize: 11.5,
-                                    color: p.primary,
+                                    color: p.text,
                                     fontWeight: FontWeight.w600,
                                   )),
                     ),
@@ -575,7 +578,6 @@ class HomePunchButton extends StatefulWidget {
 class _HomePunchButtonState extends State<HomePunchButton>
     with SingleTickerProviderStateMixin {
   static const _cooldown = Duration(minutes: 3);
-  static const _cooldownGrey = Color(0xFF7C7C7C);
 
   late final AnimationController _pulse;
   late final Animation<double> _scale;
@@ -672,7 +674,13 @@ class _HomePunchButtonState extends State<HomePunchButton>
     final cooling = remaining > Duration.zero;
     final nextIsOut = widget.onDuty;
     final showDutyClock = widget.onDuty && widget.onDutySince != null;
-    final color = cooling ? _cooldownGrey : (nextIsOut ? p.danger : p.success);
+    // rvm-ds@1 colours (#156 "Punch button in the new look"): punch in is
+    // the orange with dark text, on duty the dark pill, the cooldown grey.
+    // The pill shape, the fade and the glow come with the Home pass (build
+    // plan step 14); the strings and the clock stay as they are.
+    final (color, content) = cooling
+        ? (p.surface2, p.textMuted)
+        : (nextIsOut ? (p.inverse, p.onInverse) : (p.primary, p.onPrimary));
     final label = cooling
         ? '${nextIsOut ? 'Punch Out' : 'Punch In'} in ${_clock(remaining)}'
         : (nextIsOut ? 'Punch Out' : 'Punch In');
@@ -690,7 +698,9 @@ class _HomePunchButtonState extends State<HomePunchButton>
         decoration: BoxDecoration(
           color: color,
           borderRadius: BorderRadius.circular(RvmRadii.md),
-          boxShadow: cooling
+          // The glow stays on punch in; the dark pill and the grey are flat
+          // (kit README rule 3: black, white and grey buttons are flat).
+          boxShadow: cooling || nextIsOut
               ? const []
               : [
                   BoxShadow(
@@ -708,11 +718,11 @@ class _HomePunchButtonState extends State<HomePunchButton>
             borderRadius: BorderRadius.circular(RvmRadii.md),
             child: Center(
               child: widget.busy
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(
-                          strokeWidth: 2, color: Colors.white))
+                          strokeWidth: 2, color: content))
                   : AnimatedSwitcher(
                       duration: const Duration(milliseconds: 260),
                       transitionBuilder: (child, animation) => FadeTransition(
@@ -730,31 +740,30 @@ class _HomePunchButtonState extends State<HomePunchButton>
                           mainAxisSize: MainAxisSize.min,
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(icon, size: 17, color: Colors.white),
+                            Icon(icon, size: 17, color: content),
                             const SizedBox(width: 8),
                             Text(label,
-                                style: const TextStyle(
+                                style: TextStyle(
                                     fontSize: 13.5,
                                     fontWeight: FontWeight.w600,
-                                    color: Colors.white)),
+                                    color: content)),
                             if (showDutyClock) ...[
                               const SizedBox(width: 9),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                     horizontal: 8, vertical: 3),
                                 decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.18),
+                                  color: content.withValues(alpha: 0.18),
                                   borderRadius: BorderRadius.circular(999),
                                   border: Border.all(
-                                      color:
-                                          Colors.white.withValues(alpha: 0.24)),
+                                      color: content.withValues(alpha: 0.24)),
                                 ),
                                 child: Text(
                                   _durationText(_onDutyElapsed),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w700,
-                                    color: Colors.white,
+                                    color: content,
                                     letterSpacing: 0.2,
                                     fontFeatures: [
                                       FontFeature.tabularFigures()
@@ -982,7 +991,7 @@ class _OffWeekRow extends StatelessWidget {
                               Theme.of(context).textTheme.bodySmall?.copyWith(
                                     fontSize: 10.5,
                                     fontWeight: FontWeight.w600,
-                                    color: p.primary,
+                                    color: p.text,
                                   ),
                         ),
                       ),
@@ -1375,7 +1384,7 @@ class _QuickTile extends StatelessWidget {
                   ),
                   child: Text(action.badge!,
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: Colors.white,
+                            color: p.onPrimary,
                             fontSize: 8.5,
                             fontWeight: FontWeight.w700,
                           )),

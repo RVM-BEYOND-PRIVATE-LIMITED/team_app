@@ -307,7 +307,7 @@ class _CompactHeaderBar extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: text.titleMedium?.copyWith(
-                  color: p.canvas,
+                  color: p.onShell,
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.2,
@@ -349,7 +349,7 @@ class TeamBrandMark extends StatelessWidget {
         errorBuilder: (_, __, ___) => Icon(
           Icons.business_rounded,
           size: size,
-          color: p.canvas,
+          color: p.onShell,
         ),
       ),
     );
@@ -391,7 +391,7 @@ class TeamHeaderAction extends StatelessWidget {
             child: IconButton(
               tooltip: tooltip,
               onPressed: onPressed,
-              icon: Icon(icon, size: 19, color: p.canvas),
+              icon: Icon(icon, size: 19, color: p.onShell),
               padding: EdgeInsets.zero,
               visualDensity: VisualDensity.compact,
             ),
@@ -436,13 +436,13 @@ class TeamHeaderPill extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 10, color: Colors.white),
+            Icon(icon, size: 10, color: p.onPrimary),
             const SizedBox(width: 4)
           ],
           Text(
             label,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: Colors.white,
+                  color: p.onPrimary,
                   fontSize: 9.5,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.5,
@@ -472,7 +472,7 @@ class _HeaderBack extends StatelessWidget {
           shape: BoxShape.circle,
         ),
         child: Icon(Icons.arrow_back_ios_new_rounded,
-            size: 15, color: p.canvas),
+            size: 15, color: p.onShell),
       ),
     );
   }

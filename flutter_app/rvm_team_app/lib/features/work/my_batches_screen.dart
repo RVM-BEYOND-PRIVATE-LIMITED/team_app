@@ -382,7 +382,7 @@ class _StatusPill extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                color: selected ? p.canvas : p.ink,
+                color: selected ? p.onShell : p.ink,
               ),
             ),
             const SizedBox(width: 5),
@@ -391,9 +391,7 @@ class _StatusPill extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color: selected
-                    ? p.canvas.withValues(alpha: 0.75)
-                    : p.muted,
+                color: selected ? p.shellMuted : p.muted,
               ),
             ),
           ],
@@ -481,7 +479,7 @@ class _BatchCard extends StatelessWidget {
                         fontSize: 10.5,
                         letterSpacing: 0.5,
                         fontWeight: FontWeight.w800,
-                        color: p.primary,
+                        color: p.text,
                       ),
                     ),
                   ),
@@ -605,7 +603,7 @@ class _BatchCard extends StatelessWidget {
                               style: text.labelSmall?.copyWith(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: p.primary)),
+                                  color: p.text)),
                           Icon(Icons.chevron_right_rounded,
                               size: 15, color: p.primary),
                         ],
@@ -630,7 +628,7 @@ class _StatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final (label, fg, bg) = switch (status) {
-      'completed' => ('COMPLETED', p.primary, p.cardElevated),
+      'completed' => ('COMPLETED', p.text, p.cardElevated),
       'upcoming' => ('UPCOMING', p.info, p.infoSoft),
       _ => ('ACTIVE', p.success, p.successSoft),
     };

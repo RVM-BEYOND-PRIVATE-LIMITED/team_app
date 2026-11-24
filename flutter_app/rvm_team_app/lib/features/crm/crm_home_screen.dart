@@ -165,6 +165,7 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(52),
                     backgroundColor: p.primary,
+                    foregroundColor: p.onPrimary,
                   ),
                   icon: const Icon(Icons.play_arrow_rounded),
                   label: const Text('Start calling'),

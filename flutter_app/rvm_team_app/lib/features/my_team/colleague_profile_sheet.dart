@@ -480,11 +480,13 @@ class _SocialRow extends StatelessWidget {
         const SizedBox(width: 7),
         SizedBox(
           width: 92,
+          // The label is text-coloured; [color] tints the icon only (orange
+          // is never small text on white, kit README rule 2).
           child: Text(label,
               style: Theme.of(context)
                   .textTheme
                   .labelSmall
-                  ?.copyWith(color: color, fontWeight: FontWeight.w700)),
+                  ?.copyWith(color: p.text, fontWeight: FontWeight.w700)),
         ),
         Expanded(
           child: Text(value,

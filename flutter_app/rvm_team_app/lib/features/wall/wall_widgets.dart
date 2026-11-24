@@ -172,7 +172,7 @@ class FbReactionSummary extends StatelessWidget {
                               height: 22,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: Theme.of(context).cardColor,
+                                color: context.palette.card,
                                 border: Border.all(
                                     color: Theme.of(context)
                                         .dividerColor
@@ -260,7 +260,7 @@ class FbPostReactionBar extends StatelessWidget {
                   label: Text(label,
                       style: TextStyle(
                           color:
-                              liked ? scheme.primary : scheme.onSurfaceVariant,
+                              liked ? scheme.onSurface : scheme.onSurfaceVariant,
                           fontWeight:
                               liked ? FontWeight.w700 : FontWeight.w500)),
                 ),
@@ -368,7 +368,7 @@ class _StackedEmojis extends StatelessWidget {
                 height: 20,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Theme.of(context).cardColor,
+                  color: context.palette.card,
                   border: Border.all(
                       color: Theme.of(context)
                           .dividerColor
@@ -423,7 +423,7 @@ class _LikeLink extends StatelessWidget {
             liked ? (wallReactionLabels[myReaction] ?? 'Liked') : 'Like',
             style: TextStyle(
                 fontSize: 12,
-                color: liked ? scheme.primary : scheme.onSurfaceVariant,
+                color: liked ? scheme.onSurface : scheme.onSurfaceVariant,
                 fontWeight: liked ? FontWeight.w700 : FontWeight.w500)),
       ),
     );
@@ -681,7 +681,7 @@ class _CelebrationIcon extends StatelessWidget {
                       border: Border.all(color: p.card, width: 1.5),
                     ),
                     child: Icon(done ? Icons.check : Icons.auto_awesome,
-                        size: 10, color: Colors.white),
+                        size: 10, color: done ? p.bg : p.onPrimary),
                   ),
                 ),
               ],
@@ -714,7 +714,7 @@ class _CelebrationIcon extends StatelessWidget {
                     padding: EdgeInsets.zero,
                     minimumSize: const Size(0, 24),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    foregroundColor: p.secondary,
+                    foregroundColor: p.text,
                   ),
                   child: const Text('Wish',
                       style:
@@ -932,9 +932,11 @@ class WallPostCard extends StatelessWidget {
                   ),
                 ),
                 if (post.kind == 'praise')
-                  _Chip(label: post.badgeLabel ?? 'Praise', color: p.secondary)
+                  // Text-coloured chips: orange is never small text on
+                  // white, and the shell is near-invisible as text in dark.
+                  _Chip(label: post.badgeLabel ?? 'Praise', color: p.text)
                 else if (post.kind == 'poll')
-                  _Chip(label: 'Poll', color: p.brand),
+                  _Chip(label: 'Poll', color: p.text),
                 if (onEdit != null || onDelete != null || onReport != null)
                   PopupMenuButton<String>(
                     icon: const Icon(Icons.more_vert, size: 18),

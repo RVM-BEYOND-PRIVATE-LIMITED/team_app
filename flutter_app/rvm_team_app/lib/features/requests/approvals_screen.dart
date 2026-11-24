@@ -332,7 +332,7 @@ class _FilterPill extends StatelessWidget {
                 count == null ? label : '$label ($count)',
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
                       fontSize: 11,
-                      color: selected ? p.primary : p.muted,
+                      color: selected ? p.text : p.muted,
                       fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     ),
               ),
@@ -484,7 +484,7 @@ class _ApprovalCard extends StatelessWidget {
                           style:
                               Theme.of(context).textTheme.labelSmall?.copyWith(
                                     fontSize: 9.5,
-                                    color: p.primary,
+                                    color: p.text,
                                     fontWeight: FontWeight.w600,
                                   )),
                     ),
@@ -582,7 +582,7 @@ class _ApprovalCard extends StatelessWidget {
                     : 'Admin Manager’s remark: ${request.managerRemark!.trim()}',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       fontSize: 10.5,
-                      color: p.secondary,
+                      color: p.text,
                       fontWeight: FontWeight.w600,
                     )),
           ],
@@ -609,7 +609,7 @@ class _ApprovalCard extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       fontSize: 10.5,
                       height: 1.45,
-                      color: p.secondary,
+                      color: p.text,
                       fontWeight: FontWeight.w600,
                     )),
           ],
@@ -633,7 +633,7 @@ class _ApprovalCard extends StatelessWidget {
                   child: Text('Who else is off',
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                             fontSize: 9.5,
-                            color: p.primary,
+                            color: p.text,
                             fontWeight: FontWeight.w600,
                           )),
                 ),
@@ -647,7 +647,7 @@ class _ApprovalCard extends StatelessWidget {
                         style:
                             Theme.of(context).textTheme.labelMedium?.copyWith(
                                   fontSize: 9.5,
-                                  color: p.primary,
+                                  color: p.text,
                                   fontWeight: FontWeight.w600,
                                 )),
                     const SizedBox(width: 2),

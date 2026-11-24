@@ -312,16 +312,18 @@ class _OutcomeOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final p = context.palette;
+    // Good and warning tones from the palette, so dark mode follows.
     final (icon, tone, soft) = switch (outcome) {
       FollowupOutcome.answered => (
           Icons.call_rounded,
-          RvmColors.success,
-          RvmColors.successSoft
+          p.success,
+          p.successSoft
         ),
       FollowupOutcome.noAnswer => (
           Icons.phone_missed_rounded,
-          RvmColors.warning,
-          RvmColors.warningSoft
+          p.warning,
+          p.warningSoft
         ),
     };
     // A checked state in a mutually exclusive group, as Flutter's own Radio

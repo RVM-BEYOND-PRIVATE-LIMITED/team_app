@@ -107,7 +107,7 @@ class _RequestsView extends StatelessWidget {
       floatingActionButton: Builder(
         builder: (context) => FloatingActionButton.extended(
           backgroundColor: p.primary,
-          foregroundColor: Colors.white,
+          foregroundColor: p.onPrimary,
           onPressed: () => showRaiseRequestSheet(context),
           icon: const Icon(Icons.add_rounded, size: 19),
           label: const Text('New Request',
@@ -172,7 +172,7 @@ class _RequestsView extends StatelessWidget {
                   Text('History',
                       style: TextStyle(
                           fontSize: 11.5,
-                          color: p.primary,
+                          color: p.text,
                           fontWeight: FontWeight.w600)),
                   const SizedBox(width: 2),
                   Icon(Icons.arrow_forward_rounded,
@@ -584,7 +584,7 @@ class _RequestCard extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     fontSize: 10.5,
                     height: 1.45,
-                    color: p.secondary,
+                    color: p.text,
                     fontWeight: FontWeight.w600,
                   ),
             ),
@@ -610,7 +610,7 @@ class _RequestCard extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     fontSize: 10.5,
                     height: 1.45,
-                    color: p.secondary,
+                    color: p.text,
                     fontWeight: FontWeight.w600,
                   ),
             ),

@@ -410,28 +410,21 @@ class TeamPill extends StatelessWidget {
     final p = context.palette;
     final (bg, fg, border) = switch (tone) {
       TeamPillTone.neutral => (p.card, p.muted, p.line),
-      TeamPillTone.clay => (p.cardElevated, p.primary, p.cardElevated),
-      TeamPillTone.orange => (
-          const Color(0xFFFCEBE2),
-          const Color(0xFFB44E25),
-          const Color(0xFFF7DCCD)
-        ),
-      TeamPillTone.success => (
-          p.successSoft,
-          p.success,
-          const Color(0xFFCDEBDC)
-        ),
-      TeamPillTone.warning => (
-          p.warningSoft,
-          const Color(0xFF9A6A08),
-          const Color(0xFFF3E4BC)
-        ),
-      TeamPillTone.danger => (p.dangerSoft, p.danger, const Color(0xFFF3D4D0)),
-      TeamPillTone.info => (p.infoSoft, p.info, const Color(0xFFD9E2FA)),
-      TeamPillTone.dark => (RvmColors.ironwood, p.canvas, RvmColors.ironwood),
+      // The kit's colour meanings (build plan 2.2 and 3, "Pills"): good is
+      // the yellow tint with dark text, warning dark text with a yellow
+      // outline, bad crimson on its tint, info grey, orange the primary
+      // tint with dark text (never orange text). The full pill restyle is
+      // build plan step 8.
+      TeamPillTone.clay => (p.cardElevated, p.text, p.cardElevated),
+      TeamPillTone.orange => (p.primaryTint, p.text, p.primaryTint),
+      TeamPillTone.success => (p.successSoft, p.success, p.successSoft),
+      TeamPillTone.warning => (p.warningSoft, p.warning, p.accent),
+      TeamPillTone.danger => (p.dangerSoft, p.danger, p.dangerSoft),
+      TeamPillTone.info => (p.infoSoft, p.info, p.infoSoft),
+      TeamPillTone.dark => (RvmColors.ironwood, p.onShell, RvmColors.ironwood),
       TeamPillTone.onDark => (
           Colors.white.withValues(alpha: 0.13),
-          p.canvas,
+          p.onShell,
           Colors.white.withValues(alpha: 0.10)
         ),
     };
@@ -664,9 +657,9 @@ class TeamSegmentedTabs extends StatelessWidget {
     final p = context.palette;
     final text = Theme.of(context).textTheme;
     final track = onDark ? Colors.white.withValues(alpha: 0.13) : p.card;
-    final selected = onDark ? p.card : p.cardElevated;
-    final selectedText = onDark ? RvmColors.ironwood : p.primary;
-    final unselectedText = onDark ? p.canvas.withValues(alpha: 0.78) : p.muted;
+    final selected = onDark ? p.onShell : p.cardElevated;
+    final selectedText = onDark ? p.shell : p.text;
+    final unselectedText = onDark ? p.shellMuted : p.muted;
 
     return Container(
       padding: const EdgeInsets.all(4),
@@ -719,7 +712,9 @@ class TeamSegmentedTabs extends StatelessWidget {
                         TeamPill(
                           label: counts![i],
                           tone: onDark
-                              ? TeamPillTone.onDark
+                              ? (i == selectedIndex
+                                  ? TeamPillTone.dark
+                                  : TeamPillTone.onDark)
                               : (i == selectedIndex
                                   ? TeamPillTone.clay
                                   : TeamPillTone.neutral),
@@ -815,8 +810,11 @@ class TeamNotice extends StatelessWidget {
       TeamPillTone.danger => (p.dangerSoft, p.danger),
       TeamPillTone.success => (p.successSoft, p.success),
       TeamPillTone.info => (p.infoSoft, p.info),
-      TeamPillTone.orange => (const Color(0xFFFCEBE2), p.secondary),
-      _ => (const Color(0xFFFCF3ED), p.primary),
+      // The kit's highlight card colour ("something needs the user"), which
+      // follows dark mode; the old warm literals stayed light in dark mode,
+      // under light text.
+      TeamPillTone.orange => (p.primaryTint, p.primary),
+      _ => (p.primaryTint, p.primary),
     };
     return Container(
       padding: const EdgeInsets.all(12),
@@ -926,7 +924,7 @@ class TeamMetricTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final toneColor = tone ?? p.primary;
+    final toneColor = tone ?? p.text;
     final softColor = soft ?? p.cardElevated;
     return Material(
       color: softColor,
@@ -1003,18 +1001,35 @@ class TeamPrimaryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    final fill = color ?? p.primary;
+    final enabled = onPressed != null && !busy;
+    // The content colour follows the fill, from the kit pairs: dark
+    // on-primary on the orange (6.9:1; white would be 2.6:1), on-inverse on
+    // the dark pill, and on any other fill a caller passes the light or dark
+    // one of those that reads on it. Disabled is the kit's surface-2 with
+    // text-muted (components.html `.btn[disabled]`), from the theme.
+    final content = !enabled
+        ? p.textMuted
+        : fill == p.primary
+            ? p.onPrimary
+            : fill == p.inverse
+                ? p.onInverse
+                : _readableOn(fill, p.onShell, p.onPrimary);
     return SizedBox(
       height: height,
       child: FilledButton(
         onPressed: busy ? null : onPressed,
         style: FilledButton.styleFrom(
-            backgroundColor: color ?? context.palette.primary),
+            backgroundColor: fill, foregroundColor: content),
         child: busy
-            ? const SizedBox(
+            // Busy disables the button, so the spinner sits on the theme's
+            // disabled fill and takes its muted colour.
+            ? SizedBox(
                 width: 20,
                 height: 20,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: Colors.white))
+                child:
+                    CircularProgressIndicator(strokeWidth: 2, color: content))
             : Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -1023,10 +1038,10 @@ class TeamPrimaryButton extends StatelessWidget {
                       width: 24,
                       height: 24,
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.18),
+                        color: content.withValues(alpha: 0.18),
                         shape: BoxShape.circle,
                       ),
-                      child: Icon(icon, size: 15, color: Colors.white),
+                      child: Icon(icon, size: 15, color: content),
                     ),
                     const SizedBox(width: 10),
                   ],
@@ -1040,6 +1055,17 @@ class TeamPrimaryButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Whichever of [light] and [dark] has the higher WCAG contrast on [fill].
+Color _readableOn(Color fill, Color light, Color dark) {
+  double ratio(Color a, Color b) {
+    final la = a.computeLuminance(), lb = b.computeLuminance();
+    return (la > lb ? la + 0.05 : lb + 0.05) /
+        (la > lb ? lb + 0.05 : la + 0.05);
+  }
+
+  return ratio(light, fill) >= ratio(dark, fill) ? light : dark;
 }
 
 /// A bottom-sheet body with the reference's title row and close button.

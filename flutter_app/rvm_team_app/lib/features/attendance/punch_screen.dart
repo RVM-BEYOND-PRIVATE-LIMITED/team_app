@@ -340,9 +340,8 @@ class _StatusCard extends StatelessWidget {
             icon: done
                 ? Icons.check_rounded
                 : (allowed ? Icons.add_rounded : Icons.info_outline_rounded),
-            color: isIn
-                ? RvmColors.ironwood
-                : (allowed ? p.primary : p.muted),
+            // On duty: the kit's dark pill (inverse), which follows dark mode.
+            color: isIn ? p.inverse : (allowed ? p.primary : p.muted),
             busy: canPunch.punching,
             onPressed: (canPunch.punching || done)
                 ? null
@@ -671,7 +670,7 @@ class _MonthOverview extends StatelessWidget {
                   Text('View full log',
                       style: Theme.of(context).textTheme.labelMedium?.copyWith(
                             fontSize: 10.5,
-                            color: p.primary,
+                            color: p.text,
                             fontWeight: FontWeight.w600,
                           )),
                   const SizedBox(width: 2),

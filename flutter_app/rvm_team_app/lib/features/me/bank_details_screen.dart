@@ -476,7 +476,7 @@ class _HeaderBack extends StatelessWidget {
           shape: BoxShape.circle,
         ),
         child: Icon(Icons.arrow_back_ios_new_rounded,
-            size: 16, color: p.canvas),
+            size: 16, color: p.onShell),
       ),
     );
   }

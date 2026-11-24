@@ -31,13 +31,13 @@ class SplashScreen extends StatelessWidget {
               const SizedBox(height: RvmSpacing.lg),
               Text('Team RVM',
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: p.canvas, fontWeight: FontWeight.w700)),
+                      color: p.onShell, fontWeight: FontWeight.w700)),
               const SizedBox(height: RvmSpacing.lg),
               SizedBox(
                 width: 22,
                 height: 22,
                 child: CircularProgressIndicator(
-                    strokeWidth: 2.2, color: p.canvas),
+                    strokeWidth: 2.2, color: p.onShell),
               ),
             ],
           ),

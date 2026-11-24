@@ -187,7 +187,7 @@ class _TeamRow extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final (label, color) = switch (person.state) {
       'in' => ('In', p.success),
-      'done' => ('Done', scheme.primary),
+      'done' => ('Done', p.text),
       'on_leave' => ('On leave', p.warning),
       'week_off' => ('Week off', scheme.onSurfaceVariant),
       'holiday' => ('Holiday', scheme.onSurfaceVariant),
@@ -521,7 +521,7 @@ class _PersonRow extends StatelessWidget {
                       ),
                       if (isMe) ...[
                         const SizedBox(width: 4),
-                        _Chip(label: 'You', color: p.secondary, dense: true),
+                        _Chip(label: 'You', color: p.text, dense: true),
                       ],
                       if (card.noticePeriod) ...[
                         const SizedBox(width: 4),

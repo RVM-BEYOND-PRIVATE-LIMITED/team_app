@@ -2,38 +2,49 @@ import 'package:flutter/material.dart';
 
 import 'rvm_ds_tokens.g.dart';
 
-/// Brand primitives shared across both apps. Change here => changes everywhere.
+/// Legacy brand constants, kept so old call sites compile while the screens
+/// move onto `RvmPalette` (team_app #156, build plan 2.2). Each name now
+/// holds the rvm-ds@1 LIGHT value of the kit role that replaced it, so a
+/// constant does not follow dark mode: read `context.palette` instead. Plan
+/// step 31 removes the names nothing reads.
 ///
-/// Team RVM's palette is taken from the 2026 design reference: ironwood-brown
-/// headers, a warm ivory canvas, white cards with hairline sand borders, clay
-/// primary actions and a forge-orange accent for links and live markers.
+/// [studentSeed] and [staffSeed] are the other apps' seed colours, not part
+/// of the Team look, and keep their values.
 abstract final class RvmColors {
-  static const brand = Color(0xFF7D432E); // clay — primary action
+  // The old clay / forge-orange accents are the kit primary orange.
+  static const brand = RvmDsLight.primary;
+  static const teamSeed = RvmDsLight.primary;
+  static const clay = RvmDsLight.primary;
+  static const clayDark = RvmDsLight.primaryHover;
+  static const claySoft = RvmDsLight.primaryTint;
+
   static const studentSeed = Color(0xFF1E5EFF);
   static const staffSeed = Color(0xFF0F766E);
-  static const teamSeed = Color(0xFFB04E24); // Forge Orange accent (AA on ivory)
-  static const ironwood = Color(0xFF2E1712); // header top
-  static const ironwoodEnd = Color(0xFF52201A); // header gradient end
-  static const clay = Color(0xFF7D432E);
-  static const clayDark = Color(0xFF673725);
-  static const claySoft = Color(0xFFF6E9E1);
-  static const ivory = Color(0xFFF9F6F1); // page canvas
-  static const cream = Color(0xFFFDF8F1); // tinted fill
-  static const sand = Color(0xFFF3EBE1);
-  static const line = Color(0xFFEDE4DA); // hairline card border
-  static const ink = Color(0xFF2D2420);
-  static const muted = Color(0xFF6E6157); // AA on ivory and white
-  static const subtle = Color(0xFF7B6E64); // AA on white
+
+  // The old ironwood header band (and its gradient end) is the flat shell.
+  static const ironwood = RvmDsLight.shell;
+  static const ironwoodEnd = RvmDsLight.shell;
+
+  // Surfaces and text.
+  static const ivory = RvmDsLight.bg;
+  static const cream = RvmDsLight.surface2;
+  static const sand = RvmDsLight.surface2;
+  static const line = RvmDsLight.border;
+  static const ink = RvmDsLight.text;
+  static const muted = RvmDsLight.textMuted;
+  static const subtle = RvmDsLight.textMuted;
   static const white = Color(0xFFFFFFFF);
 
-  static const danger = Color(0xFFB23A30);
-  static const dangerSoft = Color(0xFFFBECEA);
-  static const success = Color(0xFF147A52);
-  static const successSoft = Color(0xFFE7F6EE);
-  static const warning = Color(0xFF8A5A00);
-  static const warningSoft = Color(0xFFFDF6E3);
-  static const info = Color(0xFF3D5BB5);
-  static const infoSoft = Color(0xFFEEF2FD);
+  // Status colours, as RvmPalette maps them (build plan 2.2; success and
+  // warning are foreground text, their "soft" fills carry the meaning).
+  static const danger = RvmDsLight.danger;
+  static const dangerSoft = RvmDsLight.dangerTint;
+  static const success = RvmDsLight.text;
+  static const successSoft = RvmDsLight.accentTint;
+  static const warning = RvmDsLight.text;
+  static const warningSoft = RvmDsLight.bg;
+  static const info = RvmDsLight.info;
+  static const infoSoft = RvmDsLight.surface2;
 }
 
 /// 4pt spacing scale. xs ... xl are the kit's space 1, 2, 4, 6 and 8; the
@@ -52,16 +63,17 @@ abstract final class RvmSpacing {
   static const s16 = RvmDsSpace.s16; // 64
 }
 
+/// The old radius names, now on the rvm-ds@1 scale (build plan 2.3): xs 8,
+/// sm 12, md 16 (fields), lg 18 (cards), xl 22. New code reads [RvmRadius].
 abstract final class RvmRadii {
-  static const xs = 8.0;
-  static const sm = 10.0;
-  static const md = 14.0;
-  static const lg = 18.0;
-  static const xl = 24.0;
+  static const xs = RvmRadius.sm; // 8
+  static const sm = RvmRadius.md; // 12
+  static const md = RvmRadius.lg; // 16
+  static const lg = RvmRadius.card; // 18
+  static const xl = RvmRadius.xl; // 22
 }
 
-/// rvm-ds@1 corner radii (`radius`). [RvmRadii] keeps the old values until
-/// the flip (build plan step 5).
+/// rvm-ds@1 corner radii (`radius`).
 abstract final class RvmRadius {
   static const sm = RvmDsRadius.sm; // 8
   static const md = RvmDsRadius.md; // 12: list-row icon boxes

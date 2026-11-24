@@ -321,7 +321,7 @@ class _AccessError extends StatelessWidget {
                     borderRadius: BorderRadius.circular(RvmRadii.lg),
                   ),
                   child:
-                      Icon(Icons.link_off_rounded, color: p.canvas, size: 32),
+                      Icon(Icons.link_off_rounded, color: p.onShell, size: 32),
                 ),
                 const SizedBox(height: 20),
                 Text('Team RVM',
@@ -406,7 +406,7 @@ class _TeamBottomNav extends StatelessWidget {
                             letterSpacing: 0.1,
                             fontWeight:
                                 i == index ? FontWeight.w700 : FontWeight.w500,
-                            color: i == index ? p.primary : p.subtle,
+                            color: i == index ? p.text : p.subtle,
                           ),
                         ),
                       ],

@@ -153,7 +153,7 @@ class _StatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final (label, color) = switch (status) {
-      'open' => ('Open', p.brand),
+      'open' => ('Open', p.text),
       'in_progress' => ('In progress', p.warning),
       'on_hold' => ('On hold', p.warning),
       'resolved' => ('Resolved', p.success),

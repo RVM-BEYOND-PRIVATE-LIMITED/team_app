@@ -109,9 +109,9 @@ class _IdCardScreenState extends State<IdCardScreen> {
         Card(
           child: Container(
             padding: const EdgeInsets.all(RvmSpacing.lg),
+            // The flat shell (rvm-ds@1: no gradient on the dark band).
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                  colors: [RvmColors.ironwood, Color(0xFF52201A)]),
+              color: p.shell,
               borderRadius: BorderRadius.circular(RvmRadii.lg),
             ),
             child: Column(
@@ -127,7 +127,7 @@ class _IdCardScreenState extends State<IdCardScreen> {
                       width: 80,
                       height: 80,
                       fallback: Container(
-                        color: p.canvas,
+                        color: p.onShell,
                         alignment: Alignment.center,
                         child: Text(
                           card.fullName.isEmpty
@@ -136,7 +136,7 @@ class _IdCardScreenState extends State<IdCardScreen> {
                           style: Theme.of(context)
                               .textTheme
                               .headlineSmall
-                              ?.copyWith(color: RvmColors.ironwood),
+                              ?.copyWith(color: p.shell),
                         ),
                       ),
                     ),
@@ -146,16 +146,16 @@ class _IdCardScreenState extends State<IdCardScreen> {
                 Text(card.fullName,
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: p.canvas, fontWeight: FontWeight.w700)),
+                        color: p.onShell, fontWeight: FontWeight.w700)),
                 if (card.designation != null)
                   Text(card.designation!,
                       style: TextStyle(
-                          color: p.canvas.withValues(alpha: 0.85))),
+                          color: p.shellMuted)),
                 if (card.employeeCode != null) ...[
                   const SizedBox(height: 4),
                   Text('Employee ${card.employeeCode}',
                       style: TextStyle(
-                          color: p.canvas.withValues(alpha: 0.75))),
+                          color: p.shellMuted)),
                 ],
                 const SizedBox(height: 8),
                 Text(
@@ -164,7 +164,7 @@ class _IdCardScreenState extends State<IdCardScreen> {
                         .join(' · '),
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                        color: p.canvas.withValues(alpha: 0.75))),
+                        color: p.shellMuted)),
                 const SizedBox(height: 8),
                 Text('ACTIVE EMPLOYEE',
                     style: TextStyle(
@@ -213,7 +213,8 @@ class _IdCardScreenState extends State<IdCardScreen> {
                           icon: const Icon(Icons.share_outlined, size: 16),
                           label: const Text('Share'),
                           style: FilledButton.styleFrom(
-                              backgroundColor: p.primary),
+                              backgroundColor: p.primary,
+                              foregroundColor: p.onPrimary),
                         ),
                       ),
                     ],
