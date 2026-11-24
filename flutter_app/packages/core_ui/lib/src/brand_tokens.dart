@@ -97,6 +97,10 @@ abstract final class RvmSize {
 
 /// rvm-ds@1 shadows (`shadow`). Cards have none (README "Cards: ... no
 /// shadow"); [sm] is the selected segmented tab and the switch thumb.
+///
+/// The blur radii are the kit's CSS blurs converted to the same Gaussian
+/// (CSS sigma = blur / 2; tool/gen_tokens.dart `cssBlurToBlurRadius`), so
+/// they read smaller than the CSS numbers: 2 -> 0.87, 22 -> 18.19.
 abstract final class RvmShadow {
   static const sm = RvmDsShadow.sm;
   static const md = RvmDsShadow.md;

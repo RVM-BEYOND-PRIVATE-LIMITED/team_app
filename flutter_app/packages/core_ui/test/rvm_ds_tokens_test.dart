@@ -14,7 +14,11 @@ import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../tool/gen_tokens.dart'
-    show generateTokensDart, generatedTokensPath, sha256Hex;
+    show
+        cssBlurToBlurRadius,
+        generateTokensDart,
+        generatedTokensPath,
+        sha256Hex;
 
 const _kitSha256 =
     'be240e37a1baf753deefdc8b4d14811d0f47ab22a87fedef730fe7f642f30fc4';
@@ -316,26 +320,48 @@ void main() {
     ]);
   });
 
+  // The kit's CSS blur B is a Gaussian with sigma B / 2; Flutter's
+  // blurRadius r is sigma 0.57735 r + 0.5, so r = (B / 2 - 0.5) / 0.57735.
   test('shadows', () {
+    // 0 1px 2px rgba(0,0,0,.06)
     expect(RvmDsShadow.sm, const [
-      BoxShadow(color: Color(0x0F000000), offset: Offset(0, 1), blurRadius: 2),
+      BoxShadow(
+          color: Color(0x0F000000), offset: Offset(0, 1), blurRadius: 0.87),
     ]);
+    // 0 6px 16px rgba(0,0,0,.10)
     expect(RvmDsShadow.md, const [
-      BoxShadow(color: Color(0x1A000000), offset: Offset(0, 6), blurRadius: 16),
+      BoxShadow(
+          color: Color(0x1A000000), offset: Offset(0, 6), blurRadius: 12.99),
     ]);
+    // 0 18px 40px rgba(0,0,0,.18)
     expect(RvmDsShadow.lg, const [
       BoxShadow(
-          color: Color(0x2E000000), offset: Offset(0, 18), blurRadius: 40),
+          color: Color(0x2E000000), offset: Offset(0, 18), blurRadius: 33.78),
     ]);
     // 0 12px 22px -10px rgba(254,90,0,.60)
     expect(RvmDsShadow.glowPrimary, const [
       BoxShadow(
         color: Color(0x99FE5A00),
         offset: Offset(0, 12),
-        blurRadius: 22,
+        blurRadius: 18.19,
         spreadRadius: -10,
       ),
     ]);
+  });
+
+  test('each shadow blurs with the Gaussian of its CSS blur (sigma = B / 2)',
+      () {
+    for (final (shadow, cssBlur) in [
+      (RvmDsShadow.sm.single, 2),
+      (RvmDsShadow.md.single, 16),
+      (RvmDsShadow.lg.single, 40),
+      (RvmDsShadow.glowPrimary.single, 22),
+    ]) {
+      expect(shadow.blurSigma, closeTo(cssBlur / 2, 0.01),
+          reason: 'CSS blur $cssBlur');
+      expect(Shadow.convertRadiusToSigma(shadow.blurRadius),
+          closeTo(cssBlur / 2, 0.01));
+    }
   });
 
   test('motion', () {
@@ -402,10 +428,28 @@ void main() {
       expect(out, contains('static const s3 = 12.0;'));
       expect(out, contains('static const full = 9999.0;'));
       expect(out, contains('color: Color(0x80FF0010),'));
+      expect(out, contains('blurRadius: 2.6,'), reason: 'CSS blur 4');
+      expect(out, contains('(CSS blur -> blurRadius: 4.0 -> 2.6)'));
       expect(out, contains('spreadRadius: -1.0,'));
       expect(out, contains('static const tapMinApp = 48.0;'));
       expect(out, contains('static const fast = Duration(milliseconds: 90);'));
       expect(out, contains('static const easing = Cubic(0.1, 0.2, 0.3, 1.0);'));
+    });
+
+    test('cssBlurToBlurRadius keeps the CSS Gaussian (sigma = B / 2)', () {
+      expect(cssBlurToBlurRadius(2), 0.87);
+      expect(cssBlurToBlurRadius(16), 12.99);
+      expect(cssBlurToBlurRadius(22), 18.19);
+      expect(cssBlurToBlurRadius(40), 33.78);
+      for (final b in [1.5, 2.0, 4.0, 9.0, 16.0, 22.0, 40.0, 64.0]) {
+        expect(Shadow.convertRadiusToSigma(cssBlurToBlurRadius(b)),
+            closeTo(b / 2, 0.01),
+            reason: 'CSS blur $b');
+      }
+      // Flutter cannot draw a sigma between 0 and 0.5: no blur there.
+      expect(cssBlurToBlurRadius(0), 0);
+      expect(cssBlurToBlurRadius(1), 0);
+      expect(cssBlurToBlurRadius(0.5), 0);
     });
 
     test('refuses a dark theme that does not match the light one', () {

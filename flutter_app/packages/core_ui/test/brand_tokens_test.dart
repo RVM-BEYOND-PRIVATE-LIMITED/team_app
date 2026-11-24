@@ -79,14 +79,18 @@ void main() {
   });
 
   test('RvmShadow', () {
+    // blurRadius is the CSS blur converted to the same Gaussian
+    // (tool/gen_tokens.dart cssBlurToBlurRadius): sigma = CSS blur / 2.
     expect(RvmShadow.sm.single.offset, const Offset(0, 1));
-    expect(RvmShadow.sm.single.blurRadius, 2);
+    expect(RvmShadow.sm.single.blurRadius, 0.87);
+    expect(RvmShadow.sm.single.blurSigma, closeTo(1, 0.01));
     expect(RvmShadow.md.single.offset, const Offset(0, 6));
-    expect(RvmShadow.lg.single.blurRadius, 40);
+    expect(RvmShadow.lg.single.blurRadius, 33.78);
     final glow = RvmShadow.glowPrimary.single;
     expect(glow.color, const Color(0x99FE5A00));
     expect(glow.offset, const Offset(0, 12));
-    expect(glow.blurRadius, 22);
+    expect(glow.blurRadius, 18.19);
+    expect(glow.blurSigma, closeTo(11, 0.01), reason: 'CSS blur 22');
     expect(glow.spreadRadius, -10);
   });
 

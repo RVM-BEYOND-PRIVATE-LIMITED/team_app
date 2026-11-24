@@ -290,45 +290,50 @@ abstract final class RvmDsRadius {
   static const full = 9999.0;
 }
 
-/// Box shadows (`shadow`). CSS blur and spread map one to one
-/// onto [BoxShadow.blurRadius] and [BoxShadow.spreadRadius].
+/// Box shadows (`shadow`). Offsets and spread map one to one.
+/// The CSS blur is converted so that it draws the same Gaussian
+/// (`cssBlurToBlurRadius` in tool/gen_tokens.dart).
 abstract final class RvmDsShadow {
   /// `0 1px 2px rgba(0,0,0,.06)`
+  /// (CSS blur -> blurRadius: 2.0 -> 0.87)
   static const sm = <BoxShadow>[
     BoxShadow(
       color: Color(0x0F000000),
       offset: Offset(0.0, 1.0),
-      blurRadius: 2.0,
+      blurRadius: 0.87,
       spreadRadius: 0.0,
     ),
   ];
 
   /// `0 6px 16px rgba(0,0,0,.10)`
+  /// (CSS blur -> blurRadius: 16.0 -> 12.99)
   static const md = <BoxShadow>[
     BoxShadow(
       color: Color(0x1A000000),
       offset: Offset(0.0, 6.0),
-      blurRadius: 16.0,
+      blurRadius: 12.99,
       spreadRadius: 0.0,
     ),
   ];
 
   /// `0 18px 40px rgba(0,0,0,.18)`
+  /// (CSS blur -> blurRadius: 40.0 -> 33.78)
   static const lg = <BoxShadow>[
     BoxShadow(
       color: Color(0x2E000000),
       offset: Offset(0.0, 18.0),
-      blurRadius: 40.0,
+      blurRadius: 33.78,
       spreadRadius: 0.0,
     ),
   ];
 
   /// `0 12px 22px -10px rgba(254,90,0,.60)`
+  /// (CSS blur -> blurRadius: 22.0 -> 18.19)
   static const glowPrimary = <BoxShadow>[
     BoxShadow(
       color: Color(0x99FE5A00),
       offset: Offset(0.0, 12.0),
-      blurRadius: 22.0,
+      blurRadius: 18.19,
       spreadRadius: -10.0,
     ),
   ];

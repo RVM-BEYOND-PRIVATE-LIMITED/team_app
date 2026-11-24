@@ -230,23 +230,31 @@ void _writeNumbers(
 
 void _writeShadows(StringBuffer out, Map<String, dynamic> shadows) {
   out
-    ..writeln('/// Box shadows (`shadow`). CSS blur and spread map one to one')
-    ..writeln('/// onto [BoxShadow.blurRadius] and [BoxShadow.spreadRadius].')
+    ..writeln('/// Box shadows (`shadow`). Offsets and spread map one to one.')
+    ..writeln(
+        '/// The CSS blur is converted so that it draws the same Gaussian')
+    ..writeln('/// (`cssBlurToBlurRadius` in tool/gen_tokens.dart).')
     ..writeln('abstract final class RvmDsShadow {');
   var first = true;
   shadows.forEach((key, value) {
     if (value is! String) throw FormatException('shadow.$key must be text');
     if (!first) out.writeln();
     first = false;
+    final layers = _cssShadows(value, 'shadow.$key');
+    final blurs = layers
+        .map((s) =>
+            '${_double(s.blur)} -> ${_double(cssBlurToBlurRadius(s.blur))}')
+        .join(', ');
     out
       ..writeln('  /// `$value`')
+      ..writeln('  /// (CSS blur -> blurRadius: $blurs)')
       ..writeln('  static const ${_camel(key)} = <BoxShadow>[');
-    for (final s in _cssShadows(value, 'shadow.$key')) {
+    for (final s in layers) {
       out
         ..writeln('    BoxShadow(')
         ..writeln('      color: Color(${s.colour}),')
         ..writeln('      offset: Offset(${_double(s.x)}, ${_double(s.y)}),')
-        ..writeln('      blurRadius: ${_double(s.blur)},')
+        ..writeln('      blurRadius: ${_double(cssBlurToBlurRadius(s.blur))},')
         ..writeln('      spreadRadius: ${_double(s.spread)},')
         ..writeln('    ),');
     }
@@ -317,6 +325,23 @@ _Gradient _linearGradient(
     stops.add(_double(double.parse(s.group(2)!) / 100));
   }
   return _Gradient(css, begin, end, names, stops);
+}
+
+/// The [BoxShadow.blurRadius] that blurs like a CSS `box-shadow` blur of
+/// [cssBlur] px, rounded to 0.01 px.
+///
+/// CSS: a blur radius B is a Gaussian with a standard deviation of B / 2
+/// (CSS Backgrounds and Borders 3, "box-shadow"). Flutter: a blurRadius r is
+/// a Gaussian with sigma = 0.57735 * r + 0.5 (`Shadow.convertRadiusToSigma`
+/// in dart:ui, after Skia). So r = (B / 2 - 0.5) / 0.57735: 2 -> 0.87,
+/// 16 -> 12.99, 22 -> 18.19, 40 -> 33.78. Taken one to one, the kit's 22 px
+/// glow would get sigma 13.2 instead of 11, about 20% softer and wider.
+///
+/// Below 1 px (sigma under 0.5) Flutter can only draw no blur, so the result
+/// is 0 there.
+double cssBlurToBlurRadius(double cssBlur) {
+  final r = (cssBlur / 2 - 0.5) / 0.57735;
+  return r <= 0 ? 0 : (r * 100).round() / 100;
 }
 
 class _Shadow {
