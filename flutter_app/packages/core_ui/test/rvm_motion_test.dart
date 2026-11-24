@@ -54,6 +54,42 @@ void main() {
       })));
       expect(RvmMotion.reduced(captured), isTrue);
     });
+
+    // iOS "Reduce Motion" sets only AccessibilityFeatures.reduceMotion
+    // (engine FlutterViewController.mm); MediaQueryData.fromView copies only
+    // disableAnimations (Android "Remove animations").
+    testWidgets('reads iOS Reduce Motion, which MediaQuery does not carry',
+        (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(reduceMotion: true);
+      addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      late BuildContext captured;
+      await tester.pumpWidget(MaterialApp(home: Builder(builder: (context) {
+        captured = context;
+        return const SizedBox();
+      })));
+      expect(MediaQuery.disableAnimationsOf(captured), isFalse,
+          reason: 'why RvmMotion reads the View as well');
+      expect(RvmMotion.reduced(captured), isTrue);
+      expect(RvmMotion.of(captured, RvmMotion.base), Duration.zero);
+      expect(RvmMotion.of(captured, RvmMotion.fast), Duration.zero);
+    });
+
+    testWidgets('iOS Reduce Motion wins over a MediaQuery that allows motion',
+        (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(reduceMotion: true);
+      addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      final context = await contextUnder(
+          tester,
+          (child) => MediaQuery(
+              data: const MediaQueryData(disableAnimations: false),
+              child: child));
+      expect(RvmMotion.reduced(context), isTrue);
+      expect(RvmMotion.of(context, RvmMotion.slow), Duration.zero);
+    });
   });
 
   group('RvmSlidePageTransitionsBuilder', () {
@@ -109,14 +145,23 @@ void main() {
       final midNew = left(tester, 'second');
       final midOld = left(tester, 'first');
       expect(find.ancestor(of: _second, matching: _slide), findsOneWidget);
-      expect(midNew, inExclusiveRange(0, width));
-      expect(midOld, inExclusiveRange(-width * RvmSlideTransition.parallax, 0));
+      // Exactly the kit easing at 60 / 200 = 0.3 of the time: the new page
+      // has 1 - curve(0.3) of the width left to go, the page below has moved
+      // parallax * curve(0.3). Another ease-out would miss (easeOutCubic
+      // leaves 0.343 of the width here, the kit curve 0.173).
+      final c = RvmMotion.curve.transform(0.3);
+      expect(midNew, closeTo(width * (1 - c), 0.5));
+      expect(midOld, closeTo(-width * RvmSlideTransition.parallax * c, 0.5));
       // The kit easing front-loads the motion: more than half of the way is
       // covered in the first 30% of the time.
       expect(midNew, lessThan(width / 2));
 
       await tester.pump(const Duration(milliseconds: 90)); // 150 ms
+      final c150 = RvmMotion.curve.transform(0.75);
       expect(left(tester, 'second'), greaterThan(0), reason: 'still moving');
+      expect(left(tester, 'second'), closeTo(width * (1 - c150), 0.5));
+      expect(left(tester, 'first'),
+          closeTo(-width * RvmSlideTransition.parallax * c150, 0.5));
 
       await tester.pump(const Duration(milliseconds: 50)); // 200 ms
       expect(left(tester, 'second'), 0, reason: 'in place at 200 ms');
@@ -137,9 +182,14 @@ void main() {
       navigator.currentState!.pop();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 60));
-      expect(left(tester, 'second'), inExclusiveRange(0, width));
+      // The route animation runs back from 1 to 0, so at 60 ms it is at 0.7,
+      // and the reverse curve is the kit curve flipped: the pop mirrors the
+      // push (the forward curve would leave the page at 0.03 of the width).
+      final v = RvmMotion.curve.flipped.transform(0.7);
+      expect(v, closeTo(1 - RvmMotion.curve.transform(0.3), 1e-9));
+      expect(left(tester, 'second'), closeTo(width * (1 - v), 0.5));
       expect(left(tester, 'first'),
-          inExclusiveRange(-width * RvmSlideTransition.parallax, 0));
+          closeTo(-width * RvmSlideTransition.parallax * v, 0.5));
       await tester.pump(const Duration(milliseconds: 140)); // 200 ms
       expect(left(tester, 'second'), width, reason: 'out at 200 ms');
       expect(left(tester, 'first'), 0);
@@ -155,9 +205,13 @@ void main() {
       push();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 60));
+      final c = RvmMotion.curve.transform(0.3);
       expect(left(tester, 'second'), inExclusiveRange(-width, 0),
           reason: 'comes in from the left');
+      expect(left(tester, 'second'), closeTo(-width * (1 - c), 0.5));
       expect(left(tester, 'first'), greaterThan(0));
+      expect(left(tester, 'first'),
+          closeTo(width * RvmSlideTransition.parallax * c, 0.5));
     });
 
     testWidgets('under reduce motion the screen appears in place',
@@ -177,6 +231,34 @@ void main() {
       expect(
           tester.getTopLeft(find.byKey(const ValueKey('second'))), Offset.zero);
       expect(left(tester, 'first'), 0, reason: 'the page below stays put');
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('under iOS Reduce Motion the screen appears in place',
+        (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(reduceMotion: true);
+      addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await tester.pumpWidget(app());
+      push();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(find.ancestor(of: _second, matching: _slide), findsNothing);
+      expect(
+          tester.getTopLeft(find.byKey(const ValueKey('second'))), Offset.zero);
+      await tester.pump(const Duration(milliseconds: 59));
+      expect(
+          tester.getTopLeft(find.byKey(const ValueKey('second'))), Offset.zero);
+      expect(left(tester, 'first'), 0, reason: 'the page below stays put');
+      await tester.pumpAndSettle();
+
+      navigator.currentState!.pop();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byType(RvmSlideTransition, skipOffstage: false),
+          findsNothing);
+      expect(left(tester, 'first'), 0);
       await tester.pumpAndSettle();
     });
   });

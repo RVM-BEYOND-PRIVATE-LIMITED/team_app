@@ -125,11 +125,34 @@ abstract final class RvmMotion {
   static const pressScale = 0.97;
 
   /// Whether the phone asks for reduced motion (README "Motion": "Respect
-  /// the phone's reduce motion setting"; Android "Remove animations", iOS
-  /// "Reduce Motion"). Every animated kit widget checks this and shows its
-  /// end state at once when it is on. False where there is no MediaQuery.
+  /// the phone's reduce motion setting"). Every animated kit widget checks
+  /// this and shows its end state at once when it is on.
+  ///
+  /// The two phones say it with different flags, and Flutter 3.35.7 puts
+  /// only one of them into [MediaQueryData]:
+  /// - Android "Remove animations" sets `disableAnimations` (engine
+  ///   AccessibilityBridge.java), which [MediaQueryData.fromView] copies
+  ///   into [MediaQueryData.disableAnimations];
+  /// - iOS "Reduce Motion" sets only `reduceMotion` (engine
+  ///   FlutterViewController.mm, `UIAccessibilityIsReduceMotionEnabled`),
+  ///   which MediaQuery does not carry, so it is read from the [View]'s
+  ///   [PlatformDispatcher.accessibilityFeatures].
+  ///
+  /// Either one turns motion off, and so does a MediaQuery that sets
+  /// `disableAnimations` itself. False with neither a MediaQuery nor a View.
+  ///
+  /// A change of the MediaQuery flag rebuilds the widgets that asked. A
+  /// change of the iOS flag while the app is open does not (the
+  /// MediaQueryData stays equal, so nothing is marked dirty); it applies
+  /// from the next build, which every new screen, sheet and animation start
+  /// goes through.
   static bool reduced(BuildContext context) =>
-      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+      (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
+      (View.maybeOf(context)
+              ?.platformDispatcher
+              .accessibilityFeatures
+              .reduceMotion ??
+          false);
 
   /// [duration], or [Duration.zero] when [reduced].
   static Duration of(BuildContext context, Duration duration) =>
