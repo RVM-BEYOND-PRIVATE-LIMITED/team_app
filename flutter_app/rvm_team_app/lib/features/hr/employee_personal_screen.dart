@@ -136,7 +136,7 @@ class _EmployeePersonalViewState extends State<_EmployeePersonalView> {
     final initial = isValidIsoDate(current)
         ? DateTime.parse(current)
         : DateTime(now.year - 25, now.month, now.day);
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: initial.isAfter(now) ? DateTime(now.year - 18) : initial,
       firstDate: DateTime(now.year - 100),

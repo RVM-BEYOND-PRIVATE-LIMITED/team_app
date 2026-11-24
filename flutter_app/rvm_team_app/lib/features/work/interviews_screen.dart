@@ -288,7 +288,7 @@ class _PostponeSheetState extends State<_PostponeSheet> {
 
   Future<void> _pick() async {
     final now = DateTime.now();
-    final date = await showDatePicker(
+    final date = await showRvmDatePicker(
       context: context,
       firstDate: now,
       lastDate: now.add(const Duration(days: 90)),

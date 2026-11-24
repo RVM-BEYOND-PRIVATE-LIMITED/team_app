@@ -57,7 +57,7 @@ String stage2Day(DateTime value) =>
 
 Future<DateTime?> pickStage2Date(BuildContext context, DateTime initial,
     {DateTime? first}) async {
-  final date = await showDatePicker(
+  final date = await showRvmDatePicker(
     context: context,
     initialDate: initial,
     firstDate: first ?? DateTime(2020),

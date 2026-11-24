@@ -72,7 +72,7 @@ class _FacultyDayScreenState extends State<FacultyDayScreen> {
   }
 
   Future<void> _pickDate() async {
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: _date,
       firstDate: DateTime.now().subtract(const Duration(days: 62)),

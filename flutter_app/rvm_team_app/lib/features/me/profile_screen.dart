@@ -539,7 +539,7 @@ class _AboutSheetState extends State<_AboutSheet> {
 
   Future<void> _pickAnniversary() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: _anniversary ?? now,
       firstDate: DateTime(1950),

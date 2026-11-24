@@ -504,7 +504,7 @@ class _FeePlanScreenState extends State<FeePlanScreen> {
   }
 
   Future<void> _pickDue() async {
-    final day = await showDatePicker(
+    final day = await showRvmDatePicker(
         context: context,
         initialDate: _firstDue,
         firstDate: DateTime.now().subtract(const Duration(days: 30)),

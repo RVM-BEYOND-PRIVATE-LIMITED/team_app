@@ -86,7 +86,7 @@ class _FollowupOutcomeSheetState extends State<FollowupOutcomeSheet> {
     final now = _nowUtc();
     final first = istTomorrow(now);
     final chosen = _nextDate;
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       helpText: 'Next follow-up',
       firstDate: first,

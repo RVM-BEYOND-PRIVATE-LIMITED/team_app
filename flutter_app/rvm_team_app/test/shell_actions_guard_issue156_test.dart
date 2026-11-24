@@ -1,4 +1,4 @@
-// team_app #156 (review of the flip, plan step 6): two theme limits a call
+// team_app #156 (review of the flip, plan step 6): theme limits a call
 // site has to work around, guarded in the source so a new screen cannot
 // repeat them.
 //
@@ -8,6 +8,10 @@
 //    IconButton that can be disabled passes `disabledColor:` (shellMuted).
 // 2. IconButton.filled takes the theme's text-coloured foreground on its
 //    orange fill (2.37:1 in dark), so it passes RvmTheme.filledIconButton.
+// 3. The date picker's day numbers wrap at large text on a 320 px phone
+//    ("24" showed as "2"), which no theme value fixes, so every picker
+//    opens through core_ui's showRvmDatePicker
+//    (test/real_fonts/date_picker_fit_issue156_test.dart).
 
 import 'dart:io';
 
@@ -215,6 +219,15 @@ void main() {
   test('every IconButton.filled passes RvmTheme.filledIconButton', () {
     final offenders = [
       for (final (path, src) in _libSources()) ..._unstyledFilled(path, src),
+    ];
+    expect(offenders, isEmpty, reason: offenders.join('\n'));
+  });
+
+  test('every date picker opens through showRvmDatePicker', () {
+    final offenders = [
+      for (final (path, source) in _libSources())
+        for (final m in RegExp(r'\bshowDatePicker\(').allMatches(_code(source)))
+          '$path:${source.substring(0, m.start).split('\n').length}',
     ];
     expect(offenders, isEmpty, reason: offenders.join('\n'));
   });

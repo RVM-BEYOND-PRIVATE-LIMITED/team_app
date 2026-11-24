@@ -196,7 +196,7 @@ class _NewChangeDialogState extends State<_NewChangeDialog> {
     final initial = isValidIsoDate(_new.text.trim())
         ? DateTime.parse(_new.text.trim())
         : DateTime(now.year - 25, now.month, now.day);
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: initial.isAfter(now) ? DateTime(now.year - 18) : initial,
       firstDate: DateTime(now.year - 100),

@@ -387,7 +387,7 @@ class _SocialCardScreenState extends State<SocialCardScreen> {
   Future<void> _setPostDate(SocialCard card) async {
     final today = DateTime.now();
     final initial = DateTime.tryParse(card.postDate ?? '') ?? today;
-    final day = await showDatePicker(
+    final day = await showRvmDatePicker(
         context: context,
         initialDate: initial.isBefore(today) ? today : initial,
         firstDate: today,

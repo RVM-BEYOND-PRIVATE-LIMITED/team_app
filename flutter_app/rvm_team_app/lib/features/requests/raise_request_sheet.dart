@@ -154,7 +154,7 @@ class _RaiseSheetState extends State<_RaiseSheet> {
   String get _endDayIso => _iso(_multiDay ? _endDay : _day);
 
   Future<void> _pickDay() async {
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: _day,
       firstDate: _firstSelectable,
@@ -173,7 +173,7 @@ class _RaiseSheetState extends State<_RaiseSheet> {
 
   Future<void> _pickEndDay() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: _endDay.isBefore(_day) ? _day : _endDay,
       firstDate: _day,

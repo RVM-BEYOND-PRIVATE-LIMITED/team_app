@@ -197,7 +197,7 @@ String crmDay(DateTime value) =>
 
 Future<DateTime?> pickCrmDateTime(
     BuildContext context, DateTime initial) async {
-  final date = await showDatePicker(
+  final date = await showRvmDatePicker(
     context: context,
     initialDate: initial,
     firstDate: DateTime.now().subtract(const Duration(days: 1)),

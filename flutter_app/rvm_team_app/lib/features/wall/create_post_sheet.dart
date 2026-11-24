@@ -56,7 +56,7 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
       '${_closes.year.toString().padLeft(4, '0')}-${_closes.month.toString().padLeft(2, '0')}-${_closes.day.toString().padLeft(2, '0')}';
 
   Future<void> _pickClose() async {
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: _closes,
       firstDate: DateTime.now(),

@@ -57,7 +57,7 @@ class _SocialCardFormScreenState extends State<SocialCardFormScreen> {
   }
 
   Future<void> _pickDeadline() async {
-    final day = await showDatePicker(
+    final day = await showRvmDatePicker(
         context: context,
         firstDate: DateTime.now(),
         lastDate: DateTime.now().add(const Duration(days: 365)));
@@ -198,7 +198,7 @@ class _ShootBookingScreenState extends State<ShootBookingScreen> {
   }
 
   Future<void> _pickDay() async {
-    final day = await showDatePicker(
+    final day = await showRvmDatePicker(
         context: context,
         initialDate: _day,
         firstDate: DateTime.now(),

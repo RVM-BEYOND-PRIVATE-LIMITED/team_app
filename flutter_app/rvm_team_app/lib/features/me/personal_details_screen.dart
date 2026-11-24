@@ -569,7 +569,7 @@ class _WorkExperienceSheetState extends State<_WorkExperienceSheet> {
 
   Future<void> _pickFrom() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: _from ?? now,
       firstDate: DateTime(1950),
@@ -580,7 +580,7 @@ class _WorkExperienceSheetState extends State<_WorkExperienceSheet> {
 
   Future<void> _pickTo() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: _to ?? now,
       firstDate: _from ?? DateTime(1950),
