@@ -7,49 +7,20 @@
 
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_team_app/features/auth/splash_screen.dart';
 import 'package:rvm_team_app/widgets/team_header.dart';
 import 'package:rvm_team_app/widgets/team_kit.dart';
 
-double _contrast(Color a, Color b) {
-  final la = a.computeLuminance(), lb = b.computeLuminance();
-  final hi = la > lb ? la : lb, lo = la > lb ? lb : la;
-  return (hi + 0.05) / (lo + 0.05);
-}
+import 'support/on_shell.dart';
 
-/// The colour a Text or Icon is drawn in: the style of the RichText it
-/// paints (an Icon draws its glyph as a RichText too), with inherited
-/// DefaultTextStyle and IconTheme already applied.
-Color _drawn(WidgetTester tester, Finder finder) {
-  final rich = find.descendant(
-      of: finder, matching: find.byType(RichText), matchRoot: true);
-  final color = tester.widget<RichText>(rich.first).text.style?.color;
-  expect(color, isNotNull, reason: '$finder draws no colour');
-  return color!;
+/// An asset bundle with nothing in it, so TeamBrandMark shows its fallback.
+class _NoAssets extends CachingAssetBundle {
+  @override
+  Future<ByteData> load(String key) async =>
+      throw FlutterError('no asset $key in this test');
 }
-
-/// The fill of the nearest box above [finder] (a Container's colour or its
-/// BoxDecoration's), so a band or a pill is read as drawn.
-Color _fillAbove(WidgetTester tester, Finder finder) {
-  for (final e in find
-      .ancestor(of: finder, matching: find.byType(Container))
-      .evaluate()) {
-    final c = e.widget as Container;
-    final d = c.decoration;
-    if (d is BoxDecoration) {
-      expect(d.gradient, isNull, reason: 'the shell is flat (rvm-ds@1)');
-      if (d.color != null) return d.color!;
-    }
-    if (c.color != null) return c.color!;
-  }
-  throw StateError('no filled box above $finder');
-}
-
-/// [color] composited on [background] (a translucent colour reads as what
-/// it shows over).
-Color _over(Color color, Color background) =>
-    Color.alphaBlend(color, background);
 
 void main() {
   for (final dark in [false, true]) {
@@ -78,13 +49,13 @@ void main() {
           (tester) async {
         await tester.pumpWidget(
             MaterialApp(theme: theme, home: Scaffold(body: header())));
-        final icon = _drawn(tester, find.byIcon(Icons.person_add_alt));
+        final icon = drawnColor(tester, find.byIcon(Icons.person_add_alt));
         expect(icon, p.onShell);
-        expect(_contrast(icon, p.shell), greaterThanOrEqualTo(3));
-        final words = _drawn(tester, find.text('Edit'));
+        expect(contrast(icon, p.shell), greaterThanOrEqualTo(3));
+        final words = drawnColor(tester, find.text('Edit'));
         expect(words, p.onShell);
-        expect(_contrast(words, p.shell), greaterThanOrEqualTo(4.5));
-        final plain = _drawn(tester, find.byIcon(Icons.lock_rounded));
+        expect(contrast(words, p.shell), greaterThanOrEqualTo(4.5));
+        final plain = drawnColor(tester, find.byIcon(Icons.lock_rounded));
         expect(plain, p.onShell);
         // The theme still draws the work area's buttons in the text colour.
         await tester.pumpWidget(MaterialApp(
@@ -93,7 +64,7 @@ void main() {
                 body: IconButton(
                     onPressed: () {},
                     icon: const Icon(Icons.person_add_alt)))));
-        expect(_drawn(tester, find.byIcon(Icons.person_add_alt)), p.text);
+        expect(drawnColor(tester, find.byIcon(Icons.person_add_alt)), p.text);
       });
 
       testWidgets('disabled, they are shell-muted, still 3:1', (tester) async {
@@ -103,10 +74,10 @@ void main() {
           find.byIcon(Icons.person_add_alt),
           find.text('Edit'),
         ]) {
-          final color = _drawn(tester, finder);
+          final color = drawnColor(tester, finder);
           expect(color, p.shellMuted, reason: '$finder');
-          expect(_contrast(_over(color, p.shell), p.shell),
-              greaterThanOrEqualTo(3),
+          expect(
+              contrast(over(color, p.shell), p.shell), greaterThanOrEqualTo(3),
               reason: '$finder');
         }
       });
@@ -126,12 +97,12 @@ void main() {
             ]),
           ),
         ));
-        final on = _drawn(tester, find.byIcon(Icons.tune_rounded));
+        final on = drawnColor(tester, find.byIcon(Icons.tune_rounded));
         expect(on, p.onShell);
-        expect(_contrast(on, p.shell), greaterThanOrEqualTo(3));
-        final off = _drawn(tester, find.byIcon(Icons.done_all_rounded));
+        expect(contrast(on, p.shell), greaterThanOrEqualTo(3));
+        final off = drawnColor(tester, find.byIcon(Icons.done_all_rounded));
         expect(off, p.shellMuted);
-        expect(_contrast(off, p.shell), greaterThanOrEqualTo(3));
+        expect(contrast(off, p.shell), greaterThanOrEqualTo(3));
       });
     });
 
@@ -154,7 +125,7 @@ void main() {
             ]),
           ),
         ));
-        expect(_fillAbove(tester, find.text('Inbox expanded')), p.shell);
+        expect(fillAbove(tester, find.text('Inbox expanded')), p.shell);
         await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
         await tester.pumpAndSettle();
         expect(find.text('Inbox expanded'), findsNothing);
@@ -173,7 +144,7 @@ void main() {
       testWidgets('the splash is the flat shell', (tester) async {
         await tester
             .pumpWidget(MaterialApp(theme: theme, home: const SplashScreen()));
-        expect(_fillAbove(tester, find.text('Team RVM')), p.shell);
+        expect(fillAbove(tester, find.text('Team RVM')), p.shell);
       });
 
       testWidgets('TeamPill.dark is the kit inverse pill', (tester) async {
@@ -182,14 +153,14 @@ void main() {
             home: const Scaffold(
                 body: Center(
                     child: TeamPill(label: 'Paid', tone: TeamPillTone.dark)))));
-        final fill = _fillAbove(tester, find.text('Paid'));
+        final fill = fillAbove(tester, find.text('Paid'));
         expect(fill, p.inverse);
-        final words = _drawn(tester, find.text('Paid'));
+        final words = drawnColor(tester, find.text('Paid'));
         expect(words, p.onInverse);
-        expect(_contrast(words, fill), greaterThanOrEqualTo(4.5));
+        expect(contrast(words, fill), greaterThanOrEqualTo(4.5));
         // It stands out from the work area in both themes (the old ironwood
         // fill was 1.03:1 on the dark work area).
-        expect(_contrast(fill, p.bg), greaterThanOrEqualTo(3));
+        expect(contrast(fill, p.bg), greaterThanOrEqualTo(3));
       });
 
       testWidgets('the selected on-dark segment count is the shell pill',
@@ -209,13 +180,180 @@ void main() {
             ),
           ),
         ));
-        final thumb = _fillAbove(tester, find.text('Pending'));
+        final thumb = fillAbove(tester, find.text('Pending'));
         expect(thumb, p.onShell);
-        final pill = _fillAbove(tester, find.text('4'));
+        final pill = fillAbove(tester, find.text('4'));
         expect(pill, p.shell);
-        expect(_contrast(pill, thumb), greaterThanOrEqualTo(3));
-        expect(_contrast(_drawn(tester, find.text('4')), pill),
+        expect(contrast(pill, thumb), greaterThanOrEqualTo(3));
+        expect(contrast(drawnColor(tester, find.text('4')), pill),
             greaterThanOrEqualTo(4.5));
+      });
+    });
+
+    // The sites the flip moved off p.canvas (near-black in dark mode, the
+    // #156 dark-mode bug; build plan 1.4). A regression to p.canvas, or to
+    // any colour that does not read on the shell, fails here.
+    group('$name: on-shell sites of the shared widgets', () {
+      testWidgets('page header: back, eyebrow, title, subtitle, header pill',
+          (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          theme: theme,
+          initialRoute: '/probe',
+          routes: {
+            '/': (_) => const SizedBox(),
+            '/probe': (_) => const Scaffold(
+                  body: TeamPageHeader(
+                    title: 'Attendance correction',
+                    eyebrow: 'Requests',
+                    subtitle: Text('Pick the day'),
+                    footer: TeamHeaderPill(label: 'SALES EXECUTIVE'),
+                  ),
+                ),
+          },
+        ));
+        await tester.pumpAndSettle();
+        final band = fillAbove(tester, find.text('Attendance correction'));
+        expect(band, p.shell);
+        expectReads(tester, find.byIcon(Icons.arrow_back_ios_new_rounded),
+            roles: [p.onShell], background: band, min: 3);
+        expectReads(tester, find.text('Attendance correction'),
+            roles: [p.onShell], background: band, min: 4.5);
+        // Eyebrow and subtitle: on-shell at 62 % and 68 %, as drawn.
+        for (final (words, alpha) in [
+          ('REQUESTS', 0.62),
+          ('Pick the day', 0.68)
+        ]) {
+          expectReads(tester, find.text(words),
+              roles: [p.onShell.withValues(alpha: alpha)],
+              background: band,
+              min: 4.5);
+        }
+        // The role pill: on-primary words on the orange.
+        final pill = fillAbove(tester, find.text('SALES EXECUTIVE'));
+        expect(pill, p.primary);
+        expectReads(tester, find.text('SALES EXECUTIVE'),
+            roles: [p.onPrimary], background: pill, min: 4.5);
+      });
+
+      testWidgets('compact bar: title, actions and the brand mark',
+          (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: CustomScrollView(slivers: [
+              TeamCollapsingHeader(
+                title: 'Home',
+                contentHeight: 140,
+                actions: [
+                  TeamHeaderAction(
+                      icon: Icons.notifications_none_rounded,
+                      tooltip: 'Notifications',
+                      badge: true,
+                      onPressed: () {}),
+                  const Icon(Icons.refresh_rounded),
+                ],
+                expanded: const TeamPageHeader(title: 'Home expanded'),
+              ),
+              SliverList.builder(
+                  itemCount: 40,
+                  itemBuilder: (_, i) =>
+                      SizedBox(height: 60, child: Text('row $i'))),
+            ]),
+          ),
+        ));
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+        await tester.pumpAndSettle();
+        expect(find.text('Home expanded'), findsNothing);
+        expectReads(tester, find.text('Home'),
+            roles: [p.onShell], background: p.shell, min: 4.5);
+        for (final icon in [
+          Icons.notifications_none_rounded,
+          Icons.refresh_rounded,
+        ]) {
+          expectReads(tester, find.byIcon(icon),
+              roles: [p.onShell], background: p.shell, min: 3);
+        }
+        // The badge dot is the orange with a shell ring.
+        final dot = tester
+            .widgetList<Container>(find.descendant(
+                of: find.byType(TeamHeaderAction),
+                matching: find.byType(Container)))
+            .map((c) => c.decoration)
+            .whereType<BoxDecoration>()
+            .firstWhere((d) => d.color == p.primary);
+        expect((dot.border! as Border).top.color, p.shell);
+        expect(contrast(p.primary, p.shell), greaterThanOrEqualTo(3));
+      });
+
+      testWidgets('TeamBrandMark falls back to an on-shell icon',
+          (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          theme: theme,
+          home: DefaultAssetBundle(
+            bundle: _NoAssets(),
+            child: const Scaffold(
+              body: TeamPageHeader(title: 'Home', actions: [TeamBrandMark()]),
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+        expectReads(tester, find.byIcon(Icons.business_rounded),
+            roles: [p.onShell], background: p.shell, min: 3);
+      });
+
+      testWidgets('on-dark segmented tabs and the on-dark pill',
+          (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: ColoredBox(
+              color: p.shell,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                TeamSegmentedTabs(
+                  labels: const ['Pending', 'Done'],
+                  counts: const ['4', '9'],
+                  selectedIndex: 0,
+                  onChanged: (_) {},
+                  onDark: true,
+                ),
+                const TeamPill(
+                    label: 'AES-256 Encrypted',
+                    tone: TeamPillTone.onDark,
+                    icon: Icons.lock_rounded),
+              ]),
+            ),
+          ),
+        ));
+        // Selected: shell words on the on-shell thumb.
+        final thumb = fillAbove(tester, find.text('Pending'));
+        expect(thumb, p.onShell);
+        expectReads(tester, find.text('Pending'),
+            roles: [p.shell], background: thumb, min: 4.5);
+        // Unselected: shell-muted on the translucent track over the shell.
+        final track = over(fillAbove(tester, find.text('Done')), p.shell);
+        expectReads(tester, find.text('Done'),
+            roles: [p.shellMuted], background: track, min: 4.5);
+        final count = over(fillAbove(tester, find.text('9')), track);
+        expectReads(tester, find.text('9'),
+            roles: [p.onShell], background: count, min: 4.5);
+        // The on-dark pill on the shell.
+        final pill =
+            over(fillAbove(tester, find.text('AES-256 Encrypted')), p.shell);
+        expectReads(tester, find.text('AES-256 Encrypted'),
+            roles: [p.onShell], background: pill, min: 4.5);
+        expectReads(tester, find.byIcon(Icons.lock_rounded),
+            roles: [p.onShell], background: pill, min: 3);
+      });
+
+      testWidgets('splash: title and spinner', (tester) async {
+        await tester
+            .pumpWidget(MaterialApp(theme: theme, home: const SplashScreen()));
+        expectReads(tester, find.text('Team RVM'),
+            roles: [p.onShell], background: p.shell, min: 4.5);
+        final spinner = tester.widget<CircularProgressIndicator>(
+            find.byType(CircularProgressIndicator));
+        expect(spinner.color, p.onShell);
+        expect(contrast(spinner.color!, p.shell), greaterThanOrEqualTo(3));
       });
     });
   }
