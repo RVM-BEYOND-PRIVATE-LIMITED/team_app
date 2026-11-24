@@ -66,6 +66,7 @@ abstract final class RvmTheme {
       useMaterial3: true,
       brightness: brightness,
       fontFamily: RvmType.family,
+      fontFamilyFallback: RvmType.fallback,
       colorScheme: scheme,
       textTheme: text,
       extensions: [p],

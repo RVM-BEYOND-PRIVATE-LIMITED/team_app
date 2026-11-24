@@ -136,90 +136,152 @@ abstract final class RvmMotion {
       reduced(context) ? Duration.zero : duration;
 }
 
-/// The type scale used by the design reference. Plus Jakarta Sans is bundled in
-/// `rvm_team_app/assets/fonts`; the family name is set by [RvmTheme].
+/// rvm-ds@1 type (team_app #156; kit README "Fonts", tokens `font` and
+/// `type`, components.html; build plan 2.3).
+///
+/// The app bundles the fonts (rvm_team_app/assets/fonts, pubspec `fonts:`)
+/// under the kit's family names, only in the weights the kit uses: Outfit
+/// 600, Inter 400 to 800, JetBrains Mono 500 and 700, Noto Sans Devanagari
+/// 500 to 700. Noto Sans Devanagari is the fallback of every family (README:
+/// "Hindi ... as the fallback in every family"), so Hindi names and posts
+/// render in it, and so does the rupee sign where Outfit and JetBrains Mono
+/// have none.
+///
+/// Line heights follow CSS (`leadingDistribution: even`) and tracking is
+/// converted from em to logical pixels.
 abstract final class RvmType {
-  static const family = 'PlusJakartaSans';
+  /// Headings and big numbers (`font.display`).
+  static const displayFamily = RvmDsFont.display;
 
-  static TextTheme textTheme(Color ink, Color muted) => TextTheme(
-        displaySmall: TextStyle(
-            fontFamily: family,
-            fontSize: 30,
-            height: 1.15,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.6,
-            color: ink),
-        headlineMedium: TextStyle(
-            fontFamily: family,
-            fontSize: 24,
-            height: 1.2,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.4,
-            color: ink),
-        headlineSmall: TextStyle(
-            fontFamily: family,
-            fontSize: 20,
-            height: 1.25,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.3,
-            color: ink),
-        titleLarge: TextStyle(
-            fontFamily: family,
-            fontSize: 18,
-            height: 1.3,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.2,
-            color: ink),
-        titleMedium: TextStyle(
-            fontFamily: family,
-            fontSize: 15.5,
-            height: 1.35,
-            fontWeight: FontWeight.w600,
-            color: ink),
-        titleSmall: TextStyle(
-            fontFamily: family,
-            fontSize: 14,
-            height: 1.35,
-            fontWeight: FontWeight.w600,
-            color: ink),
-        bodyLarge: TextStyle(
-            fontFamily: family,
-            fontSize: 14.5,
-            height: 1.45,
-            fontWeight: FontWeight.w400,
-            color: ink),
-        bodyMedium: TextStyle(
-            fontFamily: family,
-            fontSize: 13.5,
-            height: 1.45,
-            fontWeight: FontWeight.w400,
-            color: ink),
-        bodySmall: TextStyle(
-            fontFamily: family,
-            fontSize: 12,
-            height: 1.4,
-            fontWeight: FontWeight.w400,
-            color: muted),
-        labelLarge: TextStyle(
-            fontFamily: family,
-            fontSize: 12.5,
-            height: 1.3,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.1,
-            color: ink),
-        labelMedium: TextStyle(
-            fontFamily: family,
-            fontSize: 11,
-            height: 1.3,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.3,
-            color: muted),
-        labelSmall: TextStyle(
-            fontFamily: family,
-            fontSize: 10,
-            height: 1.3,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.6,
-            color: muted),
+  /// Body, buttons and labels (`font.body`).
+  static const bodyFamily = RvmDsFont.body;
+
+  /// Numbers that must line up, phone numbers, timestamps (`font.mono`).
+  static const monoFamily = RvmDsFont.mono;
+
+  /// Hindi (`font.devanagari`).
+  static const devanagariFamily = RvmDsFont.devanagari;
+
+  /// The fallback list every style carries.
+  static const fallback = <String>[devanagariFamily];
+
+  /// The app's default family ([ThemeData.fontFamily]).
+  static const family = bodyFamily;
+
+  // The kit type scale (`type`).
+  static final display = _step(RvmDsType.display, displayFamily); // 40/44
+  static final h1 = _step(RvmDsType.h1, displayFamily); // 28/32
+  static final h2 = _step(RvmDsType.h2, displayFamily); // 22/26
+  static final h3 = _step(RvmDsType.h3, displayFamily); // 18/22
+  static final body = _step(RvmDsType.body, bodyFamily); // 15/22 500
+  static final bodySm = _step(RvmDsType.bodySm, bodyFamily); // 13/19 500
+  static final label = _step(RvmDsType.label, bodyFamily); // 13/16 700
+  static final caption = _step(RvmDsType.caption, bodyFamily); // 12/16 600
+
+  // Component styles from components.html.
+
+  /// `.appbar h1`: Inter 17/22 700.
+  static final appBarTitle = _style(bodyFamily, 17, FontWeight.w700, line: 22);
+
+  /// `.btn-xl` (58 high): 17/700.
+  static final buttonXl = _style(bodyFamily, 17, FontWeight.w700);
+
+  /// `.btn` (52 high): body size, 700.
+  static final buttonLg =
+      _style(bodyFamily, RvmDsType.body.size, FontWeight.w700);
+
+  /// `.btn-md` (44 high): 14/700.
+  static final buttonMd = _style(bodyFamily, 14, FontWeight.w700);
+
+  /// `.btn-sm` (36 high): body-sm size, 700.
+  static final buttonSm =
+      _style(bodyFamily, RvmDsType.bodySm.size, FontWeight.w700);
+
+  /// `.pill`: 12/700.
+  static final pill = _style(bodyFamily, 12, FontWeight.w700);
+
+  /// `.nt` tab-bar label: 11/600; [tabLabelActive] is `.nt.is-on`, 800.
+  static final tabLabel = _style(bodyFamily, 11, FontWeight.w600);
+  static final tabLabelActive = _style(bodyFamily, 11, FontWeight.w800);
+
+  /// `.stat b`: Outfit 30/34 600, the summary-block numbers.
+  static final stat = _style(displayFamily, 30, FontWeight.w600, line: 34);
+
+  /// `.mono`: JetBrains Mono at caption size, 700 (500 is also bundled).
+  static final mono =
+      _style(monoFamily, RvmDsType.caption.size, FontWeight.w700);
+
+  static TextStyle _step(RvmDsTypeStep step, String family) => _style(
+        family,
+        step.size,
+        step.weight,
+        line: step.line,
+        letterSpacing: step.letterSpacing,
+      );
+
+  static TextStyle _style(String family, double size, FontWeight weight,
+          {double? line, double letterSpacing = 0}) =>
+      TextStyle(
+        fontFamily: family,
+        fontFamilyFallback: fallback,
+        fontSize: size,
+        height: line == null ? null : line / size,
+        leadingDistribution: TextLeadingDistribution.even,
+        fontWeight: weight,
+        letterSpacing: letterSpacing,
+      );
+
+  /// The Material [TextTheme] on the kit scale (build plan 2.3): display ->
+  /// displaySmall, h1 -> headlineMedium, h2 -> headlineSmall, h3 ->
+  /// titleLarge, body -> bodyLarge, body-sm -> bodyMedium, caption ->
+  /// bodySmall (in [muted]), label -> labelLarge.
+  ///
+  /// The kit has no step for the other slots. displayLarge, displayMedium
+  /// and headlineLarge are headings, so they take Outfit 600 with the kit
+  /// display tracking at the Material 3 sizes (57/64, 45/52, 32/40; none is
+  /// used today). titleMedium, titleSmall, labelMedium and labelSmall keep
+  /// their current size, weight and spacing in Inter until the screen
+  /// passes restyle them.
+  static TextTheme textTheme(Color ink, Color muted) {
+    TextStyle heading(double size, double line) => _style(
+          displayFamily,
+          size,
+          RvmDsType.display.weight,
+          line: line,
+          letterSpacing: RvmDsType.display.tracking * size,
+        ).copyWith(color: ink);
+    return TextTheme(
+      displayLarge: heading(57, 64),
+      displayMedium: heading(45, 52),
+      displaySmall: display.copyWith(color: ink),
+      headlineLarge: heading(32, 40),
+      headlineMedium: h1.copyWith(color: ink),
+      headlineSmall: h2.copyWith(color: ink),
+      titleLarge: h3.copyWith(color: ink),
+      titleMedium: _kept(15.5, 1.35, FontWeight.w600, ink),
+      titleSmall: _kept(14, 1.35, FontWeight.w600, ink),
+      bodyLarge: body.copyWith(color: ink),
+      bodyMedium: bodySm.copyWith(color: ink),
+      bodySmall: caption.copyWith(color: muted),
+      labelLarge: label.copyWith(color: ink),
+      labelMedium: _kept(11, 1.3, FontWeight.w600, muted, letterSpacing: 0.3),
+      labelSmall: _kept(10, 1.3, FontWeight.w700, muted, letterSpacing: 0.6),
+    );
+  }
+
+  /// A slot the kit has no step for: today's size, height, weight and
+  /// spacing (null spacing keeps the Material 3 default, as before), in
+  /// Inter with the Devanagari fallback.
+  static TextStyle _kept(
+          double size, double height, FontWeight weight, Color color,
+          {double? letterSpacing}) =>
+      TextStyle(
+        fontFamily: bodyFamily,
+        fontFamilyFallback: fallback,
+        fontSize: size,
+        height: height,
+        fontWeight: weight,
+        letterSpacing: letterSpacing,
+        color: color,
       );
 }

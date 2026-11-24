@@ -16,6 +16,7 @@ import 'bloc/team_modules_bloc.dart';
 import 'data/notification_permission.dart';
 import 'features/feedback/feedback_overlay.dart';
 import 'features/startup/version_gate.dart';
+import 'font_licenses.dart';
 import 'injection.dart';
 import 'push/push_service.dart';
 import 'router/team_router_host.dart';
@@ -27,6 +28,7 @@ void main() {
   // build error ends in a readable message, never a silent crash.
   runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    registerFontLicenses();
     Bloc.observer = const AppBlocObserver();
     await CrashReporter.init();
     FlutterError.onError = (details) {
