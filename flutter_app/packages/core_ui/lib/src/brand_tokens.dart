@@ -123,6 +123,17 @@ abstract final class RvmMotion {
   /// "Button press: scale to 0.97 in 120 ms" (README "Motion";
   /// components.html `.btn:active{transform:scale(.97)}`).
   static const pressScale = 0.97;
+
+  /// Whether the phone asks for reduced motion (README "Motion": "Respect
+  /// the phone's reduce motion setting"; Android "Remove animations", iOS
+  /// "Reduce Motion"). Every animated kit widget checks this and shows its
+  /// end state at once when it is on. False where there is no MediaQuery.
+  static bool reduced(BuildContext context) =>
+      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+  /// [duration], or [Duration.zero] when [reduced].
+  static Duration of(BuildContext context, Duration duration) =>
+      reduced(context) ? Duration.zero : duration;
 }
 
 /// The type scale used by the design reference. Plus Jakarta Sans is bundled in
