@@ -166,8 +166,7 @@ void main() {
             data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
             child: Scaffold(
               body: inList
-                  ? ListView(
-                      children: [button, const SizedBox(height: 2000)])
+                  ? ListView(children: [button, const SizedBox(height: 2000)])
                   : Center(child: button),
             ),
           ),
