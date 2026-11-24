@@ -200,6 +200,11 @@ void main() {
           counts: const ['4', '', '1'],
           selectedIndex: 1,
           onChanged: (_) {}),
+      caption(context, 'four tabs (the Feedback list), the third selected'),
+      TeamSegmentedTabs(
+          labels: const ['All', 'Bug', 'Suggestion', 'Other'],
+          selectedIndex: 2,
+          onChanged: (_) {}),
       caption(context, 'not expanded: equal to the widest'),
       Center(
         child: TeamSegmentedTabs(

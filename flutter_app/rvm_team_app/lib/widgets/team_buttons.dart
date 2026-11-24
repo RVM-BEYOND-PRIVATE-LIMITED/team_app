@@ -1,6 +1,8 @@
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 
+import 'team_fit_text.dart';
+
 /// The rvm-ds@1 buttons (team_app #156; kit components.html `button`, README
 /// "Shape and size" and "Motion"; build plan section 3 and step 7).
 ///
@@ -657,8 +659,10 @@ class _KitButtonState extends State<_KitButton> {
                     size: _iconSize, color: kind == _Kind.text ? null : shown),
                 const SizedBox(width: RvmSpacing.sm),
               ],
+              // At large text the label wraps between words and shrinks
+              // (to its 100 % size at most) before a word would break.
               Flexible(
-                child: Text(widget.label, textAlign: TextAlign.center),
+                child: TeamFitText(widget.label, textAlign: TextAlign.center),
               ),
             ],
           );

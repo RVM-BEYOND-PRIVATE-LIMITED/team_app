@@ -387,6 +387,81 @@ void main() {
       });
     }
 
+    testWidgets('large text: the whole slot is the tap target, 40 high',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var selected = 0;
+      await tester.pumpWidget(MaterialApp(
+        theme: RvmTheme.light(),
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(3)),
+            child: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(16),
+                child: StatefulBuilder(
+                  builder: (context, setState) => TeamSegmentedTabs(
+                    labels: const ['All', 'Bug', 'Suggestion', 'Other'],
+                    selectedIndex: selected,
+                    onChanged: (i) => setState(() => selected = i),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      expect(tester.takeException(), isNull);
+      final track = tester.getRect(find.byType(TeamSegmentedTabs));
+      expect(track.height, greaterThanOrEqualTo(48));
+      // Taps near the edges of each quarter land on that tab.
+      final slot = (track.width - 8) / 4;
+      for (final i in [3, 0, 2, 1]) {
+        await tester
+            .tapAt(Offset(track.left + 4 + slot * i + 3, track.center.dy));
+        await tester.pump();
+        expect(selected, i);
+        await tester.tapAt(
+            Offset(track.left + 4 + slot * (i + 1) - 3, track.center.dy));
+        await tester.pump();
+        expect(selected, i);
+      }
+    });
+
+    testWidgets('inside an AlertDialog (it measures intrinsic sizes)',
+        (tester) async {
+      for (final scale in [1.0, 3.0]) {
+        await tester.pumpWidget(MaterialApp(
+          theme: RvmTheme.light(),
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: AlertDialog(
+                content: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TeamSegmentedTabs(
+                        labels: const ['Password', 'Email', '2-Factor'],
+                        selectedIndex: 0,
+                        onChanged: (_) {},
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ));
+        expect(tester.takeException(), isNull, reason: 'x$scale');
+        expect(find.text('2-Factor'), findsOneWidget);
+      }
+    });
+
     testWidgets('large text: no overflow at 320, labels ellipsize',
         (tester) async {
       tester.view.physicalSize = const Size(320, 568);

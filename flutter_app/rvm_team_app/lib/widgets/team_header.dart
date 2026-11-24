@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'team_buttons.dart';
+import 'team_fit_text.dart';
 
 /// The Team header chrome on rvm-ds@1 (team_app #156; build plan section 3
 /// "Shell header and summary block" and step 9): the near-black shell for
@@ -110,8 +111,13 @@ class TeamStat {
 
 /// The summary block's numbers (components.html `.stats`): equal cells
 /// split by shell-border lines, each an Outfit 30/34 number over a 12/600
-/// shell-muted label. A number or label too wide for its cell (large text,
-/// a long count) scales down instead of overflowing or breaking a word.
+/// shell-muted label. When a number or label is too wide for its cell
+/// (large text, a long count), every number of the row is drawn at one
+/// smaller size, the largest at which all of them fit, and every label
+/// likewise, so the cells keep lining up (#156 review: each cell used to
+/// shrink on its own, "14" stayed large while "27" and "Callbacks"
+/// shrank). The numbers keep as much of a large text size as fits: they
+/// are not held down to the labels' size. Never a broken word.
 class TeamStatRow extends StatelessWidget {
   const TeamStatRow({super.key, required this.stats});
 
@@ -120,44 +126,123 @@ class TeamStatRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < stats.length; i++)
-            Expanded(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: i == stats.length - 1
-                      ? null
-                      : Border(right: BorderSide(color: p.shellBorder)),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final numbers = _sharedScaler(
+            context, constraints.maxWidth, (stat) => stat.value, RvmType.stat);
+        final labels = _sharedScaler(context, constraints.maxWidth,
+            (stat) => stat.label, RvmType.caption);
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < stats.length; i++)
+                Expanded(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: i == stats.length - 1
+                          ? null
+                          : Border(right: BorderSide(color: p.shellBorder)),
+                    ),
+                    child: _StatCell(
+                        stat: stats[i],
+                        first: i == 0,
+                        numberScaler: numbers,
+                        labelScaler: labels),
+                  ),
                 ),
-                child: _StatCell(stat: stats[i], first: i == 0),
-              ),
-            ),
-        ],
-      ),
+            ],
+          ),
+        );
+      },
     );
+  }
+
+  /// The user's text scale, or a smaller one shared by every cell when one
+  /// cell's [text] in [style] would not fit its cell at the user's.
+  TextScaler _sharedScaler(BuildContext context, double width,
+      String Function(TeamStat stat) text, TextStyle style) {
+    final scaler = MediaQuery.textScalerOf(context);
+    if (!width.isFinite || stats.isEmpty) return scaler;
+    final direction = Directionality.of(context);
+    double measure(String text, TextStyle style) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: direction,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final w = painter.width;
+      painter.dispose();
+      return w;
+    }
+
+    final cell = width / stats.length;
+    var factor = 1.0;
+    for (var i = 0; i < stats.length; i++) {
+      final room = cell - _StatCell.paddingOf(first: i == 0).horizontal;
+      final need = measure(text(stats[i]), style);
+      if (room > 0 && need > room) factor = math.min(factor, room / need);
+    }
+    return factor >= 1 ? scaler : _ShrunkTextScaler(scaler, factor);
   }
 }
 
+/// [base] times [factor]: a stat row line's shared, smaller text scale.
+@immutable
+class _ShrunkTextScaler extends TextScaler {
+  const _ShrunkTextScaler(this.base, this.factor);
+
+  final TextScaler base;
+  final double factor;
+
+  @override
+  double scale(double fontSize) => base.scale(fontSize) * factor;
+
+  // TextScaler still declares the deprecated getter; it must be answered.
+  @override
+  // ignore: deprecated_member_use
+  double get textScaleFactor => base.textScaleFactor * factor;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ShrunkTextScaler &&
+      other.base == base &&
+      other.factor == factor;
+
+  @override
+  int get hashCode => Object.hash(base, factor);
+}
+
 class _StatCell extends StatelessWidget {
-  const _StatCell({required this.stat, required this.first});
+  const _StatCell({
+    required this.stat,
+    required this.first,
+    required this.numberScaler,
+    required this.labelScaler,
+  });
 
   final TeamStat stat;
   final bool first;
+  final TextScaler numberScaler;
+  final TextScaler labelScaler;
+
+  /// `.stat{padding:0 var(--space-3)}`, `.stat:first-child{padding-left:0}`.
+  static EdgeInsets paddingOf({required bool first}) =>
+      EdgeInsets.only(left: first ? 0 : RvmSpacing.s3, right: RvmSpacing.s3);
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final cell = Padding(
-      // `.stat{padding:0 var(--space-3)}`, `.stat:first-child{padding-left:0}`.
-      padding: EdgeInsets.only(
-          left: first ? 0 : RvmSpacing.s3, right: RvmSpacing.s3),
+      padding: paddingOf(first: first),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
+          // One line each, at the row's shared text scales. The FittedBox
+          // only takes up a rounding remainder (letter spacing does not
+          // scale with the text), so the cells stay alike.
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: AlignmentDirectional.centerStart,
@@ -165,18 +250,18 @@ class _StatCell extends StatelessWidget {
               stat.value,
               maxLines: 1,
               softWrap: false,
+              textScaler: numberScaler,
               style: RvmType.stat
                   .copyWith(color: stat.danger ? p.dangerOnShell : p.onShell),
             ),
           ),
-          // One line, like the number: in a narrow cell at large text it
-          // scales down rather than breaking inside a word.
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: AlignmentDirectional.centerStart,
             child: Text(stat.label,
                 maxLines: 1,
                 softWrap: false,
+                textScaler: labelScaler,
                 style: RvmType.caption.copyWith(color: p.shellMuted)),
           ),
         ],
@@ -752,8 +837,10 @@ class TeamHeaderPill extends StatelessWidget {
             Icon(icon, size: 13, color: fg),
             const SizedBox(width: 4),
           ],
+          // Wraps between words; a word too long for the room at large
+          // text shrinks (to its 100 % size at most) instead of breaking.
           Flexible(
-            child: Text(label, style: RvmType.pill.copyWith(color: fg)),
+            child: TeamFitText(label, style: RvmType.pill.copyWith(color: fg)),
           ),
         ],
       ),

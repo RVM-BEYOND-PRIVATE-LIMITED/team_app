@@ -1,17 +1,21 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'team_buttons.dart';
+import 'team_fit_text.dart';
 
 // The kit buttons (TeamPrimaryButton among them) live in team_buttons.dart;
-// every screen that imports the kit gets them from here.
+// every screen that imports the kit gets them from here, and TeamFitText.
 export 'team_buttons.dart';
+export 'team_fit_text.dart';
 
 /// Shared building blocks of the Team RVM app on rvm-ds@1 (team_app #156;
 /// kit components.html): white work area, soft grey cards with no border,
@@ -575,9 +579,11 @@ class TeamPill extends StatelessWidget {
             const SizedBox(width: 4),
           ],
           // Whole words before anything else: with too little room (a
-          // narrow cell at large text) the label wraps instead of
-          // overflowing. With unbounded room (a FittedBox) it is one line.
-          Flexible(child: Text(label, style: textStyle)),
+          // narrow cell at large text) the label shrinks until its longest
+          // word fits (to the 100 % size at most) and wraps between words
+          // instead of overflowing or breaking one ("SALES EX/ECUTIVE").
+          // With unbounded room (a FittedBox) it is one line.
+          Flexible(child: TeamFitText(label, style: textStyle)),
         ],
       ),
     );
@@ -787,6 +793,14 @@ class TeamAvatar extends StatelessWidget {
 /// other tabs shell-muted. [expand] false sizes every tab to the widest
 /// label instead of filling the width (the kit's tabs are equal,
 /// `flex:1 1 0`).
+///
+/// Large text: when a label does not fit its tab at the user's text size,
+/// every tab is drawn at one smaller size, the largest at which the widest
+/// label fits, but never below the kit's 14 px; only past that is a label
+/// ellipsized. So a label always shows letters (at 320 px and text x3 the
+/// Feedback list's four labels drew nothing, #156 review), the tabs stay
+/// alike, and each tab keeps a 40 px height and its whole slot as its tap
+/// target.
 class TeamSegmentedTabs extends StatelessWidget {
   const TeamSegmentedTabs({
     super.key,
@@ -844,9 +858,8 @@ class TeamSegmentedTabs extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  // The label comes first: when a tab is tight (large text,
-                  // a narrow phone) it keeps most of the room and the count
-                  // scales down, so the label never disappears.
+                  // The label keeps most of the room when a tab is tight
+                  // and the count scales down.
                   Flexible(
                     flex: 3,
                     child: AnimatedDefaultTextStyle(
@@ -904,9 +917,11 @@ class TeamSegmentedTabs extends StatelessWidget {
             ),
           ),
         ),
-        Row(children: [
-          for (var i = 0; i < n; i++) Expanded(child: segment(i)),
-        ]),
+        _EqualTabs(
+          minScale: TeamFitBox.floorFor(context, RvmType.buttonMd.fontSize!),
+          minHeight: 40,
+          children: [for (var i = 0; i < n; i++) segment(i)],
+        ),
       ],
     );
     if (!expand) body = IntrinsicWidth(child: body);
@@ -918,6 +933,225 @@ class TeamSegmentedTabs extends StatelessWidget {
       ),
       child: body,
     );
+  }
+}
+
+/// The row of segmented tabs: equal slots filling the width, every tab
+/// drawn at one shared scale. The scale is 1 when every tab fits its slot;
+/// otherwise the largest that fits the widest tab, but not below
+/// [minScale] (the kit's 14 px under the user's text size). A tab is laid
+/// out at its slot's width divided by the scale and at least [minHeight]
+/// divided by it, so on screen it fills its slot and stays [minHeight]
+/// high. It answers intrinsic sizes (the Security Center dialog measures
+/// its content).
+class _EqualTabs extends MultiChildRenderObjectWidget {
+  const _EqualTabs({
+    required this.minScale,
+    required this.minHeight,
+    required super.children,
+  });
+
+  final double minScale;
+  final double minHeight;
+
+  @override
+  _RenderEqualTabs createRenderObject(BuildContext context) =>
+      _RenderEqualTabs(minScale: minScale, minHeight: minHeight);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderEqualTabs renderObject) {
+    renderObject
+      ..minScale = minScale
+      ..minHeight = minHeight;
+  }
+}
+
+class _EqualTabsParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderEqualTabs extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _EqualTabsParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _EqualTabsParentData> {
+  _RenderEqualTabs({required double minScale, required double minHeight})
+      : _minScale = minScale,
+        _minHeight = minHeight;
+
+  double get minScale => _minScale;
+  double _minScale;
+  set minScale(double value) {
+    if (value == _minScale) return;
+    _minScale = value;
+    markNeedsLayout();
+  }
+
+  double get minHeight => _minHeight;
+  double _minHeight;
+  set minHeight(double value) {
+    if (value == _minHeight) return;
+    _minHeight = value;
+    markNeedsLayout();
+  }
+
+  /// The scale the tabs are drawn at.
+  double _scale = 1;
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _EqualTabsParentData) {
+      child.parentData = _EqualTabsParentData();
+    }
+  }
+
+  /// The widest tab's natural width.
+  double _widest() {
+    var widest = 0.0;
+    var child = firstChild;
+    while (child != null) {
+      widest = math.max(widest, child.getMaxIntrinsicWidth(double.infinity));
+      child = childAfter(child);
+    }
+    return widest;
+  }
+
+  double _scaleFor(double slot) {
+    final widest = _widest();
+    if (widest <= slot || widest <= 0) return 1;
+    return math.max(_minScale, slot / widest);
+  }
+
+  double _width(BoxConstraints c) =>
+      c.hasBoundedWidth ? c.maxWidth : childCount * _widest();
+
+  BoxConstraints _inner(double slot, double s) => BoxConstraints(
+      minWidth: slot / s, maxWidth: slot / s, minHeight: _minHeight / s);
+
+  @override
+  void performLayout() {
+    final n = childCount;
+    if (n == 0) {
+      _scale = 1;
+      size = constraints.smallest;
+      return;
+    }
+    final width = _width(constraints);
+    final slot = width / n;
+    _scale = _scaleFor(slot);
+    final inner = _inner(slot, _scale);
+    var tallest = 0.0;
+    var child = firstChild;
+    while (child != null) {
+      child.layout(inner, parentUsesSize: true);
+      tallest = math.max(tallest, child.size.height);
+      child = childAfter(child);
+    }
+    size = constraints.constrain(Size(width, tallest * _scale));
+    var i = 0;
+    child = firstChild;
+    while (child != null) {
+      (child.parentData! as _EqualTabsParentData).offset =
+          Offset(slot * i++, (size.height - child.size.height * _scale) / 2);
+      child = childAfter(child);
+    }
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final n = childCount;
+    if (n == 0) return constraints.smallest;
+    final width = _width(constraints);
+    final slot = width / n;
+    final s = _scaleFor(slot);
+    final inner = _inner(slot, s);
+    var tallest = 0.0;
+    var child = firstChild;
+    while (child != null) {
+      tallest = math.max(tallest, child.getDryLayout(inner).height);
+      child = childAfter(child);
+    }
+    return constraints.constrain(Size(width, tallest * s));
+  }
+
+  @override
+  double computeMaxIntrinsicWidth(double height) => childCount * _widest();
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      childCount * _widest() * _minScale;
+
+  double _height(double width) {
+    final n = childCount;
+    if (n == 0) return 0;
+    final slot = width.isFinite ? width / n : _widest();
+    final s = _scaleFor(slot);
+    var tallest = _minHeight / s;
+    var child = firstChild;
+    while (child != null) {
+      tallest = math.max(tallest, child.getMaxIntrinsicHeight(slot / s));
+      child = childAfter(child);
+    }
+    return tallest * s;
+  }
+
+  @override
+  double computeMinIntrinsicHeight(double width) => _height(width);
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => _height(width);
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) {
+    final child = firstChild;
+    if (child == null) return null;
+    final b = child.getDistanceToActualBaseline(baseline);
+    if (b == null) return null;
+    return (child.parentData! as _EqualTabsParentData).offset.dy + b * _scale;
+  }
+
+  Matrix4 _transformOf(RenderBox child) {
+    final offset = (child.parentData! as _EqualTabsParentData).offset;
+    return Matrix4.translationValues(offset.dx, offset.dy, 0)
+      ..multiply(Matrix4.diagonal3Values(_scale, _scale, 1));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    var child = firstChild;
+    while (child != null) {
+      final at = (child.parentData! as _EqualTabsParentData).offset;
+      if (_scale == 1) {
+        context.paintChild(child, offset + at);
+      } else {
+        final box = child;
+        context.pushTransform(
+          needsCompositing,
+          offset + at,
+          Matrix4.diagonal3Values(_scale, _scale, 1),
+          (context, offset) => context.paintChild(box, offset),
+        );
+      }
+      child = childAfter(child);
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    var child = lastChild;
+    while (child != null) {
+      final box = child;
+      final hit = result.addWithPaintTransform(
+        transform: _transformOf(box),
+        position: position,
+        hitTest: (result, position) => box.hitTest(result, position: position),
+      );
+      if (hit) return true;
+      child = childBefore(child);
+    }
+    return false;
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    transform.multiply(_transformOf(child));
   }
 }
 
@@ -1108,12 +1342,15 @@ class TeamInfoRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // Both sides wrap between words; at large text a word too long
+          // for its half shrinks (to its 100 % size at most) instead of
+          // breaking ("Accou/nt", "Farida/bad").
           Expanded(
-              child: Text(label,
+              child: TeamFitText(label,
                   style: RvmType.bodySm.copyWith(color: p.textMuted))),
           const SizedBox(width: RvmSpacing.sm),
           Flexible(
-            child: Text(
+            child: TeamFitText(
               value,
               textAlign: TextAlign.right,
               style: valueStyle.copyWith(color: valueColor ?? p.text),
