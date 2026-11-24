@@ -400,6 +400,72 @@ void main() {
     });
   }
 
+  group('the title row gives the title room (#156 review)', () {
+    List<Widget> actions(int n) => [
+          for (var i = 0; i < n; i++)
+            TeamHeaderAction(
+                icon: Icons.refresh_rounded, tooltip: 'a$i', onPressed: () {}),
+        ];
+
+    testWidgets('tight: logo top left, actions top right, title under',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await _pump(
+          tester,
+          Align(
+            alignment: Alignment.topCenter,
+            child: TeamPageHeader(
+                title: 'Wall',
+                subtitle: const Text('Feed'),
+                actions: [const TeamBrandMark(), ...actions(3)]),
+          ));
+      final block = tester.getRect(find.byType(TeamPageHeader));
+      final logo = tester.getRect(find.byType(RvmLogo));
+      final title = tester.getRect(find.text('Wall'));
+      expect(logo.left, block.left + 20);
+      expect(tester.getRect(find.byTooltip('a2')).right, block.right - 20);
+      // The title row starts 16 under the 48 high top row.
+      expect(title.left, block.left + 20);
+      expect(title.top, greaterThanOrEqualTo(block.top + 8 + 48 + 16));
+      // It gets the whole width.
+      final paragraph = tester.renderObject<RenderBox>(find
+          .ancestor(of: find.text('Wall'), matching: find.byType(Column))
+          .first);
+      expect(paragraph.size.width, 280);
+    });
+
+    testWidgets('roomy: one row, the logo and actions after the title',
+        (tester) async {
+      await _pump(
+          tester,
+          Align(
+            alignment: Alignment.topCenter,
+            child: TeamPageHeader(
+                title: 'Me', actions: [const TeamBrandMark(), ...actions(1)]),
+          ));
+      final logo = tester.getRect(find.byType(RvmLogo));
+      final title = tester.getRect(find.text('Me'));
+      final action = tester.getRect(find.byTooltip('a0'));
+      expect(logo.left, greaterThan(title.right));
+      expect(action.left, logo.right + 8);
+      expect(logo.center.dy, closeTo(action.center.dy, 0.01));
+    });
+
+    testWidgets('answers intrinsic sizes (inside IntrinsicHeight)',
+        (tester) async {
+      await _pump(
+          tester,
+          IntrinsicHeight(
+            child: TeamPageHeader(
+                title: 'Wall', actions: [const TeamBrandMark(), ...actions(3)]),
+          ));
+      expect(tester.takeException(), isNull);
+      expect(find.text('Wall'), findsOneWidget);
+    });
+  });
+
   testWidgets('TeamBrandMark: the vector logo, 72 wide in the block',
       (tester) async {
     await _pump(tester,

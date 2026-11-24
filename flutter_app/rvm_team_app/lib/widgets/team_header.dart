@@ -324,7 +324,7 @@ class TeamPageHeader extends StatelessWidget {
         (canPop
             ? TeamHeaderBack(onPressed: () => Navigator.of(context).maybePop())
             : null);
-    final titleRow = Row(
+    final titleBlock = Row(
       children: [
         if (effectiveLeading != null) ...[
           effectiveLeading,
@@ -371,15 +371,21 @@ class TeamPageHeader extends StatelessWidget {
             ],
           ),
         ),
-        if (actions.isNotEmpty) ...[
-          const SizedBox(width: RvmSpacing.sm),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: RvmSpacing.sm,
-            children: actions,
-          ),
-        ],
       ],
+    );
+    // The logo (a TeamBrandMark among the actions) leads the actions; when
+    // the row is too tight for the title it moves to its own row on top
+    // with the actions, as team.home draws it (_TitleActionsRow).
+    final brand = actions.whereType<TeamBrandMark>().firstOrNull;
+    final others = [
+      for (final a in actions)
+        if (!identical(a, brand)) a
+    ];
+    final titleRow = _TitleActionsRow(
+      tight: _Tight.stack,
+      title: titleBlock,
+      brand: brand,
+      actions: _actionsRow(others),
     );
     return TeamSummaryBlock(
       safeTop: true,
@@ -627,35 +633,26 @@ class _CompactHeaderBar extends StatelessWidget {
           top: topPadding, left: RvmSpacing.md, right: RvmSpacing.s3),
       child: SizedBox(
         height: RvmSize.appBar,
-        child: Row(
-          children: [
-            if (showBrandMark) ...[
-              const TeamBrandMark(width: RvmLogo.compact),
-              // `.appbar .logo{margin-right:var(--space-2)}` + the gap.
-              const SizedBox(width: RvmSpacing.md),
-            ],
-            Expanded(
-              // The bar is 56 high: its title grows with the text size up to
-              // 1.5 times (the expanded header shows the title whole).
-              child: MediaQuery.withClampedTextScaling(
-                maxScaleFactor: 1.5,
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: RvmType.appBarTitle.copyWith(color: p.onShell),
-                ),
-              ),
+        // The logo, the title, then the actions. When they do not leave the
+        // title room, the logo goes first, then the actions shrink: they
+        // never overflow the bar (#156 review: four actions did at 320).
+        child: _TitleActionsRow(
+          tight: _Tight.dropBrand,
+          brand: showBrandMark
+              ? const TeamBrandMark(width: RvmLogo.compact)
+              : null,
+          // The bar is 56 high: its title grows with the text size up to
+          // 1.5 times (the expanded header shows the title whole).
+          title: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.5,
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: RvmType.appBarTitle.copyWith(color: p.onShell),
             ),
-            if (actions.isNotEmpty) ...[
-              const SizedBox(width: RvmSpacing.sm),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: RvmSpacing.sm,
-                children: actions,
-              ),
-            ],
-          ],
+          ),
+          actions: _actionsRow(actions),
         ),
       ),
     );
@@ -674,6 +671,295 @@ class _AppBarScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_AppBarScope oldWidget) => false;
+}
+
+// ── the title row ─────────────────────────────────────────────────────────
+
+/// The header actions in a row, 8 apart, shrinking (never overflowing) when
+/// the row gives them less than their width; null when there are none.
+Widget? _actionsRow(List<Widget> actions) => actions.isEmpty
+    ? null
+    : FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerEnd,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: RvmSpacing.sm,
+          children: actions,
+        ),
+      );
+
+enum _HeaderSlot { title, brand, actions }
+
+/// How a [_TitleActionsRow] gives way when it is too tight for its title.
+enum _Tight {
+  /// The page header: the logo and the actions move to a row of their own
+  /// above the title (team.home's hero: the logo top left, the bell top
+  /// right, then the name), and the title gets the whole width.
+  stack,
+
+  /// The compact app bar (one line, 56 high): the logo goes first, then the
+  /// actions shrink.
+  dropBrand,
+}
+
+/// A title with the logo and the actions beside it, as the page header and
+/// the compact bar draw it, that never squeezes the title to nothing
+/// (#156 review: on the Wall tab at 320 px, the 72 px logo and three 48 px
+/// actions left the title 32 px and "Wall" drew no letter).
+///
+/// The title has room when it gets its whole natural width, or at least
+/// half the row ([_Tight.stack]) / a quarter of it ([_Tight.dropBrand]).
+/// It answers intrinsic and dry layout.
+class _TitleActionsRow
+    extends SlottedMultiChildRenderObjectWidget<_HeaderSlot, RenderBox> {
+  const _TitleActionsRow({
+    required this.tight,
+    required this.title,
+    this.brand,
+    this.actions,
+  });
+
+  final _Tight tight;
+  final Widget title;
+  final Widget? brand;
+  final Widget? actions;
+
+  @override
+  Iterable<_HeaderSlot> get slots => _HeaderSlot.values;
+
+  @override
+  Widget? childForSlot(_HeaderSlot slot) => switch (slot) {
+        _HeaderSlot.title => title,
+        _HeaderSlot.brand => brand,
+        _HeaderSlot.actions => actions,
+      };
+
+  @override
+  _RenderTitleActionsRow createRenderObject(BuildContext context) =>
+      _RenderTitleActionsRow(tight: tight);
+
+  @override
+  void updateRenderObject(
+      BuildContext context, _RenderTitleActionsRow renderObject) {
+    renderObject.tight = tight;
+  }
+}
+
+/// Where [_RenderTitleActionsRow] puts its children.
+typedef _Placement = ({
+  Size size,
+  Offset title,
+  Offset? brand,
+  Offset? actions,
+  bool brandShown,
+});
+
+class _RenderTitleActionsRow extends RenderBox
+    with SlottedContainerRenderObjectMixin<_HeaderSlot, RenderBox> {
+  _RenderTitleActionsRow({required _Tight tight}) : _tight = tight;
+
+  _Tight get tight => _tight;
+  _Tight _tight;
+  set tight(_Tight value) {
+    if (value == _tight) return;
+    _tight = value;
+    markNeedsLayout();
+  }
+
+  /// Between the title, the logo and the actions (`.hstack` gap).
+  static const _gap = RvmSpacing.sm;
+
+  /// After the app bar's logo: `.appbar .logo{margin-right:var(--space-2)}`
+  /// plus the gap.
+  static const _brandGap = RvmSpacing.md;
+
+  /// Between the stacked rows: the summary block's row gap.
+  static const _runGap = RvmSpacing.md;
+
+  RenderBox? get _title => childForSlot(_HeaderSlot.title);
+  RenderBox? get _brand => childForSlot(_HeaderSlot.brand);
+  RenderBox? get _actions => childForSlot(_HeaderSlot.actions);
+
+  /// Whether the last layout showed the logo.
+  bool _brandShown = true;
+
+  static double _natural(RenderBox? box) =>
+      box?.getMaxIntrinsicWidth(double.infinity) ?? 0;
+
+  _Placement _place(BoxConstraints c, ChildLayouter layoutChild) {
+    final title = _title;
+    final brand = _brand;
+    final actions = _actions;
+    final width = c.hasBoundedWidth ? c.maxWidth : _inlineWidth();
+    final titleNatural = _natural(title);
+    final brandWidth = _natural(brand);
+    final actionsWidth = _natural(actions);
+    BoxConstraints loose(double maxWidth) =>
+        BoxConstraints(maxWidth: math.max(0, maxWidth), maxHeight: c.maxHeight);
+    BoxConstraints tightWidth(double w) => BoxConstraints(
+        minWidth: math.max(0, w),
+        maxWidth: math.max(0, w),
+        maxHeight: c.maxHeight);
+    Size lay(RenderBox? box, BoxConstraints constraints) =>
+        box == null ? Size.zero : layoutChild(box, constraints);
+    double centre(double height, Size child) => (height - child.height) / 2;
+
+    if (_tight == _Tight.stack) {
+      final room = width -
+          (brand == null ? 0 : _gap + brandWidth) -
+          (actions == null ? 0 : _gap + actionsWidth);
+      final inline = (brand == null && actions == null) ||
+          room >= math.min(titleNatural, width * 0.5);
+      if (inline) {
+        final t = lay(title, tightWidth(room));
+        final b = lay(brand, loose(brandWidth));
+        final a = lay(actions, loose(actionsWidth));
+        final size = c.constrain(
+            Size(width, [t.height, b.height, a.height].reduce(math.max)));
+        return (
+          size: size,
+          title: Offset(0, centre(size.height, t)),
+          brand: Offset(room + _gap, centre(size.height, b)),
+          actions: Offset(width - a.width, centre(size.height, a)),
+          brandShown: true,
+        );
+      }
+      // Stacked: the logo and the actions on top, the title under them.
+      final b = lay(brand, loose(width));
+      final a =
+          lay(actions, loose(width - (brand == null ? 0 : b.width + _gap)));
+      final top = math.max(b.height, a.height);
+      final t = lay(title, tightWidth(width));
+      final size = c.constrain(Size(width, top + _runGap + t.height));
+      return (
+        size: size,
+        title: Offset(0, top + _runGap),
+        brand: Offset(0, centre(top, b)),
+        actions: Offset(width - a.width, centre(top, a)),
+        brandShown: true,
+      );
+    }
+
+    // The app bar: logo, title, actions on one line.
+    final minTitle = math.min(titleNatural, width * 0.25);
+    final actionsSpace = actions == null ? 0.0 : _gap + actionsWidth;
+    final brandShown = brand != null &&
+        width - brandWidth - _brandGap - actionsSpace >= minTitle;
+    final lead = brandShown ? brandWidth + _brandGap : 0.0;
+    // The actions shrink only if the title still has no room without the
+    // logo.
+    final a = lay(
+        actions,
+        loose(width - lead - minTitle - _gap < actionsWidth
+            ? width - lead - minTitle - _gap
+            : actionsWidth));
+    final b = lay(brand, loose(brandWidth));
+    final room = width - lead - (actions == null ? 0 : _gap + a.width);
+    final t = lay(title, tightWidth(room));
+    final size = c.constrain(Size(width,
+        [t.height, a.height, if (brandShown) b.height].reduce(math.max)));
+    return (
+      size: size,
+      title: Offset(lead, centre(size.height, t)),
+      brand: Offset(0, centre(size.height, b)),
+      actions: Offset(width - a.width, centre(size.height, a)),
+      brandShown: brandShown,
+    );
+  }
+
+  double _inlineWidth() {
+    final brand = _brand, actions = _actions;
+    return _natural(_title) +
+        (brand == null
+            ? 0
+            : _natural(brand) + (_tight == _Tight.stack ? _gap : _brandGap)) +
+        (actions == null ? 0 : _gap + _natural(actions));
+  }
+
+  @override
+  void performLayout() {
+    if (_title == null) {
+      size = constraints.smallest;
+      return;
+    }
+    final placed = _place(constraints, ChildLayoutHelper.layoutChild);
+    size = placed.size;
+    _brandShown = placed.brandShown;
+    void put(RenderBox? box, Offset? at) {
+      if (box != null && at != null) {
+        (box.parentData! as BoxParentData).offset = at;
+      }
+    }
+
+    put(_title, placed.title);
+    put(_brand, placed.brand);
+    put(_actions, placed.actions);
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => _title == null
+      ? constraints.smallest
+      : _place(constraints, ChildLayoutHelper.dryLayoutChild).size;
+
+  @override
+  double computeMaxIntrinsicWidth(double height) => _inlineWidth();
+
+  @override
+  double computeMinIntrinsicWidth(double height) => math.max(
+      _title?.getMinIntrinsicWidth(height) ?? 0,
+      _tight == _Tight.stack ? _natural(_brand) : 0);
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      _title == null ? 0 : getDryLayout(BoxConstraints(maxWidth: width)).height;
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      computeMinIntrinsicHeight(width);
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) {
+    final title = _title;
+    if (title == null) return null;
+    final b = title.getDistanceToActualBaseline(baseline);
+    return b == null
+        ? null
+        : b + (title.parentData! as BoxParentData).offset.dy;
+  }
+
+  Iterable<RenderBox> get _shown => [
+        if (_title != null) _title!,
+        if (_brand != null && _brandShown) _brand!,
+        if (_actions != null) _actions!,
+      ];
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    for (final child in _shown) {
+      context.paintChild(
+          child, offset + (child.parentData! as BoxParentData).offset);
+    }
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    for (final child in _shown.toList().reversed) {
+      final hit = result.addWithPaintOffset(
+        offset: (child.parentData! as BoxParentData).offset,
+        position: position,
+        hitTest: (result, transformed) =>
+            child.hitTest(result, position: transformed),
+      );
+      if (hit) return true;
+    }
+    return false;
+  }
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    _shown.forEach(visitor);
+  }
 }
 
 // ── on the shell ──────────────────────────────────────────────────────────

@@ -37,10 +37,27 @@ void main() {
           ),
         ],
       ),
+      caption(context,
+          'tab header, the logo and three actions (Wall staff): stacked'),
+      TeamPageHeader(
+        title: 'Wall',
+        subtitle: const Text('Company feed, praise and announcements'),
+        actions: [
+          const TeamBrandMark(),
+          for (final (icon, tip) in [
+            (Icons.shield_outlined, 'Wall desk'),
+            (Icons.tune_rounded, 'Settings'),
+            (Icons.refresh_rounded, 'Refresh'),
+          ])
+            TeamHeaderAction(icon: icon, tooltip: tip, onPressed: go),
+        ],
+      ),
       caption(context, 'tab header at rest (team.home)'),
       _Tab(offset: 0, p: p),
       caption(context, 'the same, collapsed into the app bar'),
       _Tab(offset: 400, p: p),
+      caption(context, 'collapsed with four actions: the logo gives way'),
+      _Tab(offset: 400, p: p, extraActions: 3),
       caption(context, 'summary block: stats and action (team.crm_home)'),
       TeamSummaryBlock(children: [
         TeamStatRow(stats: [
@@ -95,10 +112,13 @@ void main() {
 
 /// A tab screen's collapsing header over a list, scrolled to [offset].
 class _Tab extends StatelessWidget {
-  const _Tab({required this.offset, required this.p});
+  const _Tab({required this.offset, required this.p, this.extraActions = 0});
 
   final double offset;
   final RvmPalette p;
+
+  /// More actions in the app bar (Wall's desk, settings, refresh).
+  final int extraActions;
 
   @override
   Widget build(BuildContext context) {
@@ -116,7 +136,15 @@ class _Tab extends StatelessWidget {
           TeamCollapsingHeader(
             title: '[Employee name]',
             contentHeight: 156,
-            actions: [bell],
+            actions: [
+              for (final icon in [
+                Icons.shield_outlined,
+                Icons.tune_rounded,
+                Icons.refresh_rounded,
+              ].take(extraActions))
+                TeamHeaderAction(icon: icon, onPressed: () {}),
+              bell,
+            ],
             // team.home's hero, built from the kit pieces: the logo and the
             // bell on top, then the avatar, the name, the role pill and the
             // centre (design.html `.hero`).

@@ -87,7 +87,10 @@ class _WallView extends StatelessWidget {
             body: NestedScrollView(
               headerSliverBuilder: (context, innerBoxIsScrolled) => [
                 TeamCollapsingHeader(
-                  contentHeight: 116,
+                  // The logo and the actions sit on their own row above the
+                  // title (they leave the title too little room beside
+                  // it): 143 high at text x1 on every phone width.
+                  contentHeight: 143,
                   title: 'Wall',
                   actions: headerActions(),
                   expanded: TeamPageHeader(
