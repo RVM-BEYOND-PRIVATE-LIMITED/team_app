@@ -254,6 +254,10 @@ class _WallPostScreenState extends State<WallPostScreen> {
                   ),
                   const SizedBox(width: 4),
                   IconButton.filled(
+                    // The composer's one orange action, with dark icons
+                    // (the theme's text colour is 2.37:1 on the orange in
+                    // dark mode).
+                    style: RvmTheme.filledIconButton(context.palette),
                     onPressed: _sending ? null : _send,
                     icon: _sending
                         ? const SizedBox(

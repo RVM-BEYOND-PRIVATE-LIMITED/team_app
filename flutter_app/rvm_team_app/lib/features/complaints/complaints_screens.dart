@@ -170,6 +170,8 @@ class _ComplaintThreadScreenState extends State<ComplaintThreadScreen> {
         actions: [
           IconButton(
               tooltip: 'Resolve',
+              // Busy: shell-muted, not the app bar's near-black fallback.
+              disabledColor: p.shellMuted,
               onPressed: _busy ? null : _resolve,
               icon: const Icon(Icons.task_alt)),
         ],

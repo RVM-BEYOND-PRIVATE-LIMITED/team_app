@@ -77,6 +77,8 @@ class _WfhAllowancesViewState extends State<_WfhAllowancesView> {
         actions: [
           IconButton(
             tooltip: 'Add an employee',
+            // Saving: shell-muted, not the app bar's near-black fallback.
+            disabledColor: context.palette.shellMuted,
             onPressed: state.submitting ? null : () => _addEmployee(context),
             icon: const Icon(Icons.person_add_alt_1_rounded),
           ),

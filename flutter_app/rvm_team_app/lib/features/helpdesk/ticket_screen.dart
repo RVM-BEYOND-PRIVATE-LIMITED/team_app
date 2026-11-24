@@ -155,6 +155,10 @@ class _TicketScreenState extends State<TicketScreen> {
                     ),
                     const SizedBox(width: 8),
                     IconButton.filled(
+                        // The composer's one orange action, with dark icons
+                        // (the theme's text colour is 2.37:1 on the orange
+                        // in dark mode).
+                        style: RvmTheme.filledIconButton(context.palette),
                         onPressed: _busy ? null : _comment_,
                         icon: const Icon(Icons.send)),
                   ],

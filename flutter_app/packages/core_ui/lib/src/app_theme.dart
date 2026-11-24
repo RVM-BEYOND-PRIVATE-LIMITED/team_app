@@ -28,6 +28,22 @@ abstract final class RvmTheme {
   static ThemeData dark({Color seed = RvmDsDark.primary}) =>
       _base(seed, Brightness.dark);
 
+  /// The style an [IconButton.filled] passes (a composer's send button):
+  /// the flat orange with on-primary icons, the kit's disabled look
+  /// (components.html `.btn[disabled]`).
+  ///
+  /// The theme's [IconButtonThemeData] gives every IconButton the text
+  /// colour (`.iconbtn`), and Flutter applies it to the filled variant too,
+  /// whose fill stays the orange: text on orange is 6.90:1 in light but
+  /// 2.37:1 in dark (#F3EEE6 on #FE7300), under the 3:1 a control needs.
+  /// A theme cannot tell the variants apart, so the call site passes this.
+  static ButtonStyle filledIconButton(RvmPalette p) => IconButton.styleFrom(
+        backgroundColor: p.primary,
+        foregroundColor: p.onPrimary,
+        disabledBackgroundColor: p.surface2,
+        disabledForegroundColor: p.textMuted,
+      );
+
   /// The screen change (README "Screen change: 200 ms slide"): the kit slide
   /// on Android and the other platforms. iOS and macOS keep the Cupertino
   /// page transition, because only it carries the edge-swipe back gesture.
@@ -215,7 +231,12 @@ abstract final class RvmTheme {
         ),
       ),
       textButtonTheme: TextButtonThemeData(style: textButtonStyle),
-      // `.iconbtn`: 48 round, text-coloured icon.
+      // `.iconbtn`: 48 round, text-coloured icon. On the work area only:
+      // an app bar re-themes its own icon buttons with on-shell (but loses
+      // the disabled colour, so a disabled app-bar action passes
+      // `disabledColor: shellMuted`), the Team page header puts its content
+      // under on-shell button themes, and IconButton.filled passes
+      // [filledIconButton].
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(
           foregroundColor: p.text,

@@ -247,6 +247,86 @@ void main() {
         expect(_contrast(p.text, p.bg), greaterThanOrEqualTo(4.5));
       });
 
+      testWidgets(
+          'IconButton.filled: on-primary on the orange with filledIconButton',
+          (tester) async {
+        Color icon(IconData data) => tester
+            .widget<RichText>(find.descendant(
+                of: find.byIcon(data), matching: find.byType(RichText)))
+            .text
+            .style!
+            .color!;
+        Color fill(IconData data) => _buttonMaterial(
+                tester,
+                find.ancestor(
+                    of: find.byIcon(data), matching: find.byType(IconButton)))
+            .color!;
+        await _pump(
+            tester,
+            theme,
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton.filled(
+                  style: RvmTheme.filledIconButton(p),
+                  onPressed: () {},
+                  icon: const Icon(Icons.send)),
+              IconButton.filled(
+                  style: RvmTheme.filledIconButton(p),
+                  onPressed: null,
+                  icon: const Icon(Icons.block)),
+              IconButton.filled(onPressed: () {}, icon: const Icon(Icons.add)),
+            ]));
+        expect(fill(Icons.send), p.primary);
+        expect(icon(Icons.send), p.onPrimary);
+        expect(_contrast(icon(Icons.send), fill(Icons.send)),
+            greaterThanOrEqualTo(4.5));
+        // Disabled: the kit's `.btn[disabled]`.
+        expect(fill(Icons.block), p.surface2);
+        expect(icon(Icons.block), p.textMuted);
+        expect(_contrast(icon(Icons.block), fill(Icons.block)),
+            greaterThanOrEqualTo(4.5));
+        // Why the style exists: without it the filled variant takes the
+        // theme's text-coloured foreground on the orange (2.37:1 in dark).
+        expect(fill(Icons.add), p.primary);
+        expect(icon(Icons.add), p.text);
+      });
+
+      testWidgets('app bar: a disabled action passes disabledColor shellMuted',
+          (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            appBar: AppBar(title: const Text('Mark'), actions: [
+              IconButton(onPressed: () {}, icon: const Icon(Icons.refresh)),
+              IconButton(
+                  disabledColor: p.shellMuted,
+                  onPressed: null,
+                  icon: const Icon(Icons.done_all)),
+              const IconButton(onPressed: null, icon: Icon(Icons.block)),
+            ]),
+          ),
+        ));
+        Color icon(IconData data) => tester
+            .widget<RichText>(find.descendant(
+                of: find.byIcon(data), matching: find.byType(RichText)))
+            .text
+            .style!
+            .color!;
+        expect(icon(Icons.refresh), p.onShell);
+        expect(icon(Icons.done_all), p.shellMuted);
+        expect(_contrast(p.shellMuted, p.shell), greaterThanOrEqualTo(4.5));
+        // Why call sites pass it: the app bar re-themes its actions with
+        // on-shell but no disabled colour, so Flutter falls back to its
+        // onSurface (text) at 38%, near-black on the near-black shell in
+        // light mode.
+        final fallback = icon(Icons.block);
+        expect(fallback.withValues(alpha: 1), p.text);
+        expect(fallback.a, closeTo(0.38, 0.005));
+        if (!p.isDark) {
+          expect(_contrast(Color.alphaBlend(fallback, p.shell), p.shell),
+              lessThan(1.5));
+        }
+      });
+
       testWidgets('fields: 56 high, radius 16, grey fill, passing focus ring',
           (tester) async {
         await _pump(

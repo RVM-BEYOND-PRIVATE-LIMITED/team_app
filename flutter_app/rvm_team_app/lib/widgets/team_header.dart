@@ -41,7 +41,7 @@ class TeamPageHeader extends StatelessWidget {
         (canPop
             ? _HeaderBack(onTap: () => Navigator.of(context).maybePop())
             : null);
-    return AnnotatedRegion<SystemUiOverlayStyle>(
+    final header = AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light
           .copyWith(statusBarColor: Colors.transparent),
       child: Container(
@@ -135,6 +135,9 @@ class TeamPageHeader extends StatelessWidget {
         ),
       ),
     );
+    // Everything in the header sits on the shell: actions, leading and
+    // footer buttons draw on-shell, never the work area's text colour.
+    return TeamOnShell(child: header);
   }
 }
 
@@ -278,6 +281,51 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
       old.minExtent != minExtent;
 }
 
+/// Puts [child] on the shell: plain icons, [IconButton]s and [TextButton]s
+/// inside it draw in on-shell (shell-muted when disabled) instead of the app
+/// theme's text colour.
+///
+/// The theme gives every IconButton and TextButton on the work area the
+/// text colour (components.html `.iconbtn`, `.btn-text`), which in light
+/// mode is the shell's own near-black: 1.03:1, invisible. An [AppBar]
+/// re-themes its own actions; [TeamPageHeader] and the compact bar of
+/// [TeamCollapsingHeader] wrap their content in this, so a header action
+/// written as a plain IconButton (e.g. the ticket's "Assign") reads
+/// (team_app #156 review). The button themes merge over the app's, so
+/// sizes and shapes stay.
+class TeamOnShell extends StatelessWidget {
+  const TeamOnShell({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return IconTheme.merge(
+      data: IconThemeData(color: p.onShell),
+      child: IconButtonTheme(
+        data: IconButtonThemeData(
+          style: IconButton.styleFrom(
+            foregroundColor: p.onShell,
+            disabledForegroundColor: p.shellMuted,
+          ).merge(IconButtonTheme.of(context).style),
+        ),
+        child: TextButtonTheme(
+          data: TextButtonThemeData(
+            style: TextButton.styleFrom(
+              foregroundColor: p.onShell,
+              iconColor: p.onShell,
+              disabledForegroundColor: p.shellMuted,
+              disabledIconColor: p.shellMuted,
+            ).merge(TextButtonTheme.of(context).style),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 class _CompactHeaderBar extends StatelessWidget {
   const _CompactHeaderBar({
     required this.title,
@@ -295,7 +343,7 @@ class _CompactHeaderBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final text = Theme.of(context).textTheme;
-    return Padding(
+    final bar = Padding(
       padding: EdgeInsets.only(top: topPadding, left: 16, right: 8),
       child: SizedBox(
         height: 52,
@@ -326,6 +374,7 @@ class _CompactHeaderBar extends StatelessWidget {
         ),
       ),
     );
+    return TeamOnShell(child: bar);
   }
 }
 
@@ -391,7 +440,13 @@ class TeamHeaderAction extends StatelessWidget {
             child: IconButton(
               tooltip: tooltip,
               onPressed: onPressed,
-              icon: Icon(icon, size: 19, color: p.onShell),
+              // On-shell, and shell-muted when there is nothing to do (e.g.
+              // "Mark all read" with nothing unread), wherever it is placed.
+              style: IconButton.styleFrom(
+                foregroundColor: p.onShell,
+                disabledForegroundColor: p.shellMuted,
+              ),
+              icon: Icon(icon, size: 19),
               padding: EdgeInsets.zero,
               visualDensity: VisualDensity.compact,
             ),
@@ -471,8 +526,8 @@ class _HeaderBack extends StatelessWidget {
           color: Colors.white.withValues(alpha: 0.09),
           shape: BoxShape.circle,
         ),
-        child: Icon(Icons.arrow_back_ios_new_rounded,
-            size: 15, color: p.onShell),
+        child:
+            Icon(Icons.arrow_back_ios_new_rounded, size: 15, color: p.onShell),
       ),
     );
   }

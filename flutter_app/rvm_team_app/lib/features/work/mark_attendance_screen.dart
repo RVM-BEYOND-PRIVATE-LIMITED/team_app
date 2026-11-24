@@ -77,6 +77,9 @@ class MarkAttendanceScreen extends StatelessWidget {
                   buildWhen: (a, b) => a.canEdit != b.canEdit,
                   builder: (context, state) => IconButton(
                     tooltip: 'All present',
+                    // An app bar keeps no disabled colour of its own: shown
+                    // locked, the icon would be near-black on the shell.
+                    disabledColor: context.palette.shellMuted,
                     onPressed: state.canEdit
                         ? () => context
                             .read<MarkAttendanceBloc>()
