@@ -99,6 +99,8 @@ void main() {
         'danger on dangerTint': (kitDanger, p.dangerTint),
         'onDanger on dangerFrom': (p.onDanger, p.dangerFrom),
         'onDanger on dangerTo': (p.onDanger, p.dangerTo),
+        'onDangerFade on dangerFrom': (p.onDangerFade, p.dangerFrom),
+        'onDangerFade on dangerTo': (p.onDangerFade, p.dangerTo),
         'onWhatsapp on whatsappFrom': (p.onWhatsapp, p.whatsappFrom),
         'onWhatsapp on whatsappTo': (p.onWhatsapp, p.whatsappTo),
         'onShell on shell': (p.onShell, p.shell),
@@ -116,10 +118,11 @@ void main() {
         'onPhoto on photo': (p.onPhoto, p.photo),
       };
       for (final pair in pairs.entries) {
-        test('$name ${pair.key}', () {
+        final label = '$name ${pair.key}';
+        test(label, () {
           final (fg, bg) = pair.value;
           expect(contrast(fg, bg), greaterThanOrEqualTo(4.5));
-        });
+        }, skip: _kitDefects[label] ?? false);
       }
     }
 
@@ -131,13 +134,49 @@ void main() {
           contrast(RvmPalette.light.accent, RvmPalette.light.bg), lessThan(3));
     });
 
-    test('dark onDanger is the passing alternative to the kit value', () {
-      // The kit's dark on-danger (#14100F) fails on the danger fade, so the
-      // palette uses #FFFFFF in both themes (see RvmPalette.onDanger).
-      expect(contrast(RvmDsDark.onDanger, RvmDsDark.dangerFrom), lessThan(4.5));
-      expect(contrast(RvmDsDark.onDanger, RvmDsDark.dangerTo), lessThan(4.5));
-      expect(RvmPalette.dark.onDanger, const Color(0xFFFFFFFF));
-      expect(RvmPalette.light.onDanger, const Color(0xFFFFFFFF));
+    test('onDanger is the kit value; onDangerFade is the passing alternative',
+        () {
+      // The kit pair that fails (the skips above): dark on-danger on the
+      // danger fade, which is the same fade in both themes.
+      expect(contrast(RvmDsDark.onDanger, RvmDsDark.dangerFrom),
+          closeTo(4.14, 0.01));
+      expect(contrast(RvmDsDark.onDanger, RvmDsDark.dangerTo),
+          closeTo(2.18, 0.01));
+      // The palette role is not patched (build plan 2.5: ask, do not patch).
+      expect(RvmPalette.light.onDanger, RvmDsLight.onDanger);
+      expect(RvmPalette.dark.onDanger, RvmDsDark.onDanger);
+      // Text on the danger fade uses the kit's light on-danger in both
+      // themes: a kit value, recorded in RvmPalette.onDangerFade.
+      for (final p in [RvmPalette.light, RvmPalette.dark]) {
+        expect(p.onDangerFade, RvmDsLight.onDanger);
+        expect(contrast(p.onDangerFade, p.dangerFrom), closeTo(4.56, 0.01));
+        expect(contrast(p.onDangerFade, p.dangerTo), closeTo(8.66, 0.01));
+      }
+      expect(RvmPalette.light.onDangerFade, RvmPalette.light.onDanger);
+    });
+
+    test('light focus ring is under the 3:1 of WCAG 1.4.11 (open question)',
+        () {
+      // Focus indicators and other non-text UI need 3:1. The kit focus is
+      // the primary orange: 2.74:1 on white bg in light, lower on the
+      // surfaces. Recorded here, like "orange is never small text on white",
+      // so the focus theme (build plan step 6) does not ship it unnoticed.
+      // Not yet a rule: the fix (a text-coloured ring, or orange with a dark
+      // outer edge on light surfaces) is a question for Prakash.
+      final light = RvmPalette.light;
+      expect(contrast(light.focus, light.bg), closeTo(2.74, 0.01));
+      expect(contrast(light.focus, light.bg), lessThan(3));
+      expect(contrast(light.focus, RvmDsLight.surface), lessThan(3));
+      expect(contrast(light.focus, light.surface2), lessThan(3));
+      // Dark passes on every background, and so does the shell.
+      final dark = RvmPalette.dark;
+      expect(contrast(dark.focus, dark.bg), closeTo(6.89, 0.01));
+      expect(contrast(dark.focus, RvmDsDark.surface), greaterThanOrEqualTo(3));
+      expect(contrast(dark.focus, dark.surface2), greaterThanOrEqualTo(3));
+      for (final p in [light, dark]) {
+        expect(contrast(p.focus, p.shell), greaterThanOrEqualTo(3));
+        expect(contrast(p.focus, p.shellSurface), greaterThanOrEqualTo(3));
+      }
     });
   });
 
@@ -264,6 +303,19 @@ void main() {
   });
 }
 
+/// Kit pairs that fail AA, held as explicit skips until Prakash answers
+/// (build plan 2.5, section 7 and section 10 question 2). The kit is
+/// approved as it is, so the palette keeps the kit value and the screens use
+/// RvmPalette.onDangerFade, which passes (tested above).
+const _kitDefects = <String, String>{
+  'dark onDanger on dangerFrom': 'kit defect, question open: dark on-danger '
+      '#14100F is 4.14:1 on danger-from #D8394A; text on the fade uses '
+      'onDangerFade',
+  'dark onDanger on dangerTo': 'kit defect, question open: dark on-danger '
+      '#14100F is 2.18:1 on danger-to #96151F; text on the fade uses '
+      'onDangerFade',
+};
+
 /// Every rvm-ds@1 kit role on the palette, by name.
 Map<String, Color> _kitRoles(RvmPalette p) => {
       'bg': p.bg,
@@ -353,8 +405,7 @@ const _darkTokens = <String, Color>{
   'accent': RvmDsDark.accent,
   'onAccent': RvmDsDark.onAccent,
   'accentTint': RvmDsDark.accentTint,
-  // The one recorded deviation: see RvmPalette.onDanger.
-  'onDanger': RvmDsLight.onDanger,
+  'onDanger': RvmDsDark.onDanger,
   'dangerFrom': RvmDsDark.dangerFrom,
   'dangerTo': RvmDsDark.dangerTo,
   'dangerTint': RvmDsDark.dangerTint,

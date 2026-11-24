@@ -186,14 +186,15 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
   /// Good-news card and the good pill (kit `accent-tint`).
   final Color accentTint;
 
-  /// Text and icons on the danger fade (kit `on-danger`; the kit uses it
-  /// only in `.btn-danger`).
+  /// The kit `on-danger`, exactly as the kit has it: #FFFFFF light,
+  /// #14100F dark. The kit uses it only for the text of `.btn-danger`, on
+  /// the danger fade.
   ///
-  /// Dark deviates from the kit on purpose: the kit's dark `on-danger`
-  /// (#14100F) is 4.14:1 on [dangerFrom] and 2.18:1 on [dangerTo], below
-  /// WCAG AA. The fade is the same in both themes, so dark uses the light
-  /// value (#FFFFFF: 4.56:1 and 8.66:1). Recorded as a question for Prakash
-  /// (build plan section 10, question 2).
+  /// The dark value fails there: the fade (`gradient-danger`) is the same in
+  /// both themes, and #14100F is 4.14:1 on [dangerFrom] and 2.18:1 on
+  /// [dangerTo], below WCAG AA 4.5:1. The kit is approved as it is and the
+  /// question is open (build plan 2.5 and section 10, question 2), so this
+  /// role is not patched; text on the danger fade uses [onDangerFade].
   final Color onDanger;
 
   /// Start (left) of the crimson fade (kit `danger-from`).
@@ -205,7 +206,13 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
   /// The bad pill and danger notices (kit `danger-tint`).
   final Color dangerTint;
 
-  /// Focus ring (kit `focus`).
+  /// Focus ring (kit `focus`, the same orange as the primary).
+  ///
+  /// Open question, not yet a rule: on light backgrounds the kit value is
+  /// 2.74:1 on [bg] and lower on the surfaces, under the 3:1 that WCAG
+  /// 1.4.11 asks of a focus indicator (dark passes, 6.89:1 on [bg]).
+  /// palette_contrast_test.dart records this, so the focus theme (build plan
+  /// step 6) must choose a ring that passes or wait for Prakash's answer.
   final Color focus;
 
   /// WhatsApp green. Nothing else is green (kit `whatsapp`).
@@ -269,6 +276,16 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
 
   /// The crimson fade for destructive main actions (kit `gradient.danger`).
   LinearGradient get dangerGradient => _fade(dangerFrom, dangerTo);
+
+  /// Text and icons on [dangerGradient], in both themes: the kit's light
+  /// `on-danger` (#FFFFFF), 4.56:1 on [dangerFrom] and 8.66:1 on [dangerTo].
+  ///
+  /// The recorded passing alternative to the kit's dark `on-danger`, which
+  /// fails on the same fade (see [onDanger]). It is a kit value, not a new
+  /// colour, and since the fade does not change with the theme, neither
+  /// does its text. Replace it with [onDanger] if Prakash fixes the kit
+  /// pair instead (build plan section 10, question 2).
+  Color get onDangerFade => RvmDsLight.onDanger;
 
   static LinearGradient _fade(Color from, Color to) => LinearGradient(
         begin: Alignment.centerLeft,
@@ -381,8 +398,7 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
     accent: RvmDsDark.accent,
     onAccent: RvmDsDark.onAccent,
     accentTint: RvmDsDark.accentTint,
-    // Not RvmDsDark.onDanger (2.18:1 on dangerTo): see [onDanger].
-    onDanger: RvmDsLight.onDanger,
+    onDanger: RvmDsDark.onDanger,
     dangerFrom: RvmDsDark.dangerFrom,
     dangerTo: RvmDsDark.dangerTo,
     dangerTint: RvmDsDark.dangerTint,
