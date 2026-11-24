@@ -1,17 +1,214 @@
+import 'dart:math' as math;
+
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'team_buttons.dart';
 
+/// The Team header chrome on rvm-ds@1 (team_app #156; build plan section 3
+/// "Shell header and summary block" and step 9): the near-black shell for
+/// the summary block and the app bar, everything on it in on-shell /
+/// shell-muted, never the work area's colours (the #156 dark-mode bug).
+///
+/// - [TeamSummaryBlock]: components.html `.hero`;
+/// - [TeamPageHeader]: a summary block with the title row, under the status
+///   bar;
+/// - [TeamCollapsingHeader]: the page header that collapses into the compact
+///   app bar as the page scrolls (components.html `.appbar`
+///   root-with-logo);
+/// - [TeamHeaderAction], [TeamHeaderPill], [TeamHeaderBack],
+///   [TeamBrandMark], [TeamStatRow].
+
+// ── the summary block ─────────────────────────────────────────────────────
+
+/// The summary block (components.html `.hero`; README "The summary block
+/// under the app bar has rounded bottom corners (26)"): the flat shell,
+/// padding 8 / 20 / 24, its rows 16 apart, bottom corners 26.
+///
+/// Its content is on the shell ([TeamOnShell]): kit buttons take their
+/// on-shell look, icon and text buttons draw on-shell, and taps ripple on
+/// the shell. With [safeTop] it also sits under the status bar (light
+/// status icons) and pads past it, as at the top of a tab screen; under an
+/// app bar (CRM home) it does not.
+class TeamSummaryBlock extends StatelessWidget {
+  const TeamSummaryBlock({
+    super.key,
+    required this.children,
+    this.padding = defaultPadding,
+    this.gap = RvmSpacing.md,
+    this.safeTop = false,
+  });
+
+  final List<Widget> children;
+  final EdgeInsetsGeometry padding;
+  final double gap;
+  final bool safeTop;
+
+  /// `.hero{padding:var(--space-2) var(--space-5) var(--space-6)}`.
+  static const defaultPadding = EdgeInsets.fromLTRB(
+      RvmSpacing.s5, RvmSpacing.sm, RvmSpacing.s5, RvmSpacing.lg);
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    Widget block = Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: p.shell,
+        borderRadius: const BorderRadius.vertical(
+            bottom: Radius.circular(RvmRadius.summary)),
+      ),
+      // A see-through Material, so the ink of a tap on the block (a stat,
+      // a header action) paints over the shell instead of under it.
+      child: Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
+          top: safeTop,
+          bottom: false,
+          child: Padding(
+            padding: padding,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: gap,
+              children: children,
+            ),
+          ),
+        ),
+      ),
+    );
+    block = TeamOnShell(child: block);
+    if (!safeTop) return block;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light
+          .copyWith(statusBarColor: Colors.transparent),
+      child: block,
+    );
+  }
+}
+
+/// One number in a [TeamStatRow]: [value] over its [label], crimson on the
+/// shell ([RvmPalette.dangerOnShell]) when [danger] (components.html
+/// `.hero .bad`), a button when [onTap] is set.
+@immutable
+class TeamStat {
+  const TeamStat({
+    required this.value,
+    required this.label,
+    this.onTap,
+    this.danger = false,
+  });
+
+  final String value;
+  final String label;
+  final VoidCallback? onTap;
+  final bool danger;
+}
+
+/// The summary block's numbers (components.html `.stats`): equal cells
+/// split by shell-border lines, each an Outfit 30/34 number over a 12/600
+/// shell-muted label. A number or label too wide for its cell (large text,
+/// a long count) scales down instead of overflowing or breaking a word.
+class TeamStatRow extends StatelessWidget {
+  const TeamStatRow({super.key, required this.stats});
+
+  final List<TeamStat> stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < stats.length; i++)
+            Expanded(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: i == stats.length - 1
+                      ? null
+                      : Border(right: BorderSide(color: p.shellBorder)),
+                ),
+                child: _StatCell(stat: stats[i], first: i == 0),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatCell extends StatelessWidget {
+  const _StatCell({required this.stat, required this.first});
+
+  final TeamStat stat;
+  final bool first;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final cell = Padding(
+      // `.stat{padding:0 var(--space-3)}`, `.stat:first-child{padding-left:0}`.
+      padding: EdgeInsets.only(
+          left: first ? 0 : RvmSpacing.s3, right: RvmSpacing.s3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              stat.value,
+              maxLines: 1,
+              softWrap: false,
+              style: RvmType.stat
+                  .copyWith(color: stat.danger ? p.dangerOnShell : p.onShell),
+            ),
+          ),
+          // One line, like the number: in a narrow cell at large text it
+          // scales down rather than breaking inside a word.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(stat.label,
+                maxLines: 1,
+                softWrap: false,
+                style: RvmType.caption.copyWith(color: p.shellMuted)),
+          ),
+        ],
+      ),
+    );
+    return MergeSemantics(
+      child: Semantics(
+        button: stat.onTap != null,
+        child: InkWell(
+          onTap: stat.onTap,
+          borderRadius: BorderRadius.circular(RvmRadius.md),
+          splashColor: p.onShell.withValues(alpha: 0.12),
+          highlightColor: p.onShell.withValues(alpha: 0.08),
+          child: cell,
+        ),
+      ),
+    );
+  }
+}
+
+// ── the page header ───────────────────────────────────────────────────────
+
 /// The one header every bottom-tab screen wears, so Home · Inbox · Wall · Me ·
 /// My Team read as a single, finished app instead of five separate screens.
 ///
-/// It paints the flat shell (rvm-ds@1 `shell`, which follows dark mode)
-/// full-bleed behind the status bar (with light status icons), reserves the
-/// top safe-area inset, and rounds its bottom corners. Callers pass a [title] and, optionally, an [eyebrow] line
-/// above it, a [subtitle] below it, a [leading] avatar/icon, trailing [actions]
-/// and a [footer] row (e.g. a role pill, a location or a segmented control).
+/// A [TeamSummaryBlock] under the status bar: the flat shell (which follows
+/// dark mode) full-bleed behind it, light status icons, rounded bottom
+/// corners (26). Callers pass a [title] (h2, Outfit 22/26, on-shell) and,
+/// optionally, an [eyebrow] above it and a [subtitle] below it (both
+/// shell-muted), a [leading] avatar or icon (a back button when the route
+/// can pop), trailing [actions] and a [footer] row (a role pill, a location,
+/// the on-dark segmented tabs).
 class TeamPageHeader extends StatelessWidget {
   const TeamPageHeader({
     super.key,
@@ -22,7 +219,7 @@ class TeamPageHeader extends StatelessWidget {
     this.actions = const <Widget>[],
     this.footer,
     this.titleTrailing,
-    this.padding = const EdgeInsets.fromLTRB(16, 8, 12, 20),
+    this.padding = TeamSummaryBlock.defaultPadding,
   });
 
   final String title;
@@ -37,112 +234,89 @@ class TeamPageHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final text = Theme.of(context).textTheme;
     final canPop = ModalRoute.of(context)?.canPop ?? false;
     final effectiveLeading = leading ??
         (canPop
-            ? _HeaderBack(onTap: () => Navigator.of(context).maybePop())
+            ? TeamHeaderBack(onPressed: () => Navigator.of(context).maybePop())
             : null);
-    final header = AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light
-          .copyWith(statusBarColor: Colors.transparent),
-      child: Container(
-        width: double.infinity,
-        decoration: BoxDecoration(
-          color: p.shell,
-          borderRadius:
-              const BorderRadius.vertical(bottom: Radius.circular(RvmRadii.xl)),
-        ),
-        child: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: padding,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (effectiveLeading != null) ...[
-                      effectiveLeading,
-                      const SizedBox(width: 12)
-                    ],
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (eyebrow != null)
-                            Text(
-                              eyebrow!.toUpperCase(),
-                              style: text.labelSmall?.copyWith(
-                                color: p.onHeader.withValues(alpha: 0.62),
-                                fontSize: 9.5,
-                                letterSpacing: 0.9,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          if (eyebrow != null) const SizedBox(height: 4),
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: text.headlineSmall?.copyWith(
-                                    color: p.onHeader,
-                                    fontSize: 23,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: -0.4,
-                                  ),
-                                ),
-                              ),
-                              if (titleTrailing != null) ...[
-                                const SizedBox(width: 8),
-                                titleTrailing!,
-                              ],
-                            ],
-                          ),
-                          if (subtitle != null) ...[
-                            const SizedBox(height: 3),
-                            DefaultTextStyle.merge(
-                              style: text.bodySmall?.copyWith(
-                                    color: p.onHeader.withValues(alpha: 0.68),
-                                    fontSize: 12,
-                                  ) ??
-                                  const TextStyle(),
-                              child: subtitle!,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    if (actions.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      Row(mainAxisSize: MainAxisSize.min, children: actions),
-                    ],
-                  ],
+    final titleRow = Row(
+      children: [
+        if (effectiveLeading != null) ...[
+          effectiveLeading,
+          // `.hstack{gap:var(--space-2)}`.
+          const SizedBox(width: RvmSpacing.sm),
+        ],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (eyebrow != null) ...[
+                Text(
+                  eyebrow!.toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: RvmType.caption.copyWith(color: p.shellMuted),
                 ),
-                if (footer != null) ...[
-                  const SizedBox(height: RvmSpacing.md),
-                  footer!,
-                ],
+                const SizedBox(height: RvmSpacing.xs),
               ],
-            ),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: RvmType.h2.copyWith(color: p.onShell),
+                    ),
+                  ),
+                  if (titleTrailing != null) ...[
+                    const SizedBox(width: RvmSpacing.sm),
+                    titleTrailing!,
+                  ],
+                ],
+              ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 2),
+                DefaultTextStyle.merge(
+                  style: RvmType.bodySm.copyWith(color: p.shellMuted),
+                  child: subtitle!,
+                ),
+              ],
+            ],
           ),
         ),
-      ),
+        if (actions.isNotEmpty) ...[
+          const SizedBox(width: RvmSpacing.sm),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: RvmSpacing.sm,
+            children: actions,
+          ),
+        ],
+      ],
     );
-    // Everything in the header sits on the shell: actions, leading and
-    // footer buttons draw on-shell, never the work area's text colour.
-    return TeamOnShell(child: header);
+    return TeamSummaryBlock(
+      safeTop: true,
+      padding: padding,
+      children: [titleRow, if (footer != null) footer!],
+    );
   }
 }
 
-/// A pinned page header for the five bottom tabs. It shows the full
-/// [TeamPageHeader] at rest and collapses to a compact title/action line as the
-/// page scrolls, like a Material collapsing toolbar.
-class TeamCollapsingHeader extends StatelessWidget {
+// ── the collapsing header ─────────────────────────────────────────────────
+
+/// A pinned page header for the bottom tabs. It shows the full [expanded]
+/// header (a [TeamPageHeader]) at rest and collapses into the compact app
+/// bar (components.html `.appbar` root-with-logo: the logo, the title,
+/// the actions) as the page scrolls: the expanded header fades out over the
+/// first 70 % of the scroll range, the bar fades in over the last 65 %, and
+/// the block's rounded corners straighten into the bar's square ones.
+///
+/// [contentHeight] is the expanded header's height below the status bar.
+/// When the header needs more (large text, a long footer) it grows to its
+/// real height from the next frame instead of clipping it.
+class TeamCollapsingHeader extends StatefulWidget {
   const TeamCollapsingHeader({
     super.key,
     required this.expanded,
@@ -156,26 +330,49 @@ class TeamCollapsingHeader extends StatelessWidget {
   final String title;
   final List<Widget> actions;
 
-  /// Whether the compact bar keeps the RVM wordmark visible once the expanded
-  /// header has scrolled away.
+  /// Whether the compact bar shows the rvm logo before the title.
   final bool showBrandMark;
 
   /// The expanded header's height below the status bar.
   final double contentHeight;
 
   @override
+  State<TeamCollapsingHeader> createState() => _TeamCollapsingHeaderState();
+}
+
+class _TeamCollapsingHeaderState extends State<TeamCollapsingHeader> {
+  /// The expanded header's measured height, when it is taller than declared.
+  double? _grown;
+  double _declared = 0;
+
+  void _measured(double height) {
+    final grown = height > _declared + 0.5 ? height : null;
+    if (grown == _grown ||
+        (grown != null && _grown != null && (grown - _grown!).abs() < 0.5)) {
+      return;
+    }
+    // Measured during layout: apply it from the next frame.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _grown = grown);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final top = MediaQuery.of(context).padding.top;
+    final top = MediaQuery.paddingOf(context).top;
+    _declared = top + widget.contentHeight;
+    final minExtent = top + RvmSize.appBar;
     return SliverPersistentHeader(
       pinned: true,
       delegate: _TeamCollapsingHeaderDelegate(
-        expanded: expanded,
-        title: title,
-        actions: actions,
-        showBrandMark: showBrandMark,
+        expanded: widget.expanded,
+        title: widget.title,
+        actions: widget.actions,
+        showBrandMark: widget.showBrandMark,
         topPadding: top,
-        maxExtent: top + contentHeight,
-        minExtent: top + 52,
+        maxExtent: math.max(minExtent, _grown ?? _declared),
+        minExtent: minExtent,
+        onMeasured: _measured,
       ),
     );
   }
@@ -190,6 +387,7 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.topPadding,
     required this.maxExtent,
     required this.minExtent,
+    required this.onMeasured,
   });
 
   final Widget expanded;
@@ -197,6 +395,7 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
   final List<Widget> actions;
   final bool showBrandMark;
   final double topPadding;
+  final ValueChanged<double> onMeasured;
   @override
   final double maxExtent;
   @override
@@ -223,8 +422,9 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
                 child: Container(
                   decoration: BoxDecoration(
                     color: p.shell,
-                    borderRadius: const BorderRadius.vertical(
-                        bottom: Radius.circular(RvmRadii.xl)),
+                    // The summary block's 26 straighten into the app bar.
+                    borderRadius: BorderRadius.vertical(
+                        bottom: Radius.circular(RvmRadius.summary * (1 - t))),
                   ),
                 ),
               ),
@@ -236,7 +436,19 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
                   height: maxExtent,
                   child: IgnorePointer(
                     ignoring: expandedOpacity < 0.9,
-                    child: Opacity(opacity: expandedOpacity, child: expanded),
+                    child: Opacity(
+                      opacity: expandedOpacity,
+                      // Laid out at its own height, so a header taller than
+                      // the extent is measured (and grows the extent next
+                      // frame) instead of overflowing.
+                      child: OverflowBox(
+                        alignment: Alignment.topCenter,
+                        minHeight: 0,
+                        maxHeight: double.infinity,
+                        child: _MeasureHeight(
+                            onHeight: onMeasured, child: expanded),
+                      ),
+                    ),
                   ),
                 ),
               if (compactOpacity > 0.01)
@@ -273,8 +485,113 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
       old.showBrandMark != showBrandMark ||
       old.topPadding != topPadding ||
       old.maxExtent != maxExtent ||
-      old.minExtent != minExtent;
+      old.minExtent != minExtent ||
+      old.onMeasured != onMeasured;
 }
+
+/// Reports its child's laid-out height.
+class _MeasureHeight extends SingleChildRenderObjectWidget {
+  const _MeasureHeight({required this.onHeight, required super.child});
+
+  final ValueChanged<double> onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMeasureHeight(onHeight);
+
+  @override
+  void updateRenderObject(
+          BuildContext context, _RenderMeasureHeight renderObject) =>
+      renderObject.onHeight = onHeight;
+}
+
+class _RenderMeasureHeight extends RenderProxyBox {
+  _RenderMeasureHeight(this.onHeight);
+
+  ValueChanged<double> onHeight;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    onHeight(size.height);
+  }
+}
+
+/// The collapsed bar (components.html `.appbar` root-with-logo): 56 high,
+/// 16 / 12 sides, the rvm logo (60 wide) then the title in Inter 17/22 700
+/// on-shell, then the actions, plain (the hero's ring is for the summary
+/// block).
+class _CompactHeaderBar extends StatelessWidget {
+  const _CompactHeaderBar({
+    required this.title,
+    required this.actions,
+    required this.showBrandMark,
+    required this.topPadding,
+  });
+
+  final String title;
+  final List<Widget> actions;
+  final bool showBrandMark;
+  final double topPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final bar = Padding(
+      padding: EdgeInsets.only(
+          top: topPadding, left: RvmSpacing.md, right: RvmSpacing.s3),
+      child: SizedBox(
+        height: RvmSize.appBar,
+        child: Row(
+          children: [
+            if (showBrandMark) ...[
+              const TeamBrandMark(width: RvmLogo.compact),
+              // `.appbar .logo{margin-right:var(--space-2)}` + the gap.
+              const SizedBox(width: RvmSpacing.md),
+            ],
+            Expanded(
+              // The bar is 56 high: its title grows with the text size up to
+              // 1.5 times (the expanded header shows the title whole).
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.5,
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: RvmType.appBarTitle.copyWith(color: p.onShell),
+                ),
+              ),
+            ),
+            if (actions.isNotEmpty) ...[
+              const SizedBox(width: RvmSpacing.sm),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: RvmSpacing.sm,
+                children: actions,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+    return _AppBarScope(child: TeamOnShell(child: bar));
+  }
+}
+
+/// Marks the compact app bar, where [TeamHeaderAction]s are plain icon
+/// buttons (components.html app-bar `.iconbtn`) instead of the summary
+/// block's ringed ones (team.home's bell).
+class _AppBarScope extends InheritedWidget {
+  const _AppBarScope({required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_AppBarScope>() != null;
+
+  @override
+  bool updateShouldNotify(_AppBarScope oldWidget) => false;
+}
+
+// ── on the shell ──────────────────────────────────────────────────────────
 
 /// Puts [child] on the shell: plain icons, [IconButton]s and [TextButton]s
 /// inside it draw in on-shell (shell-muted when disabled) instead of the app
@@ -283,13 +600,14 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
 /// The theme gives every IconButton and TextButton on the work area the
 /// text colour (components.html `.iconbtn`, `.btn-text`), which in light
 /// mode is the shell's own near-black: 1.03:1, invisible. An [AppBar]
-/// re-themes its own actions; [TeamPageHeader] and the compact bar of
-/// [TeamCollapsingHeader] wrap their content in this, so a header action
-/// written as a plain IconButton (e.g. the ticket's "Assign") reads
-/// (team_app #156 review). The button themes merge over the app's, so
-/// sizes and shapes stay. It also puts up a [TeamShellScope], so the kit's
-/// dark and outline buttons inside take their on-shell look (components.html
-/// `.hero .btn-dark`, `.hero .btn-outline`).
+/// re-themes its own actions; [TeamSummaryBlock] (so [TeamPageHeader]) and
+/// the compact bar of [TeamCollapsingHeader] wrap their content in this, so
+/// a header action written as a plain IconButton (e.g. the ticket's
+/// "Assign") reads (team_app #156 review). The button themes merge over the
+/// app's, so sizes and shapes stay. It also puts up a [TeamShellScope], so
+/// the kit's dark and outline buttons and the avatar inside take their
+/// on-shell look (components.html `.hero .btn-dark`, `.hero .btn-outline`,
+/// `.avatar`).
 class TeamOnShell extends StatelessWidget {
   const TeamOnShell({super.key, required this.child});
 
@@ -323,87 +641,23 @@ class TeamOnShell extends StatelessWidget {
   }
 }
 
-class _CompactHeaderBar extends StatelessWidget {
-  const _CompactHeaderBar({
-    required this.title,
-    required this.actions,
-    required this.showBrandMark,
-    required this.topPadding,
-  });
-
-  final String title;
-  final List<Widget> actions;
-  final bool showBrandMark;
-  final double topPadding;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final text = Theme.of(context).textTheme;
-    final bar = Padding(
-      padding: EdgeInsets.only(top: topPadding, left: 16, right: 8),
-      child: SizedBox(
-        height: 52,
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.titleMedium?.copyWith(
-                  color: p.onShell,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.2,
-                ),
-              ),
-            ),
-            if (showBrandMark) ...[
-              const SizedBox(width: 8),
-              const TeamBrandMark(size: 20),
-            ],
-            if (actions.isNotEmpty) ...[
-              const SizedBox(width: 8),
-              Row(mainAxisSize: MainAxisSize.min, children: actions),
-            ],
-          ],
-        ),
-      ),
-    );
-    return TeamOnShell(child: bar);
-  }
-}
-
-/// The Team RVM wordmark for a page header: transparent, brand orange, and
-/// sized by its height so the rvm stays legible without a box or border.
+/// The rvm logo on the shell, in the logo orange (7.09:1 on the shell),
+/// [width] wide (default the summary block's 72; the compact bar's is 60).
+/// The vector [RvmLogo] from core_ui, so it never falls back to an icon.
 class TeamBrandMark extends StatelessWidget {
-  const TeamBrandMark({super.key, this.size = 22});
+  const TeamBrandMark({super.key, this.width = RvmLogo.hero});
 
-  /// The rendered height of the wordmark; its width follows the asset's ratio.
-  final double size;
+  final double width;
 
   @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return Padding(
-      padding: const EdgeInsets.only(left: 6),
-      child: Image.asset(
-        'assets/branding/team_rvm_mark.png',
-        height: size,
-        fit: BoxFit.contain,
-        errorBuilder: (_, __, ___) => Icon(
-          Icons.business_rounded,
-          size: size,
-          color: p.onShell,
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => RvmLogo(width: width);
 }
 
-/// A translucent circular action for an [TeamPageHeader] — e.g. refresh or
-/// notifications. Pass [badge] to show the org/orange notification dot.
+/// An icon action on the shell — refresh, notifications. A 48 tap target
+/// (README "Minimum tap target 48") with a 22 px on-shell icon,
+/// shell-muted when disabled. In the summary block it wears team.home's
+/// 1 px shell-border ring; in the compact app bar it is plain (app-bar
+/// `.iconbtn`). [badge] adds the orange dot with a shell ring.
 class TeamHeaderAction extends StatelessWidget {
   const TeamHeaderAction({
     super.key,
@@ -421,46 +675,43 @@ class TeamHeaderAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Padding(
-      padding: const EdgeInsets.only(left: 6),
+    final ringed = !_AppBarScope.of(context);
+    return SizedBox(
+      width: RvmSize.tapMin,
+      height: RvmSize.tapMin,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Container(
-            width: 40,
-            height: 40,
-            // The same translucent ring as before, from the on-shell colour
-            // (the kit's bell look is the header pass, plan step 9).
-            decoration: BoxDecoration(
-              color: p.onShell.withValues(alpha: 0.09),
-              shape: BoxShape.circle,
-              border: Border.all(color: p.onShell.withValues(alpha: 0.10)),
-            ),
-            child: IconButton(
-              tooltip: tooltip,
-              onPressed: onPressed,
-              // On-shell, and shell-muted when there is nothing to do (e.g.
-              // "Mark all read" with nothing unread), wherever it is placed.
-              style: IconButton.styleFrom(
-                foregroundColor: p.onShell,
-                disabledForegroundColor: p.shellMuted,
-              ),
-              icon: Icon(icon, size: 19),
+          IconButton(
+            tooltip: tooltip,
+            onPressed: onPressed,
+            // On-shell, and shell-muted when there is nothing to do (e.g.
+            // "Mark all read" with nothing unread), wherever it is placed.
+            style: IconButton.styleFrom(
+              foregroundColor: p.onShell,
+              disabledForegroundColor: p.shellMuted,
+              fixedSize: const Size.square(RvmSize.tapMin),
+              minimumSize: const Size.square(RvmSize.tapMin),
               padding: EdgeInsets.zero,
-              visualDensity: VisualDensity.compact,
+              iconSize: 22,
+              shape: const CircleBorder(),
+              side: ringed ? BorderSide(color: p.shellBorder) : null,
             ),
+            icon: Icon(icon),
           ),
           if (badge)
             Positioned(
-              right: 8,
-              top: 7,
-              child: Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: p.secondary,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: p.shell, width: 1.5),
+              right: 10,
+              top: 10,
+              child: IgnorePointer(
+                child: Container(
+                  width: 9,
+                  height: 9,
+                  decoration: BoxDecoration(
+                    color: p.primary,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: p.shell, width: 1.5),
+                  ),
                 ),
               ),
             ),
@@ -470,37 +721,39 @@ class TeamHeaderAction extends StatelessWidget {
   }
 }
 
-/// A small pill for a [TeamPageHeader] footer — e.g. the signed-in role.
+/// A pill on the shell — the signed-in role, a state (components.html
+/// `.hero .pill`): 24 high, Inter 12/700, shell-surface-2 with on-shell
+/// words; [good] is the yellow good-news pill with dark words (`.hero
+/// .pill.good`, `.appbar .pill.good`: "On shift").
 class TeamHeaderPill extends StatelessWidget {
-  const TeamHeaderPill({super.key, required this.label, this.icon});
+  const TeamHeaderPill(
+      {super.key, required this.label, this.icon, this.good = false});
 
   final String label;
   final IconData? icon;
+  final bool good;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final (bg, fg) =
+        good ? (p.accent, p.onAccent) : (p.shellSurface2, p.onShell);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      constraints: const BoxConstraints(minHeight: 24),
+      padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(
-        color: p.secondary,
-        borderRadius: BorderRadius.circular(999),
+        color: bg,
+        borderRadius: BorderRadius.circular(RvmRadius.full),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 10, color: p.onPrimary),
-            const SizedBox(width: 4)
+            Icon(icon, size: 13, color: fg),
+            const SizedBox(width: 4),
           ],
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: p.onPrimary,
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.5,
-                ),
+          Flexible(
+            child: Text(label, style: RvmType.pill.copyWith(color: fg)),
           ),
         ],
       ),
@@ -508,26 +761,29 @@ class TeamHeaderPill extends StatelessWidget {
   }
 }
 
-class _HeaderBack extends StatelessWidget {
-  const _HeaderBack({this.onTap});
-  final VoidCallback? onTap;
+/// The back button on the shell (components.html app-bar with-back): a 48
+/// tap target with a 22 px on-shell chevron, "Back" to screen readers.
+/// [TeamPageHeader] adds it when the route can pop.
+class TeamHeaderBack extends StatelessWidget {
+  const TeamHeaderBack({super.key, this.onPressed});
+
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 38,
-        height: 38,
-        margin: const EdgeInsets.only(top: 2),
-        decoration: BoxDecoration(
-          color: p.onShell.withValues(alpha: 0.09),
-          shape: BoxShape.circle,
-        ),
-        child:
-            Icon(Icons.arrow_back_ios_new_rounded, size: 15, color: p.onShell),
+    return IconButton(
+      tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        foregroundColor: p.onShell,
+        disabledForegroundColor: p.shellMuted,
+        fixedSize: const Size.square(RvmSize.tapMin),
+        minimumSize: const Size.square(RvmSize.tapMin),
+        padding: EdgeInsets.zero,
+        iconSize: 22,
       ),
+      icon: const Icon(Icons.arrow_back_ios_new_rounded),
     );
   }
 }

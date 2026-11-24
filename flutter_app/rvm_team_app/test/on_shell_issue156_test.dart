@@ -5,8 +5,11 @@
 // headers put their content under on-shell button themes (TeamOnShell).
 // Icons need 3:1 (WCAG 1.4.11), words 4.5:1 (WCAG 1.4.3).
 
+import 'dart:ui' as ui;
+
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_team_app/features/auth/splash_screen.dart';
@@ -21,7 +24,7 @@ Color _thumb(WidgetTester tester) => (tester
         .decoration as BoxDecoration)
     .color!;
 
-/// An asset bundle with nothing in it, so TeamBrandMark shows its fallback.
+/// An asset bundle with nothing in it: the brand mark needs no asset.
 class _NoAssets extends CachingAssetBundle {
   @override
   Future<ByteData> load(String key) async =>
@@ -226,21 +229,18 @@ void main() {
             roles: [p.onShell], background: band, min: 3);
         expectReads(tester, find.text('Attendance correction'),
             roles: [p.onShell], background: band, min: 4.5);
-        // Eyebrow and subtitle: on-shell at 62 % and 68 %, as drawn.
-        for (final (words, alpha) in [
-          ('REQUESTS', 0.62),
-          ('Pick the day', 0.68)
-        ]) {
+        // Eyebrow and subtitle: shell-muted (components.html `.hero .muted`;
+        // plan step 9).
+        for (final words in ['REQUESTS', 'Pick the day']) {
           expectReads(tester, find.text(words),
-              roles: [p.onShell.withValues(alpha: alpha)],
-              background: band,
-              min: 4.5);
+              roles: [p.shellMuted], background: band, min: 4.5);
         }
-        // The role pill: on-primary words on the orange.
+        // The role pill: the kit's `.hero .pill`, on-shell words on
+        // shell-surface-2 (plan step 9; it was on-primary on the orange).
         final pill = fillAbove(tester, find.text('SALES EXECUTIVE'));
-        expect(pill, p.primary);
+        expect(pill, p.shellSurface2);
         expectReads(tester, find.text('SALES EXECUTIVE'),
-            roles: [p.onPrimary], background: pill, min: 4.5);
+            roles: [p.onShell], background: pill, min: 4.5);
       });
 
       testWidgets('compact bar: title, actions and the brand mark',
@@ -293,20 +293,42 @@ void main() {
         expect(contrast(p.primary, p.shell), greaterThanOrEqualTo(3));
       });
 
-      testWidgets('TeamBrandMark falls back to an on-shell icon',
+      testWidgets('TeamBrandMark is the vector logo, orange on the shell',
           (tester) async {
+        // No asset is needed any more (plan step 9: RvmLogo in core_ui), so
+        // an empty bundle cannot turn it into a fallback icon.
+        const key = ValueKey('mark');
         await tester.pumpWidget(MaterialApp(
           theme: theme,
           home: DefaultAssetBundle(
             bundle: _NoAssets(),
             child: const Scaffold(
-              body: TeamPageHeader(title: 'Home', actions: [TeamBrandMark()]),
+              body: TeamPageHeader(
+                  title: 'Home',
+                  actions: [RepaintBoundary(key: key, child: TeamBrandMark())]),
             ),
           ),
         ));
         await tester.pumpAndSettle();
-        expectReads(tester, find.byIcon(Icons.business_rounded),
-            roles: [p.onShell], background: p.shell, min: 3);
+        expect(find.byType(RvmLogo), findsOneWidget);
+        expect(find.byType(Image), findsNothing);
+        expect(tester.getSize(find.byType(RvmLogo)).width, RvmLogo.hero);
+        final boundary =
+            tester.renderObject<RenderRepaintBoundary>(find.byKey(key));
+        final rgba = await tester.runAsync(() async {
+          final image = await boundary.toImage();
+          final data =
+              await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+          final w = image.width;
+          image.dispose();
+          // The r's stem (drawing 20, 100) at 72 px wide.
+          const s = RvmLogo.hero / 495.83;
+          final i = ((100 * s).round() * w + (20 * s).round()) * 4;
+          return Color.fromARGB(data!.getUint8(i + 3), data.getUint8(i),
+              data.getUint8(i + 1), data.getUint8(i + 2));
+        });
+        expect(rgba, p.primary);
+        expect(contrast(p.primary, p.shell), greaterThanOrEqualTo(3));
       });
 
       testWidgets('on-dark segmented tabs and the on-dark pill',

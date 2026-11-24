@@ -7,11 +7,12 @@
 //
 // Known limit, not from the type change: a TeamPageHeader pinned above the
 // list (Column[header, Expanded(list)]) does not fit 320 x 568 at text x3
-// with the keyboard open. It needs 126 px more in these fonts and 307 px
-// more in the FlutterTest font, so the old font did not fit either. That
-// belongs to the header pass (plan step 9) and the per-screen checks (steps
-// 14-30); here the keyboard case scrolls the header with the content, so
-// every piece is still measured.
+// with the keyboard open. After the header pass (plan step 9, the kit's
+// summary block) the header below is 449 px high at text x3 in these fonts
+// (118 at x1), and the open keyboard leaves 268. The collapsing header now
+// grows to fit its content; a pinned one is a per-screen decision (steps
+// 14-30: scroll it with the content). Here the keyboard case scrolls the
+// header with the content, so every piece is still measured.
 
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';

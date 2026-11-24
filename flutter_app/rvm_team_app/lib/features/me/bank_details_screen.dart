@@ -156,7 +156,8 @@ class _BankDetailsScreenState extends State<BankDetailsScreen> {
           TeamPageHeader(
             title: 'Bank Details',
             subtitle: const Text('Saved securely for direct deposit payroll'),
-            leading: _HeaderBack(onTap: () => Navigator.of(context).maybePop()),
+            leading: TeamHeaderBack(
+                onPressed: () => Navigator.of(context).maybePop()),
             actions: const [
               TeamPill(
                   label: 'AES-256 Encrypted',
@@ -293,8 +294,7 @@ class _BankDetailsScreenState extends State<BankDetailsScreen> {
           controller: _branch,
           hint: 'Faridabad Main Branch',
           trailing: Text('Optional',
-              style: text.bodySmall
-                  ?.copyWith(fontSize: 9, color: p.subtle)),
+              style: text.bodySmall?.copyWith(fontSize: 9, color: p.subtle)),
         ),
         const SizedBox(height: 10),
         _FieldCard(
@@ -310,8 +310,7 @@ class _BankDetailsScreenState extends State<BankDetailsScreen> {
               if (isValidAccountNumber(account))
                 Row(
                   children: [
-                    Icon(Icons.check_rounded,
-                        size: 11, color: p.success),
+                    Icon(Icons.check_rounded, size: 11, color: p.success),
                     const SizedBox(width: 3),
                     Text('Valid format',
                         style: text.labelSmall?.copyWith(
@@ -351,8 +350,8 @@ class _BankDetailsScreenState extends State<BankDetailsScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text('Reimbursements',
-                  style: text.bodySmall
-                      ?.copyWith(fontSize: 8.5, color: p.subtle)),
+                  style:
+                      text.bodySmall?.copyWith(fontSize: 8.5, color: p.subtle)),
               const SizedBox(width: 5),
               const TeamPill(
                   label: 'Instant', tone: TeamPillTone.neutral, dense: true),
@@ -369,20 +368,19 @@ class _BankDetailsScreenState extends State<BankDetailsScreen> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.lock_outline_rounded,
-                size: 14, color: p.muted),
+            Icon(Icons.lock_outline_rounded, size: 14, color: p.muted),
             const SizedBox(width: 7),
             Expanded(
               child: Text.rich(
                 TextSpan(
-                  style: text.bodySmall?.copyWith(
-                      fontSize: 9.5, height: 1.5, color: p.muted),
+                  style: text.bodySmall
+                      ?.copyWith(fontSize: 9.5, height: 1.5, color: p.muted),
                   children: [
                     TextSpan(text: 'I authorize '),
                     TextSpan(
                       text: 'Team RVM',
-                      style: TextStyle(
-                          fontWeight: FontWeight.w700, color: p.ink),
+                      style:
+                          TextStyle(fontWeight: FontWeight.w700, color: p.ink),
                     ),
                     TextSpan(
                       text:
@@ -439,9 +437,7 @@ class _ReadOnlyField extends StatelessWidget {
               children: [
                 Text(label.toUpperCase(),
                     style: text.labelSmall?.copyWith(
-                        fontSize: 8,
-                        letterSpacing: 0.7,
-                        color: p.subtle)),
+                        fontSize: 8, letterSpacing: 0.7, color: p.subtle)),
                 const SizedBox(height: 3),
                 Text(value,
                     style: text.titleSmall?.copyWith(
@@ -454,29 +450,6 @@ class _ReadOnlyField extends StatelessWidget {
           ),
           if (trailing != null) trailing!,
         ],
-      ),
-    );
-  }
-}
-
-class _HeaderBack extends StatelessWidget {
-  const _HeaderBack({this.onTap});
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: p.onShell.withValues(alpha: 0.09),
-          shape: BoxShape.circle,
-        ),
-        child: Icon(Icons.arrow_back_ios_new_rounded,
-            size: 16, color: p.onShell),
       ),
     );
   }
