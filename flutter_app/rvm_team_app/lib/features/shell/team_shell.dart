@@ -14,6 +14,7 @@ import '../../domain/ess_models.dart';
 import '../../domain/team_stage2_models.dart';
 import '../../injection.dart';
 import '../../widgets/secure_scope.dart';
+import '../feedback/feedback_visibility.dart';
 import '../security/sensitive_gate.dart';
 import '../../router/module_routes.dart';
 import '../stage2/stage2_shared.dart';
@@ -93,6 +94,7 @@ class _TeamShellState extends State<TeamShell> {
   }
 
   Future<void> _load() async {
+    feedbackShellBlocked.value = true;
     if (mounted) {
       setState(() {
         _loading = true;
@@ -105,6 +107,7 @@ class _TeamShellState extends State<TeamShell> {
       if (result.data != null) {
         _caps.add(LoadSucceeded(result.data!));
         setState(() => _loading = false);
+        feedbackShellBlocked.value = false;
         _askModules(const TeamModulesLoadRequested());
         return;
       }
@@ -269,8 +272,7 @@ class _GlobalAccessGate extends StatelessWidget {
 /// opened tab built, and the block covers the whole window (team_app #52,
 /// item 1). Every other tab is its body as it is.
 Widget shellTabBody(TeamTab tab, {required bool selected}) => tab.sensitive
-    ? SecureScope(
-        enabled: selected, child: SensitiveGate(child: tab.body))
+    ? SecureScope(enabled: selected, child: SensitiveGate(child: tab.body))
     : tab.body;
 
 /// Shown instead of the tabs when the ESS refuses the capabilities call. The
@@ -301,8 +303,8 @@ class _AccessError extends StatelessWidget {
                     color: RvmColors.ironwood,
                     borderRadius: BorderRadius.circular(RvmRadii.lg),
                   ),
-                  child: Icon(Icons.link_off_rounded,
-                      color: p.canvas, size: 32),
+                  child:
+                      Icon(Icons.link_off_rounded, color: p.canvas, size: 32),
                 ),
                 const SizedBox(height: 20),
                 Text('Team RVM',
@@ -387,8 +389,7 @@ class _TeamBottomNav extends StatelessWidget {
                             letterSpacing: 0.1,
                             fontWeight:
                                 i == index ? FontWeight.w700 : FontWeight.w500,
-                            color:
-                                i == index ? p.primary : p.subtle,
+                            color: i == index ? p.primary : p.subtle,
                           ),
                         ),
                       ],
