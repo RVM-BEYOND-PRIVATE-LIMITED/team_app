@@ -29,12 +29,33 @@ class CrmRemoteDataSource with DioExecutor {
           if (idempotencyKey != null && idempotencyKey.isNotEmpty)
             IdempotencyInterceptor.extraKey: idempotencyKey,
         },
+        // A gate refusal (the phone is not bound, not punched in) is a screen
+        // state for the home read, not an exception. A 401 still goes through
+        // the bearer interceptor: a spent session must end.
         validateStatus: soft ? (status) => status != 401 : null,
       );
 
   Map<String, dynamic> _map(Object? body) {
     if (body is Map) return body.cast<String, dynamic>();
     throw const ParseFailure();
+  }
+
+  Future<({CrmHome? data, Failure? failure})> _safeHome() async {
+    try {
+      final res = await _dio.get<Object?>('/crm/dialer/home',
+          options: _options(soft: true));
+      final status = res.statusCode ?? 0;
+      if (status < 200 || status >= 300) {
+        return (data: null, failure: failureFromResponse(status, res.data));
+      }
+      return (data: CrmHome.fromJson(_map(res.data)), failure: null);
+    } on DioException catch (e) {
+      return (data: null, failure: Failure.fromDio(e));
+    } on Failure catch (failure) {
+      return (data: null, failure: failure);
+    } catch (_) {
+      return (data: null, failure: const UnknownFailure());
+    }
   }
 
   Future<CrmMe> me() => guard(() async {
@@ -52,6 +73,10 @@ class CrmRemoteDataSource with DioExecutor {
             await _dio.get<Object?>('/crm/dialer/home', options: _options());
         return CrmHome.fromJson(_map(bodyOf(res)));
       });
+
+  /// The home read without throwing: a 403 `DEVICE_NOT_BOUND` is shown as the
+  /// blocked state, not raised as a Failure the debugger pauses on.
+  Future<({CrmHome? data, Failure? failure})> homeSafe() => _safeHome();
 
   Future<CrmNextLead> next(
           {CrmBucket? bucket, bool? autoDial, String? idempotencyKey}) =>
@@ -206,7 +231,10 @@ class CrmRemoteDataSource with DioExecutor {
       guard(() async {
         final res = await _dio.post<Object?>(
           '/crm/calls/$callId/dispose',
-          data: {...draft.toJson(), if (autoDial != null) 'auto_dial': autoDial},
+          data: {
+            ...draft.toJson(),
+            if (autoDial != null) 'auto_dial': autoDial
+          },
           options: _options(idempotencyKey: idempotencyKey),
         );
         return CrmDisposeResult.fromJson(_map(bodyOf(res)));
@@ -287,6 +315,7 @@ class CrmRemoteDataSource with DioExecutor {
       '${value.year.toString().padLeft(4, '0')}-'
       '${value.month.toString().padLeft(2, '0')}-'
       '${value.day.toString().padLeft(2, '0')}';
+
   // ── sales quiz (#152, Scheduler_Backend #692) ───────────────────────────
   Future<QuizCurrent> quizCurrent() => guard(() async {
         final res =

@@ -483,8 +483,7 @@ class CelebrationsCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.celebration_outlined,
-                    size: 18, color: p.secondary),
+                Icon(Icons.celebration_outlined, size: 18, color: p.secondary),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text('Celebrations',
@@ -557,8 +556,7 @@ class CelebrationsCard extends StatelessWidget {
                     ? Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(Icons.check_circle,
-                              color: p.success, size: 18),
+                          Icon(Icons.check_circle, color: p.success, size: 18),
                           SizedBox(width: 6),
                           Text('Already wished'),
                         ],
@@ -650,17 +648,26 @@ class _CelebrationIcon extends StatelessWidget {
             Stack(
               clipBehavior: Clip.none,
               children: [
-                Container(
-                  width: 50,
-                  height: 50,
-                  decoration: BoxDecoration(
-                    color: item.kind.soft(p),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                        color: item.kind.color(p).withValues(alpha: 0.35)),
+                TeamAvatar(
+                  name: label,
+                  photoUrl: card.employee.photoUrl,
+                  photoCacheKey: card.employee.photoCacheKey,
+                  size: 50,
+                ),
+                Positioned(
+                  left: -2,
+                  bottom: -2,
+                  child: Container(
+                    width: 18,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      color: item.kind.soft(p),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: p.card, width: 1.5),
+                    ),
+                    child: Icon(item.kind.icon,
+                        size: 10, color: item.kind.color(p)),
                   ),
-                  alignment: Alignment.center,
-                  child: Icon(item.kind.icon, color: item.kind.color(p), size: 24),
                 ),
                 Positioned(
                   right: -2,
@@ -838,8 +845,7 @@ class AnnouncementCard extends StatelessWidget {
               const SizedBox(height: RvmSpacing.sm),
               if (announcement.acked)
                 Row(children: [
-                  Icon(Icons.verified_outlined,
-                      size: 16, color: p.success),
+                  Icon(Icons.verified_outlined, size: 16, color: p.success),
                   SizedBox(width: 4),
                   Text('Acknowledged')
                 ])
@@ -907,7 +913,11 @@ class WallPostCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                _Avatar(name: post.author?.fullName ?? '?'),
+                _Avatar(
+                  name: post.author?.fullName ?? '?',
+                  photoUrl: post.author?.photoUrl,
+                  photoCacheKey: post.author?.photoCacheKey,
+                ),
                 const SizedBox(width: RvmSpacing.sm),
                 Expanded(
                   child: Column(
@@ -922,9 +932,7 @@ class WallPostCard extends StatelessWidget {
                   ),
                 ),
                 if (post.kind == 'praise')
-                  _Chip(
-                      label: post.badgeLabel ?? 'Praise',
-                      color: p.secondary)
+                  _Chip(label: post.badgeLabel ?? 'Praise', color: p.secondary)
                 else if (post.kind == 'poll')
                   _Chip(label: 'Poll', color: p.brand),
                 if (onEdit != null || onDelete != null || onReport != null)
@@ -954,19 +962,40 @@ class WallPostCard extends StatelessWidget {
             ],
             if (post.isPraise && post.about != null) ...[
               const SizedBox(height: 4),
-              Text('For ${post.about!.fullName}',
-                  style: Theme.of(context).textTheme.bodySmall),
+              Row(children: [
+                TeamAvatar(
+                  name: post.about!.fullName,
+                  photoUrl: post.about!.photoUrl,
+                  photoCacheKey: post.about!.photoCacheKey,
+                  size: 18,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                    child: Text('For ${post.about!.fullName}',
+                        style: Theme.of(context).textTheme.bodySmall)),
+              ]),
             ] else if (post.kind == 'wish' && post.about != null) ...[
               const SizedBox(height: 4),
-              Text(
-                  [
-                    'For ${post.about!.fullName}',
-                    if (post.occasion == 'birthday')
-                      'Birthday'
-                    else if (post.occasion == 'anniversary')
-                      'Work anniversary',
-                  ].join(' · '),
-                  style: Theme.of(context).textTheme.bodySmall),
+              Row(children: [
+                TeamAvatar(
+                  name: post.about!.fullName,
+                  photoUrl: post.about!.photoUrl,
+                  photoCacheKey: post.about!.photoCacheKey,
+                  size: 18,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                      [
+                        'For ${post.about!.fullName}',
+                        if (post.occasion == 'birthday')
+                          'Birthday'
+                        else if (post.occasion == 'anniversary')
+                          'Work anniversary',
+                      ].join(' · '),
+                      style: Theme.of(context).textTheme.bodySmall),
+                ),
+              ]),
             ],
             if (post.poll != null) ...[
               const SizedBox(height: 6),
@@ -1131,14 +1160,17 @@ class _PollBlock extends StatelessWidget {
 }
 
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.name});
+  const _Avatar({required this.name, this.photoUrl, this.photoCacheKey});
   final String name;
+  final String? photoUrl;
+  final String? photoCacheKey;
   @override
-  Widget build(BuildContext context) {
-    final s = name.trim();
-    return CircleAvatar(
-        child: Text(s.isEmpty ? '?' : s.substring(0, 1).toUpperCase()));
-  }
+  Widget build(BuildContext context) => TeamAvatar(
+        name: name,
+        photoUrl: photoUrl,
+        photoCacheKey: photoCacheKey,
+        size: 40,
+      );
 }
 
 class _Chip extends StatelessWidget {

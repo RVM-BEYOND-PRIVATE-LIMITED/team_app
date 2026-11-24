@@ -60,8 +60,7 @@ List<(String, IconData)> _tabsBefore(
   final modules = _accessible(role, attendance);
   final entries = [
     if (allowed.contains('home')) ('Home', Icons.home_outlined),
-    if (modules.contains(TeamModule.crm))
-      ('CRM', Icons.support_agent_outlined),
+    if (modules.contains(TeamModule.crm)) ('CRM', Icons.support_agent_outlined),
     if (!attendance &&
         allowed.contains('inbox') &&
         (teaching || TeamPermissions.forRole(role).canSeePriorityTasks))
@@ -277,9 +276,8 @@ void main() {
     });
 
     test('nothing else allowed still leaves the everyone Tasks tab', () {
-      final tabs = teamTabsFor(TeamViewer(
-          role: AppRole.admin,
-          caps: _caps(tabs: const ['crm'])));
+      final tabs = teamTabsFor(
+          TeamViewer(role: AppRole.admin, caps: _caps(tabs: const ['crm'])));
       expect([for (final t in tabs) t.id], ['tasks']);
     });
   });
@@ -314,6 +312,17 @@ void main() {
       expect(tiles, containsAll(['tasks', 'crm']));
       expect(tiles, isNot(contains('interviews')));
       expect(tiles, contains('security-events'));
+    });
+
+    test('App feedback appears only when the server says review is allowed',
+        () {
+      List<String> ids(bool review) => [
+            for (final s in meSectionsFor(TeamViewer(
+                role: AppRole.superAdmin, caps: _caps(feedbackReview: review))))
+              for (final t in s.tiles) t.id,
+          ];
+      expect(ids(false), isNot(contains('app-feedback')));
+      expect(ids(true), contains('app-feedback'));
     });
 
     test('Work also shows HR tools when the ESS gives them', () {

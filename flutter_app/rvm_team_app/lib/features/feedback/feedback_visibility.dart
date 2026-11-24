@@ -10,6 +10,11 @@ final ValueNotifier<bool> feedbackShellBlocked = ValueNotifier<bool>(false);
 /// True while VersionGate is forcing an update (#153).
 final ValueNotifier<bool> feedbackVersionBlocked = ValueNotifier<bool>(false);
 
+/// True once the ESS capabilities allow this person to send feedback (#153).
+/// Set by the shell, which owns the capabilities answer; the overlay lives
+/// above the router and cannot read the shell's `CapabilitiesBloc`.
+final ValueNotifier<bool> feedbackSendEnabled = ValueNotifier<bool>(false);
+
 /// Tracks popup routes so the floating tab never sits over a dialog or sheet.
 class FeedbackModalObserver extends NavigatorObserver {
   int _open = 0;

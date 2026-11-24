@@ -55,22 +55,25 @@ class _SensitiveGateState extends State<SensitiveGate> {
       _loading = true;
       _failure = null;
     });
-    try {
-      final access = await repo.access();
-      _cached = access;
-      _cachedAt = DateTime.now();
-      if (!mounted) return;
+    // `accessSafe` turns a gate refusal (DEVICE_NOT_BOUND, not punched in,
+    // an ended session) into a value. It is the normal answer for a phone HR
+    // has not approved yet, not an exception the debugger should stop on.
+    final result = await repo.accessSafe();
+    if (!mounted) return;
+    final access = result.data;
+    if (access == null) {
       setState(() {
-        _access = access;
+        _failure = result.failure;
         _loading = false;
       });
-    } on Failure catch (failure) {
-      if (!mounted) return;
-      setState(() {
-        _failure = failure;
-        _loading = false;
-      });
+      return;
     }
+    _cached = access;
+    _cachedAt = DateTime.now();
+    setState(() {
+      _access = access;
+      _loading = false;
+    });
   }
 
   @override
@@ -173,7 +176,8 @@ class _Wait extends StatelessWidget {
                 const SizedBox(height: 8),
                 Text(message, textAlign: TextAlign.center),
                 const SizedBox(height: 16),
-                FilledButton(onPressed: onRetry, child: const Text('Check again')),
+                FilledButton(
+                    onPressed: onRetry, child: const Text('Check again')),
                 TextButton(onPressed: onSignOut, child: const Text('Sign out')),
               ],
             ),
@@ -187,7 +191,7 @@ class _SignedOut extends StatelessWidget {
   final Failure failure;
   @override
   Widget build(BuildContext context) => Material(
-        child: Center(
-            child: Text(failure.message, textAlign: TextAlign.center)),
+        child:
+            Center(child: Text(failure.message, textAlign: TextAlign.center)),
       );
 }

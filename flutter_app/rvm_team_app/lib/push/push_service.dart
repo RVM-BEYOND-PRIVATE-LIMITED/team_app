@@ -37,7 +37,8 @@ const urgentChannelName = 'Team RVM urgent';
 const urgentChannelDescription = 'Time-critical alerts, with their own sound';
 const urgentSoundResource = 'team_rvm_urgent';
 
-/// The quiz lane (#152): its own channel with sound.
+/// The quiz lane (#152): its own channel with sound, so a quiz is not lost
+/// among the ordinary alert noise.
 const salesQuizChannelId = 'team_rvm_sales_quiz';
 const salesQuizChannelName = 'Sales quiz';
 const salesQuizChannelDescription = 'The sales quiz of the day, with sound';
@@ -403,6 +404,7 @@ String _routeFrom(Map<String, dynamic> data) {
   }
   return quizRouteFor(data) ??
       crmRouteFor(data) ??
+      securityRouteFor(data) ??
       requestRouteFor(data) ??
       '/notifications';
 }
@@ -430,8 +432,20 @@ String? notificationRowRoute(String category, Map<String, dynamic> data) {
   final route = _inAppRoute(_text(data['route'])) ??
       quizRouteFor(withCategory) ??
       crmRouteFor(withCategory) ??
+      securityRouteFor(withCategory) ??
       requestRouteFor(withCategory);
   return route == '/notifications' ? null : route;
+}
+
+/// A team-security alert (team_app #147): the Scheduler's `team_access_alert`
+/// push and inbox row carries `kind` and `alert`. A new phone opens the phone
+/// queue; every other alert kind opens the security-alert list.
+@visibleForTesting
+String? securityRouteFor(Map<String, dynamic> data) {
+  if (_text(data['kind']) != 'team_access_alert') return null;
+  return _text(data['alert']) == 'new_phone'
+      ? '/security/phones'
+      : '/security/alerts';
 }
 
 /// A CRM notification's screen (team_app #51, item 14). The CRM's queue rows

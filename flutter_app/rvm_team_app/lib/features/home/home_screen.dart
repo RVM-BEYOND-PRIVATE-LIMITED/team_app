@@ -30,6 +30,13 @@ class HomeScreen extends StatelessWidget {
     final p = context.palette;
     return BlocBuilder<TeamAuthBloc, TeamAuthState>(
       builder: (context, auth) {
+        // Sign-out clears the token before the router has swapped this screen
+        // for the login form. Do not build the cards in that frame: each card
+        // creates a blóc, so building them would fire requests with no session
+        // and draw 401s after the person has already signed out.
+        if (auth.status != TeamAuthStatus.authenticated) {
+          return const SizedBox.shrink();
+        }
         final identity = auth.identity;
         final viewer = TeamViewer(
           role: identity?.role ?? AppRole.unknown,
@@ -137,8 +144,10 @@ class _CrmCard extends StatelessWidget {
                         ?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: 2),
                 Text('Start calling, follow-ups and your leads',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontSize: 11.5, color: p.muted)),
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(fontSize: 11.5, color: p.muted)),
               ],
             ),
           ),
@@ -313,8 +322,7 @@ class _ScheduleCard extends StatelessWidget {
                 const Divider(height: 25),
                 Row(
                   children: [
-                    Icon(Icons.schedule_outlined,
-                        size: 14, color: p.subtle),
+                    Icon(Icons.schedule_outlined, size: 14, color: p.subtle),
                     const SizedBox(width: 5),
                     Expanded(
                       child: Text(
@@ -664,9 +672,7 @@ class _HomePunchButtonState extends State<HomePunchButton>
     final cooling = remaining > Duration.zero;
     final nextIsOut = widget.onDuty;
     final showDutyClock = widget.onDuty && widget.onDutySince != null;
-    final color = cooling
-        ? _cooldownGrey
-        : (nextIsOut ? p.danger : p.success);
+    final color = cooling ? _cooldownGrey : (nextIsOut ? p.danger : p.success);
     final label = cooling
         ? '${nextIsOut ? 'Punch Out' : 'Punch In'} in ${_clock(remaining)}'
         : (nextIsOut ? 'Punch Out' : 'Punch In');
@@ -873,8 +879,7 @@ class _OffThisWeekInner extends StatelessWidget {
     return Column(
       children: [
         for (var i = 0; i < sorted.length; i++) ...[
-          if (i > 0)
-            Divider(height: 18, thickness: 1, color: p.line),
+          if (i > 0) Divider(height: 18, thickness: 1, color: p.line),
           _OffWeekRow(person: sorted[i]),
         ],
       ],
@@ -909,7 +914,12 @@ class _OffWeekRow extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TeamAvatar(name: card.fullName, size: 36),
+            TeamAvatar(
+              name: card.fullName,
+              photoUrl: card.photoUrl,
+              photoCacheKey: card.photoCacheKey,
+              size: 36,
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -963,8 +973,7 @@ class _OffWeekRow extends StatelessWidget {
                   const SizedBox(height: 4),
                   Row(
                     children: [
-                      Icon(Icons.event_outlined,
-                          size: 13, color: p.primary),
+                      Icon(Icons.event_outlined, size: 13, color: p.primary),
                       const SizedBox(width: 4),
                       Expanded(
                         child: Text(
@@ -985,8 +994,8 @@ class _OffWeekRow extends StatelessWidget {
             const SizedBox(width: 4),
             Padding(
               padding: EdgeInsets.only(top: 8),
-              child: Icon(Icons.chevron_right_rounded,
-                  size: 18, color: p.subtle),
+              child:
+                  Icon(Icons.chevron_right_rounded, size: 18, color: p.subtle),
             ),
           ],
         ),
@@ -1138,8 +1147,7 @@ class _PrioritySummaryCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                Icon(Icons.chevron_right_rounded,
-                    size: 20, color: p.subtle),
+                Icon(Icons.chevron_right_rounded, size: 20, color: p.subtle),
               ],
             ),
           );
@@ -1230,14 +1238,15 @@ class _QuickActionsState extends State<_QuickActions> {
   @override
   Widget build(BuildContext context) {
     final caps = context.watch<CapabilitiesBloc>().state.data;
+    final role = context.watch<TeamAuthBloc>().state.identity?.role;
     return BlocBuilder<ApprovalsSummaryBloc, LoadState<ApprovalsSummary>>(
       bloc: _summary,
-      builder: (context, state) => _actions(context, caps, state.data),
+      builder: (context, state) => _actions(context, caps, state.data, role),
     );
   }
 
-  Widget _actions(
-      BuildContext context, EssCapabilities? caps, ApprovalsSummary? summary) {
+  Widget _actions(BuildContext context, EssCapabilities? caps,
+      ApprovalsSummary? summary, AppRole? role) {
     final p = context.palette;
     final pending = summary?.pending ?? 0;
     // Leave approvers now come from HR's approver mapping (#43), not only from
@@ -1249,19 +1258,20 @@ class _QuickActionsState extends State<_QuickActions> {
     final actions = <_QuickAction>[
       // The punch itself lives in the schedule card above, so this row does not
       // send anyone to the full punch screen.
-      _QuickAction(Icons.today_outlined, 'My day', 'Tasks & meetings',
-          p.info, p.infoSoft, '/me/attendance'),
-      _QuickAction(
-          Icons.event_note_outlined,
-          'Requests & leave',
-          'Apply vacation',
-          p.secondary,
-          const Color(0xFFFCEBE2),
-          '/requests'),
+      _QuickAction(Icons.today_outlined, 'My day', 'Tasks & meetings', p.info,
+          p.infoSoft, '/me/attendance'),
+      _QuickAction(Icons.event_note_outlined, 'Requests & leave',
+          'Apply vacation', p.secondary, const Color(0xFFFCEBE2), '/requests'),
       if (approver)
         _QuickAction(Icons.fact_check_outlined, 'Approvals', 'Pending reviews',
             p.warning, p.warningSoft, '/approvals',
             badge: pending > 0 ? '$pending pending' : null),
+      if (role != null && canApprovePhones(role))
+        _QuickAction(Icons.phone_android, 'New phones',
+            'Approve a sign-in phone', p.info, p.infoSoft, '/security/phones',
+            badge: (summary?.pendingPhones ?? 0) > 0
+                ? '${summary!.pendingPhones} waiting'
+                : null),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1414,8 +1424,7 @@ class _WorkFromHomeCard extends StatelessWidget {
               ],
             ),
           ),
-          Icon(Icons.chevron_right_rounded,
-              size: 20, color: p.subtle),
+          Icon(Icons.chevron_right_rounded, size: 20, color: p.subtle),
         ],
       ),
     );

@@ -7,6 +7,7 @@ import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
 import 'mention_picker.dart';
 import 'wall_widgets.dart';
 
@@ -62,13 +63,16 @@ class _WallPostScreenState extends State<WallPostScreen> {
     if (text.isEmpty || _sending) return;
     setState(() => _sending = true);
     try {
-      await getIt<EssRepository>().addWallComment(postId: widget.postId, body: text, parentId: _replyTo);
+      await getIt<EssRepository>().addWallComment(
+          postId: widget.postId, body: text, parentId: _replyTo);
       _comment.clear();
       _replyTo = null;
       await _load();
     } on Failure catch (f) {
       if (mounted) {
-        ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(f.message)));
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(f.message)));
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -114,10 +118,16 @@ class _WallPostScreenState extends State<WallPostScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Edit comment'),
-        content: TextField(controller: controller, minLines: 2, maxLines: 6, maxLength: 1000),
+        content: TextField(
+            controller: controller, minLines: 2, maxLines: 6, maxLength: 1000),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('Save')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, controller.text.trim()),
+              child: const Text('Save')),
         ],
       ),
     );
@@ -137,8 +147,12 @@ class _WallPostScreenState extends State<WallPostScreen> {
         title: const Text('Delete this comment?'),
         content: const Text('This cannot be undone.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Delete')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Delete')),
         ],
       ),
     );
@@ -157,10 +171,21 @@ class _WallPostScreenState extends State<WallPostScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Report this comment'),
-        content: TextField(controller: controller, minLines: 2, maxLines: 4, maxLength: 280, decoration: const InputDecoration(hintText: 'Why are you reporting it?')),
+        content: TextField(
+            controller: controller,
+            minLines: 2,
+            maxLines: 4,
+            maxLength: 280,
+            decoration:
+                const InputDecoration(hintText: 'Why are you reporting it?')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, controller.text.trim()), child: const Text('Report')),
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, controller.text.trim()),
+              child: const Text('Report')),
         ],
       ),
     );
@@ -179,15 +204,17 @@ class _WallPostScreenState extends State<WallPostScreen> {
         builder: (_) => ReactionBreakdownSheet(commentId: comment.id),
       );
 
-  void _snack(String message) =>
-      ScaffoldMessenger.of(context)..hideCurrentSnackBar()..showSnackBar(SnackBar(content: Text(message)));
+  void _snack(String message) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: Column(
         children: [
-          const TeamPageHeader(title: 'Post', subtitle: Text('Comments and replies')),
+          const TeamPageHeader(
+              title: 'Post', subtitle: Text('Comments and replies')),
           Expanded(child: _body()),
           SafeArea(
             top: false,
@@ -201,7 +228,9 @@ class _WallPostScreenState extends State<WallPostScreen> {
                       minLines: 1,
                       maxLines: 4,
                       decoration: InputDecoration(
-                        hintText: _replyTo == null ? 'Write a comment…' : 'Reply to a comment…',
+                        hintText: _replyTo == null
+                            ? 'Write a comment…'
+                            : 'Reply to a comment…',
                         border: const OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -214,8 +243,11 @@ class _WallPostScreenState extends State<WallPostScreen> {
                       final tag = await pickMention(context);
                       if (tag == null || !mounted) return;
                       setState(() {
-                        _comment.text = _comment.text.isEmpty ? tag : '${_comment.text} $tag';
-                        _comment.selection = TextSelection.collapsed(offset: _comment.text.length);
+                        _comment.text = _comment.text.isEmpty
+                            ? tag
+                            : '${_comment.text} $tag';
+                        _comment.selection = TextSelection.collapsed(
+                            offset: _comment.text.length);
                       });
                     },
                     icon: const Icon(Icons.alternate_email),
@@ -224,7 +256,10 @@ class _WallPostScreenState extends State<WallPostScreen> {
                   IconButton.filled(
                     onPressed: _sending ? null : _send,
                     icon: _sending
-                        ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        ? const SizedBox(
+                            height: 18,
+                            width: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.send),
                   ),
                 ],
@@ -238,7 +273,9 @@ class _WallPostScreenState extends State<WallPostScreen> {
 
   Widget _body() {
     if (_loading) return const AppLoading();
-    if (_failure != null) return AppError(message: _failure!.message, onRetry: _load);
+    if (_failure != null) {
+      return AppError(message: _failure!.message, onRetry: _load);
+    }
     final detail = _detail!;
     return ListView(
       padding: const EdgeInsets.all(RvmSpacing.md),
@@ -251,13 +288,15 @@ class _WallPostScreenState extends State<WallPostScreen> {
               ? () => showModalBottomSheet<void>(
                     context: context,
                     showDragHandle: true,
-                    builder: (_) => ReactionBreakdownSheet(postId: widget.postId),
+                    builder: (_) =>
+                        ReactionBreakdownSheet(postId: widget.postId),
                   )
               : null,
           onPollChanged: _load,
         ),
         const SizedBox(height: RvmSpacing.md),
-        Text('Comments (${detail.post.commentCount})', style: Theme.of(context).textTheme.titleMedium),
+        Text('Comments (${detail.post.commentCount})',
+            style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: RvmSpacing.sm),
         if (detail.comments.isEmpty)
           const Text('No comments yet.')
@@ -270,7 +309,9 @@ class _WallPostScreenState extends State<WallPostScreen> {
               onEdit: c.mine ? () => _editComment(c) : null,
               onDelete: c.mine ? () => _deleteComment(c) : null,
               onReport: c.mine ? null : () => _reportComment(c),
-              onWhoReacted: (c.reactions?.total ?? 0) > 0 ? () => _whoReactedComment(c) : null,
+              onWhoReacted: (c.reactions?.total ?? 0) > 0
+                  ? () => _whoReactedComment(c)
+                  : null,
             ),
             for (final r in c.replies)
               Padding(
@@ -282,7 +323,9 @@ class _WallPostScreenState extends State<WallPostScreen> {
                   onEdit: r.mine ? () => _editComment(r) : null,
                   onDelete: r.mine ? () => _deleteComment(r) : null,
                   onReport: r.mine ? null : () => _reportComment(r),
-                  onWhoReacted: (r.reactions?.total ?? 0) > 0 ? () => _whoReactedComment(r) : null,
+                  onWhoReacted: (r.reactions?.total ?? 0) > 0
+                      ? () => _whoReactedComment(r)
+                      : null,
                 ),
               ),
             const SizedBox(height: RvmSpacing.sm),
@@ -320,15 +363,18 @@ class _CommentTile extends StatelessWidget {
           children: [
             Row(
               children: [
-                CircleAvatar(
-                  radius: 14,
-                  child: Text(comment.author?.fullName.isNotEmpty == true
-                      ? comment.author!.fullName.substring(0, 1).toUpperCase()
-                      : '?'),
+                TeamAvatar(
+                  name: comment.author?.fullName ?? '?',
+                  photoUrl: comment.author?.photoUrl,
+                  photoCacheKey: comment.author?.photoCacheKey,
+                  size: 28,
                 ),
                 const SizedBox(width: 8),
-                Expanded(child: Text(comment.author?.fullName ?? 'Someone', style: Theme.of(context).textTheme.titleSmall)),
-                if (onReply != null) TextButton(onPressed: onReply, child: const Text('Reply')),
+                Expanded(
+                    child: Text(comment.author?.fullName ?? 'Someone',
+                        style: Theme.of(context).textTheme.titleSmall)),
+                if (onReply != null)
+                  TextButton(onPressed: onReply, child: const Text('Reply')),
                 if (onEdit != null || onDelete != null || onReport != null)
                   PopupMenuButton<String>(
                     icon: const Icon(Icons.more_vert, size: 18),
@@ -338,9 +384,14 @@ class _CommentTile extends StatelessWidget {
                       if (v == 'report') onReport?.call();
                     },
                     itemBuilder: (_) => [
-                      if (onEdit != null) const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                      if (onDelete != null) const PopupMenuItem(value: 'delete', child: Text('Delete')),
-                      if (onReport != null) const PopupMenuItem(value: 'report', child: Text('Report')),
+                      if (onEdit != null)
+                        const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                      if (onDelete != null)
+                        const PopupMenuItem(
+                            value: 'delete', child: Text('Delete')),
+                      if (onReport != null)
+                        const PopupMenuItem(
+                            value: 'report', child: Text('Report')),
                     ],
                   ),
               ],

@@ -33,6 +33,18 @@ class CrmRepository with ConnectivityGuard {
     return _remote.home();
   }
 
+  /// The home read without throwing; a gate refusal is a `Failure` value.
+  Future<({CrmHome? data, Failure? failure})> homeSafe() async {
+    try {
+      await ensureOnline();
+      return await _remote.homeSafe();
+    } on Failure catch (failure) {
+      return (data: null, failure: failure);
+    } catch (_) {
+      return (data: null, failure: const UnknownFailure());
+    }
+  }
+
   Future<CrmNextLead> next(
       {CrmBucket? bucket, bool? autoDial, String? idempotencyKey}) async {
     await ensureOnline();

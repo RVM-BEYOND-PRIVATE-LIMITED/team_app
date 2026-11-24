@@ -33,6 +33,7 @@ class SafePhoto extends StatefulWidget {
     this.fit = BoxFit.cover,
     this.width,
     this.height,
+    this.cacheKey,
   });
 
   final String url;
@@ -40,6 +41,10 @@ class SafePhoto extends StatefulWidget {
   final BoxFit fit;
   final double? width;
   final double? height;
+
+  /// The person + stored-photo stamp. Two signed URLs for the same stored photo share
+  /// this key, so refreshing a 5-minute link does not download the same bytes again.
+  final String? cacheKey;
 
   @override
   State<SafePhoto> createState() => _SafePhotoState();
@@ -80,7 +85,8 @@ class _SafePhotoState extends State<SafePhoto> {
     final url = widget.url;
     final token = ++_token;
     if (url.isEmpty) return;
-    final cached = _cache[url];
+    final key = widget.cacheKey ?? url;
+    final cached = _cache[key];
     if (cached != null) {
       if (mounted && token == _token) setState(() => _bytes = cached);
       return;
@@ -94,7 +100,7 @@ class _SafePhotoState extends State<SafePhoto> {
           final bytes = base64Decode(url.substring(comma + 1));
           if (bytes.isNotEmpty) {
             if (_cache.length >= _maxCache) _cache.remove(_cache.keys.first);
-            _cache[url] = bytes;
+            _cache[key] = bytes;
             if (mounted && token == _token) setState(() => _bytes = bytes);
           }
         } catch (_) {
@@ -106,7 +112,7 @@ class _SafePhotoState extends State<SafePhoto> {
     final bytes = await _fetchGuarded(url);
     if (bytes == null) return;
     if (_cache.length >= _maxCache) _cache.remove(_cache.keys.first);
-    _cache[url] = bytes;
+    _cache[key] = bytes;
     if (mounted && token == _token) setState(() => _bytes = bytes);
   }
 
@@ -403,16 +409,8 @@ class TeamPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final (bg, fg, border) = switch (tone) {
-      TeamPillTone.neutral => (
-          p.card,
-          p.muted,
-          p.line
-        ),
-      TeamPillTone.clay => (
-          p.cardElevated,
-          p.primary,
-          p.cardElevated
-        ),
+      TeamPillTone.neutral => (p.card, p.muted, p.line),
+      TeamPillTone.clay => (p.cardElevated, p.primary, p.cardElevated),
       TeamPillTone.orange => (
           const Color(0xFFFCEBE2),
           const Color(0xFFB44E25),
@@ -428,21 +426,9 @@ class TeamPill extends StatelessWidget {
           const Color(0xFF9A6A08),
           const Color(0xFFF3E4BC)
         ),
-      TeamPillTone.danger => (
-          p.dangerSoft,
-          p.danger,
-          const Color(0xFFF3D4D0)
-        ),
-      TeamPillTone.info => (
-          p.infoSoft,
-          p.info,
-          const Color(0xFFD9E2FA)
-        ),
-      TeamPillTone.dark => (
-          RvmColors.ironwood,
-          p.canvas,
-          RvmColors.ironwood
-        ),
+      TeamPillTone.danger => (p.dangerSoft, p.danger, const Color(0xFFF3D4D0)),
+      TeamPillTone.info => (p.infoSoft, p.info, const Color(0xFFD9E2FA)),
+      TeamPillTone.dark => (RvmColors.ironwood, p.canvas, RvmColors.ironwood),
       TeamPillTone.onDark => (
           Colors.white.withValues(alpha: 0.13),
           p.canvas,
@@ -515,10 +501,50 @@ class TeamIconBadge extends StatelessWidget {
         color: background ?? context.palette.cardElevated,
         borderRadius: BorderRadius.circular(radius),
       ),
-      child: Icon(icon,
-          size: iconSize, color: color ?? context.palette.primary),
+      child:
+          Icon(icon, size: iconSize, color: color ?? context.palette.primary),
     );
   }
+}
+
+/// Refreshes a screen's person lists before their 300-second photo links expire
+/// (issue #139, R2). The avatar cache keyed by person + `photo_updated_at` then
+/// reuses the bytes, so the refresh does not redownload the same photo.
+class PhotoLinkRefresher extends StatefulWidget {
+  const PhotoLinkRefresher({
+    super.key,
+    required this.onRefresh,
+    required this.child,
+    this.interval = const Duration(minutes: 4),
+  });
+
+  final VoidCallback onRefresh;
+  final Widget child;
+  final Duration interval;
+
+  @override
+  State<PhotoLinkRefresher> createState() => _PhotoLinkRefresherState();
+}
+
+class _PhotoLinkRefresherState extends State<PhotoLinkRefresher> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(widget.interval, (_) {
+      if (mounted) widget.onRefresh();
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// Initials avatar with the reference's warm gradient ring treatment.
@@ -527,6 +553,7 @@ class TeamAvatar extends StatelessWidget {
     super.key,
     required this.name,
     this.photoUrl,
+    this.photoCacheKey,
     this.size = 44,
     this.background,
     this.foreground = RvmColors.white,
@@ -536,6 +563,9 @@ class TeamAvatar extends StatelessWidget {
 
   final String name;
   final String? photoUrl;
+
+  /// The person + stored-photo stamp; see [SafePhoto.cacheKey].
+  final String? photoCacheKey;
   final double size;
   final Color? background;
   final Color foreground;
@@ -578,6 +608,7 @@ class TeamAvatar extends StatelessWidget {
       fallback: fallback,
       width: size,
       height: size,
+      cacheKey: photoCacheKey,
     );
     if (rounded) {
       return Container(
@@ -632,12 +663,10 @@ class TeamSegmentedTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final text = Theme.of(context).textTheme;
-    final track =
-        onDark ? Colors.white.withValues(alpha: 0.13) : p.card;
+    final track = onDark ? Colors.white.withValues(alpha: 0.13) : p.card;
     final selected = onDark ? p.card : p.cardElevated;
     final selectedText = onDark ? RvmColors.ironwood : p.primary;
-    final unselectedText =
-        onDark ? p.canvas.withValues(alpha: 0.78) : p.muted;
+    final unselectedText = onDark ? p.canvas.withValues(alpha: 0.78) : p.muted;
 
     return Container(
       padding: const EdgeInsets.all(4),
@@ -645,8 +674,7 @@ class TeamSegmentedTabs extends StatelessWidget {
         color: track,
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
-            color:
-                onDark ? Colors.white.withValues(alpha: 0.08) : p.line),
+            color: onDark ? Colors.white.withValues(alpha: 0.08) : p.line),
       ),
       child: Row(
         mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
@@ -740,10 +768,7 @@ class TeamFieldLabel extends StatelessWidget {
 
 class TeamProgressBar extends StatelessWidget {
   const TeamProgressBar(
-      {super.key,
-      required this.value,
-      this.color,
-      this.height = 5});
+      {super.key, required this.value, this.color, this.height = 5});
   final double value;
   final Color? color;
   final double height;

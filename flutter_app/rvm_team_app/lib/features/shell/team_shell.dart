@@ -50,7 +50,7 @@ class _TeamShellState extends State<TeamShell> {
   final Set<String> _opened = {'home'};
 
   late final CapabilitiesBloc _caps = getIt<CapabilitiesBloc>();
-  Future<TeamAccess>? _access;
+  Future<TeamAccess?>? _access;
   bool _loading = true;
   Failure? _failure;
 
@@ -69,6 +69,7 @@ class _TeamShellState extends State<TeamShell> {
   void dispose() {
     _lifecycle.dispose();
     _caps.close();
+    feedbackSendEnabled.value = false;
     super.dispose();
   }
 
@@ -95,6 +96,7 @@ class _TeamShellState extends State<TeamShell> {
 
   Future<void> _load() async {
     feedbackShellBlocked.value = true;
+    feedbackSendEnabled.value = false;
     if (mounted) {
       setState(() {
         _loading = true;
@@ -106,6 +108,7 @@ class _TeamShellState extends State<TeamShell> {
       if (!mounted) return;
       if (result.data != null) {
         _caps.add(LoadSucceeded(result.data!));
+        feedbackSendEnabled.value = result.data!.feedbackSend;
         setState(() => _loading = false);
         feedbackShellBlocked.value = false;
         _askModules(const TeamModulesLoadRequested());
@@ -159,6 +162,16 @@ class _TeamShellState extends State<TeamShell> {
     );
   }
 
+  /// The whole-app gate read without throwing: a device HR has not approved,
+  /// a replaced session or an outside-shift refusal must not become an
+  /// uncaught exception while the shell is still deciding what to show.
+  Future<TeamAccess?> _loadAccess() async {
+    final repo = stage2RepositoryOrNull();
+    if (repo == null) return null;
+    final result = await repo.accessSafe();
+    return result.data;
+  }
+
   Widget _tabs(BuildContext context, EssCapabilities caps) {
     if (!getIt.isRegistered<TeamModulesBloc>()) {
       return _tabsBody(context, caps, openTeamModules());
@@ -173,7 +186,11 @@ class _TeamShellState extends State<TeamShell> {
   Widget _tabsBody(
       BuildContext context, EssCapabilities caps, Set<TeamModule> modules) {
     final p = context.palette;
-    final identity = context.watch<TeamAuthBloc>().state.identity;
+    final auth = context.watch<TeamAuthBloc>().state;
+    if (auth.status != TeamAuthStatus.authenticated) {
+      return const SizedBox.shrink();
+    }
+    final identity = auth.identity;
     final tabs = teamTabsFor(TeamViewer(
       role: identity?.role ?? AppRole.unknown,
       attendance: identity?.attendance == true,
@@ -203,7 +220,7 @@ class _TeamShellState extends State<TeamShell> {
       ),
     );
     return _GlobalAccessGate(
-      future: _access ??= stage2RepositoryOrNull()?.access(),
+      future: _access ??= _loadAccess(),
       child: shell,
     );
   }
@@ -214,14 +231,14 @@ class _TeamShellState extends State<TeamShell> {
 /// stricter gate.
 class _GlobalAccessGate extends StatelessWidget {
   const _GlobalAccessGate({required this.future, required this.child});
-  final Future<TeamAccess>? future;
+  final Future<TeamAccess?>? future;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     final pending = future;
     if (pending == null) return child;
-    return FutureBuilder<TeamAccess>(
+    return FutureBuilder<TeamAccess?>(
       future: pending,
       builder: (context, snapshot) {
         final access = snapshot.data;
@@ -238,9 +255,10 @@ class _GlobalAccessGate extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(access.devicePending
-                      ? Icons.phone_android
-                      : Icons.devices_other,
+                  Icon(
+                      access.devicePending
+                          ? Icons.phone_android
+                          : Icons.devices_other,
                       size: 56),
                   const SizedBox(height: 14),
                   Text(access.devicePending
@@ -252,9 +270,8 @@ class _GlobalAccessGate extends StatelessWidget {
                       : 'This sign-in ended when you signed in on another phone.'),
                   const SizedBox(height: 18),
                   TextButton(
-                    onPressed: () => context
-                        .read<TeamAuthBloc>()
-                        .add(const TeamSignedOut()),
+                    onPressed: () =>
+                        context.read<TeamAuthBloc>().add(const TeamSignedOut()),
                     child: const Text('Sign out'),
                   ),
                 ],

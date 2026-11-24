@@ -14306,7 +14306,7 @@ components:
 
     PersonCard:
       type: object
-      description: 'One colleague as the org views show them (E2, E8): email always, phone by the contact rule.'
+      description: 'One colleague as the org views show them (E2, E8): email always, phone by the contact rule, and a 300-second photo link (issue #139).'
       required: [id, full_name, employee_code, designation, department, branch, email, phone, employment_status, notice_period]
       properties:
         photo_url:
@@ -15672,7 +15672,7 @@ components:
 
     WallPerson:
       type: object
-      description: Somebody a Wall row refers to (its author, who it is about, somebody mentioned).
+      description: Somebody a Wall row refers to (its author, who it is about, somebody mentioned), with a 300-second photo link (issue #139).
       required: [id, full_name, employee_code]
       properties:
         photo_url:
@@ -16928,6 +16928,11 @@ components:
           type: [string, 'null']
         designation:
           type: [string, 'null']
+        photo_url:
+          type: [string, 'null']
+        photo_updated_at:
+          type: [string, 'null']
+          format: date-time
 
     HelpdeskCategory:
       type: object

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
 import 'bloc/team_today_bloc.dart';
 import 'colleague_profile_sheet.dart';
 
@@ -18,39 +19,32 @@ class MyTeamScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MultiBlocProvider(
-      providers: [
-        BlocProvider(
-            create: (_) =>
-                getIt<TeamTodayBloc>()..add(const TeamTodayLoadRequested())),
-        BlocProvider(
-            create: (_) =>
-                getIt<LoadBloc<OrgView>>()..add(const LoadRequested())),
-        BlocProvider(
-            create: (_) =>
-                getIt<LoadBloc<TeamOffWeek>>()..add(const LoadRequested())),
-      ],
-      child: Builder(
-        builder: (context) => Scaffold(
-          body: NestedScrollView(
-            headerSliverBuilder: (context, innerBoxIsScrolled) => [
-              TeamCollapsingHeader(
-                contentHeight: 116,
-                title: 'My Team',
-                actions: [
-                  Builder(
-                    builder: (context) => TeamHeaderAction(
-                      icon: Icons.search_rounded,
-                      tooltip: 'Search colleagues',
-                      onPressed: () => context.push('/team/directory'),
-                    ),
-                  ),
-                ],
-                expanded: TeamPageHeader(
+    return PhotoLinkRefresher(
+      onRefresh: () {
+        getIt<TeamTodayBloc>().add(const TeamTodayLoadRequested());
+        getIt<LoadBloc<OrgView>>().add(const LoadRefreshed());
+        getIt<LoadBloc<TeamOffWeek>>().add(const LoadRefreshed());
+      },
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider(
+              create: (_) =>
+                  getIt<TeamTodayBloc>()..add(const TeamTodayLoadRequested())),
+          BlocProvider(
+              create: (_) =>
+                  getIt<LoadBloc<OrgView>>()..add(const LoadRequested())),
+          BlocProvider(
+              create: (_) =>
+                  getIt<LoadBloc<TeamOffWeek>>()..add(const LoadRequested())),
+        ],
+        child: Builder(
+          builder: (context) => Scaffold(
+            body: NestedScrollView(
+              headerSliverBuilder: (context, innerBoxIsScrolled) => [
+                TeamCollapsingHeader(
+                  contentHeight: 116,
                   title: 'My Team',
-                  subtitle: const Text('Reporting chain'),
                   actions: [
-                    const TeamBrandMark(),
                     Builder(
                       builder: (context) => TeamHeaderAction(
                         icon: Icons.search_rounded,
@@ -59,29 +53,43 @@ class MyTeamScreen extends StatelessWidget {
                       ),
                     ),
                   ],
+                  expanded: TeamPageHeader(
+                    title: 'My Team',
+                    subtitle: const Text('Reporting chain'),
+                    actions: [
+                      const TeamBrandMark(),
+                      Builder(
+                        builder: (context) => TeamHeaderAction(
+                          icon: Icons.search_rounded,
+                          tooltip: 'Search colleagues',
+                          onPressed: () => context.push('/team/directory'),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-            body: RefreshIndicator(
-              onRefresh: () async {
-                context
-                    .read<TeamTodayBloc>()
-                    .add(const TeamTodayLoadRequested());
-                context.read<LoadBloc<OrgView>>().add(const LoadRefreshed());
-                context
-                    .read<LoadBloc<TeamOffWeek>>()
-                    .add(const LoadRefreshed());
-              },
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(
-                    RvmSpacing.md, RvmSpacing.md, RvmSpacing.md, RvmSpacing.lg),
-                children: const [
-                  _TeamTodayCard(),
-                  SizedBox(height: RvmSpacing.md),
-                  _OffThisWeekCard(),
-                  SizedBox(height: RvmSpacing.md),
-                  _OrgCardSection(),
-                ],
+              ],
+              body: RefreshIndicator(
+                onRefresh: () async {
+                  context
+                      .read<TeamTodayBloc>()
+                      .add(const TeamTodayLoadRequested());
+                  context.read<LoadBloc<OrgView>>().add(const LoadRefreshed());
+                  context
+                      .read<LoadBloc<TeamOffWeek>>()
+                      .add(const LoadRefreshed());
+                },
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(RvmSpacing.md,
+                      RvmSpacing.md, RvmSpacing.md, RvmSpacing.lg),
+                  children: const [
+                    _TeamTodayCard(),
+                    SizedBox(height: RvmSpacing.md),
+                    _OffThisWeekCard(),
+                    SizedBox(height: RvmSpacing.md),
+                    _OrgCardSection(),
+                  ],
+                ),
               ),
             ),
           ),
@@ -188,13 +196,16 @@ class _TeamRow extends StatelessWidget {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       onTap: () => showColleagueProfile(context, person.card),
-      leading: _Avatar(name: person.card.fullName),
+      leading: _Avatar(
+        name: person.card.fullName,
+        photoUrl: person.card.photoUrl,
+        photoCacheKey: person.card.photoCacheKey,
+      ),
       title: Text(person.card.fullName),
       subtitle: Text(person.card.designation ?? 'Job role not recorded'),
       trailing: person.late
           ? Text('Late',
-              style: TextStyle(
-                  color: p.danger, fontWeight: FontWeight.w600))
+              style: TextStyle(color: p.danger, fontWeight: FontWeight.w600))
           : _Chip(label: label, color: color),
     );
   }
@@ -229,7 +240,11 @@ class _OffThisWeekCard extends StatelessWidget {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   onTap: () => showColleagueProfile(context, p.card),
-                  leading: _Avatar(name: p.card.fullName),
+                  leading: _Avatar(
+                    name: p.card.fullName,
+                    photoUrl: p.card.photoUrl,
+                    photoCacheKey: p.card.photoCacheKey,
+                  ),
                   title: Text(p.card.fullName),
                   subtitle: Text(p.days.join(', ')),
                 ),
@@ -481,7 +496,12 @@ class _PersonRow extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(2, 3, 2, 3),
         child: Row(
           children: [
-            _Avatar(name: card.fullName, size: 30),
+            _Avatar(
+              name: card.fullName,
+              size: 30,
+              photoUrl: card.photoUrl,
+              photoCacheKey: card.photoCacheKey,
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Column(
@@ -501,17 +521,11 @@ class _PersonRow extends StatelessWidget {
                       ),
                       if (isMe) ...[
                         const SizedBox(width: 4),
-                        _Chip(
-                            label: 'You',
-                            color: p.secondary,
-                            dense: true),
+                        _Chip(label: 'You', color: p.secondary, dense: true),
                       ],
                       if (card.noticePeriod) ...[
                         const SizedBox(width: 4),
-                        _Chip(
-                            label: 'Notice',
-                            color: p.warning,
-                            dense: true),
+                        _Chip(label: 'Notice', color: p.warning, dense: true),
                       ],
                     ],
                   ),
@@ -520,8 +534,8 @@ class _PersonRow extends StatelessWidget {
                     card.designation ?? 'Job role not recorded',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: text.bodySmall?.copyWith(
-                        fontSize: 10.5, height: 1.2, color: p.muted),
+                    style: text.bodySmall
+                        ?.copyWith(fontSize: 10.5, height: 1.2, color: p.muted),
                   ),
                 ],
               ),
@@ -540,18 +554,23 @@ class _PersonRow extends StatelessWidget {
 }
 
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.name, this.size = 40});
+  const _Avatar({
+    required this.name,
+    this.size = 40,
+    this.photoUrl,
+    this.photoCacheKey,
+  });
   final String name;
   final double size;
+  final String? photoUrl;
+  final String? photoCacheKey;
   @override
   Widget build(BuildContext context) {
-    final s = name.trim();
-    return CircleAvatar(
-      radius: size / 2,
-      child: Text(
-        s.isEmpty ? '?' : s.substring(0, 1).toUpperCase(),
-        style: TextStyle(fontSize: size * 0.36, fontWeight: FontWeight.w700),
-      ),
+    return TeamAvatar(
+      name: name,
+      photoUrl: photoUrl,
+      photoCacheKey: photoCacheKey,
+      size: size,
     );
   }
 }

@@ -41,8 +41,7 @@ const _everyoneButModeration = {
 
 Set<TeamModule> modulesFor(AppRole role,
         {bool attendance = false, Set<TeamModule> granted = const {}}) =>
-    accessibleTeamModules(
-        role: role, attendance: attendance, granted: granted);
+    accessibleTeamModules(role: role, attendance: attendance, granted: granted);
 
 const _moduleTileIds = {
   'tasks',
@@ -61,10 +60,7 @@ List<String> workTilesFor(AppRole role,
         {bool attendance = false, Set<TeamModule> granted = const {}}) =>
     [
       for (final section in meSectionsFor(TeamViewer(
-          role: role,
-          attendance: attendance,
-          caps: _caps,
-          modules: granted)))
+          role: role, attendance: attendance, caps: _caps, modules: granted)))
         if (section.title == 'Work')
           for (final tile in section.tiles)
             if (_moduleTileIds.contains(tile.id)) tile.id,
@@ -95,8 +91,7 @@ void main() {
 
     test('HR', () {
       for (final role in [AppRole.hr, AppRole.hrExecutive]) {
-        expect(modulesFor(role),
-            {TeamModule.complaints, TeamModule.tasks});
+        expect(modulesFor(role), {TeamModule.complaints, TeamModule.tasks});
         expect(workTilesFor(role), ['tasks', 'complaints']);
       }
     });
@@ -122,11 +117,9 @@ void main() {
     });
 
     test('an appointed moderator gets Moderation plus their role modules', () {
-      expect(
-          modulesFor(AppRole.hr, granted: {TeamModule.moderation}),
+      expect(modulesFor(AppRole.hr, granted: {TeamModule.moderation}),
           {TeamModule.complaints, TeamModule.tasks, TeamModule.moderation});
-      expect(
-          workTilesFor(AppRole.hr, granted: {TeamModule.moderation}),
+      expect(workTilesFor(AppRole.hr, granted: {TeamModule.moderation}),
           ['tasks', 'complaints', 'moderation']);
     });
 
@@ -148,16 +141,15 @@ void main() {
     });
 
     test('a CEO appointed a moderator gets Moderation too', () {
-      expect(
-          modulesFor(AppRole.ceo, granted: {TeamModule.moderation}),
+      expect(modulesFor(AppRole.ceo, granted: {TeamModule.moderation}),
           {..._everyoneButModeration, TeamModule.moderation});
     });
   });
 
   group('the tabs each role sees', () {
     List<String> tabsFor(AppRole role, {bool attendance = false}) => [
-          for (final tab in teamTabsFor(TeamViewer(
-              role: role, attendance: attendance, caps: _caps)))
+          for (final tab in teamTabsFor(
+              TeamViewer(role: role, attendance: attendance, caps: _caps)))
             tab.id,
         ];
 
@@ -166,19 +158,52 @@ void main() {
           ['home', 'inbox', 'tasks', 'wall', 'team', 'me']);
       expect(tabsFor(AppRole.salesExecutive),
           ['home', 'crm', 'tasks', 'wall', 'team', 'me']);
-      expect(tabsFor(AppRole.hr),
-          ['home', 'tasks', 'wall', 'team', 'me']);
+      expect(tabsFor(AppRole.hr), ['home', 'tasks', 'wall', 'team', 'me']);
       expect(tabsFor(AppRole.hodPlacement),
           ['home', 'tasks', 'wall', 'team', 'me']);
       expect(tabsFor(AppRole.ceo),
           ['home', 'crm', 'inbox', 'tasks', 'social', 'wall', 'team', 'me']);
     });
 
-    test('a role the table does not name keeps the server switches', () {
+    test('a role the table does not name keeps its non-CRM server switches',
+        () {
       final viewer = TeamViewer(
-          role: AppRole.faculty, caps: _caps, modules: {TeamModule.tasks});
+          role: AppRole.faculty,
+          caps: _caps,
+          modules: {TeamModule.tasks, TeamModule.crm});
       expect([for (final tab in teamTabsFor(viewer)) tab.id],
           ['home', 'inbox', 'tasks', 'wall', 'team', 'me']);
+      expect(viewer.canUseModule(TeamModule.crm), isFalse);
+    });
+
+    test('CRM follows the role table and the CRM level, never a bare switch',
+        () {
+      for (final role in [
+        AppRole.faculty,
+        AppRole.hod,
+        AppRole.hr,
+        AppRole.hrExecutive,
+        AppRole.adminManager,
+        AppRole.hoo,
+        AppRole.hodPlacement,
+        AppRole.placementHead,
+      ]) {
+        expect(modulesFor(role, granted: {TeamModule.crm}),
+            isNot(contains(TeamModule.crm)),
+            reason: '$role must not get CRM from a server switch alone');
+      }
+      for (final role in [
+        AppRole.salesExecutive,
+        AppRole.ceo,
+        AppRole.superAdmin
+      ]) {
+        expect(modulesFor(role), contains(TeamModule.crm), reason: '$role');
+      }
+      // A plain admin has no role-prescribed modules, but the CRM gives the
+      // Centre & Sales Head (an Admin login) a level. The server's module list
+      // is therefore enough for this one role.
+      expect(modulesFor(AppRole.admin, granted: {TeamModule.crm}),
+          contains(TeamModule.crm));
     });
   });
 
@@ -215,8 +240,7 @@ void main() {
       expect(roleBlockedLocation('/scorecards/ceo', AppRole.hoo), isTrue);
       expect(roleBlockedLocation('/scorecards/ceo', AppRole.ceo), isFalse);
       expect(roleBlockedLocation('/scorecards/targets', AppRole.hoo), isTrue);
-      expect(
-          roleBlockedLocation('/scorecards/targets', AppRole.superAdmin),
+      expect(roleBlockedLocation('/scorecards/targets', AppRole.superAdmin),
           isFalse);
     });
 
@@ -239,8 +263,8 @@ void main() {
 
     test('the HR Me screen shows both security tiles', () {
       final ids = {
-        for (final section in meSectionsFor(TeamViewer(
-            role: AppRole.hr, caps: _caps)))
+        for (final section
+            in meSectionsFor(TeamViewer(role: AppRole.hr, caps: _caps)))
           for (final tile in section.tiles) tile.id,
       };
       expect(ids, containsAll(['security-phones', 'security-alerts']));

@@ -75,7 +75,7 @@ const COLUMNS = Object.freeze({
   employeeApproval: 'id, full_name, user_id, manager_id, branch_id, email',
   faculty: 'id',
   // What HR's lists show about a person: never their phone, email or anything else on the record.
-  employeeCard: 'id, full_name, employee_code, branch_id',
+  employeeCard: 'id, full_name, employee_code, branch_id, photo_path, photo_updated_at',
   branch: 'id, name',
   department: 'id, name',
   location: 'id, name',
@@ -175,7 +175,7 @@ const COLUMNS = Object.freeze({
   // The directory's own columns: enough for a card, nothing more (user_id is read for the
   // "Reports to the CEO (not recorded)" test and never sent).
   directoryPerson: 'id, full_name, employee_code, designation, department_id, branch_id, manager_id, user_id, email, phone, '
-    + 'employment_status, date_of_exit, is_archived',
+    + 'employment_status, date_of_exit, is_archived, photo_path, photo_updated_at',
   // E12: the events the Timeline reads. before/after and notes are never selected.
   timeline: 'id, event_type, occurred_at, changed_keys',
   // F6: the promotion events the celebrations read. before/after, pay and notes are never selected.
@@ -208,7 +208,7 @@ const COLUMNS = Object.freeze({
   // F5's audience resolution reads the same card the directory uses, plus the account link so a
   // role filter can be applied to the people behind the logins.
   audienceEmployee: 'id, full_name, employee_code, branch_id, department_id, user_id, employment_status, '
-    + 'date_of_joining, date_of_exit',
+    + 'date_of_joining, date_of_exit, photo_path, photo_updated_at',
   // Phase 2B: the Helpdesk's rows. A ticket as every read shows it: the whole row minus nothing
   // sensitive — the raiser is hidden by the views, never by the columns.
   helpdeskCategory: 'id, slug, name, is_ticket, flow, queue_roles, confidential, allows_hold, priority, '
@@ -1348,6 +1348,22 @@ function createSupabaseStore(config, { client } = {}) {
         return (data && data.signedUrl) || null;
       } catch {
         return null;
+      }
+    },
+    /**
+     * One signing call for a whole reply (issue #139, B2/B3): a feed page or org view
+     * must not call storage once per person. Returns a Map of stored path -> signed URL;
+     * a path that cannot be signed is simply absent, so the card falls back to initials.
+     */
+    signedPhotoUrls: async (paths, expiresIn = 300) => {
+      const unique = [...new Set((paths || []).filter(Boolean))];
+      if (!unique.length) return new Map();
+      try {
+        const { data, error } = await db.storage.from(PHOTO_BUCKET).createSignedUrls(unique, expiresIn);
+        if (error || !Array.isArray(data)) return new Map();
+        return new Map(data.filter((row) => row && row.path && row.signedUrl).map((row) => [row.path, row.signedUrl]));
+      } catch {
+        return new Map();
       }
     },
     /**

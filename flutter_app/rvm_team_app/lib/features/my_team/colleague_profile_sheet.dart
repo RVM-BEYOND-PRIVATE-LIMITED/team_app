@@ -69,7 +69,7 @@ class _ColleagueProfileSheetState extends State<_ColleagueProfileSheet> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final person = _profile?.person ?? widget.person;
-    final photoUrl = _profile?.photoUrl;
+    final photoUrl = _profile?.photoUrl ?? widget.person.photoUrl;
     final badges = _profile?.badges ?? const <EarnedBadge>[];
     final badgeCount = badges.fold<int>(0, (sum, badge) => sum + badge.count);
     final praise = _praise?.praise ?? const <WallPost>[];
@@ -89,8 +89,7 @@ class _ColleagueProfileSheetState extends State<_ColleagueProfileSheet> {
                 tooltip: 'Refresh profile',
                 onPressed: _load,
                 visualDensity: VisualDensity.compact,
-                icon: Icon(Icons.refresh_rounded,
-                    size: 19, color: p.muted),
+                icon: Icon(Icons.refresh_rounded, size: 19, color: p.muted),
               ),
             ),
             _Header(
@@ -168,6 +167,7 @@ class _Header extends StatelessWidget {
               child: TeamAvatar(
                 name: person.fullName,
                 photoUrl: photoUrl,
+                photoCacheKey: person.photoCacheKey,
                 size: 88,
                 background: p.secondary.withValues(alpha: 0.16),
                 foreground: p.ink,
@@ -187,8 +187,7 @@ class _Header extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.location_on_outlined,
-                      size: 13, color: p.subtle),
+                  Icon(Icons.location_on_outlined, size: 13, color: p.subtle),
                   const SizedBox(width: 3),
                   Text(person.branch!.name, style: text.labelSmall),
                 ],
@@ -419,9 +418,7 @@ class _AboutCard extends StatelessWidget {
             Text(
               about == null || about.isEmpty ? 'Not added yet.' : about,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: about == null || about.isEmpty
-                      ? p.subtle
-                      : p.ink),
+                  color: about == null || about.isEmpty ? p.subtle : p.ink),
             ),
             const SizedBox(height: 8),
             _SocialRow(

@@ -48,6 +48,7 @@ describe('GET /api/ess/wall/celebrations', () => {
     expect(res.body.birthdays.map((b) => b.employee.full_name)).toEqual(['Test CAD Faculty', 'Test Branch Admin', 'Test CAD HOD']);
     // Day and month only: never the year, and never the stored date.
     expect(res.body.birthdays[0].date_of_birth).toEqual({ day: 16, month: 10 });
+    expect(res.body.birthdays[0].employee.photo_url).toContain('storage.test');
     expect(JSON.stringify(res.body)).not.toContain('1992-10-16');
     expect(res.body.anniversaries[0]).toMatchObject({ years: 2, date_of_joining: '2024-10-16' });
     expect(res.body.new_joiners.map((j) => j.employee.full_name)).toEqual(['Test Branch Admin']);

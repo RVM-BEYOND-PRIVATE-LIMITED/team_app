@@ -854,6 +854,8 @@ class OrgCard extends Equatable {
     this.phone,
     this.employmentStatus,
     required this.noticePeriod,
+    this.photoUrl,
+    this.photoUpdatedAt,
   });
 
   final String id;
@@ -866,6 +868,8 @@ class OrgCard extends Equatable {
   final String? phone;
   final String? employmentStatus;
   final bool noticePeriod;
+  final String? photoUrl;
+  final String? photoUpdatedAt;
 
   factory OrgCard.fromJson(Map<String, dynamic> j) => OrgCard(
         id: _str(j['id']) ?? '',
@@ -882,7 +886,13 @@ class OrgCard extends Equatable {
         phone: _str(j['phone']),
         employmentStatus: _str(j['employment_status']),
         noticePeriod: _bool(j['notice_period']),
+        photoUrl: _str(j['photo_url']),
+        photoUpdatedAt: _str(j['photo_updated_at']),
       );
+
+  /// Cache key for the avatar bytes: the person and the stored photo's stamp, never the
+  /// short-lived URL (issue #139, R2).
+  String get photoCacheKey => '$id|${photoUpdatedAt ?? ''}';
 
   @override
   List<Object?> get props => [
@@ -893,7 +903,9 @@ class OrgCard extends Equatable {
         branch,
         email,
         phone,
-        noticePeriod
+        noticePeriod,
+        photoUrl,
+        photoUpdatedAt,
       ];
 }
 
@@ -1782,11 +1794,16 @@ class LeaveRoute extends Equatable {
 /// Scheduler's approver mapping makes them a leave approver at all.
 class ApprovalsSummary extends Equatable {
   const ApprovalsSummary(
-      {required this.pending, required this.canApproveLeave});
+      {required this.pending,
+      required this.canApproveLeave,
+      this.pendingPhones = 0});
   final int pending;
   final bool canApproveLeave;
+
+  /// New phones waiting for an HR/Super Admin decision (team_app #147).
+  final int pendingPhones;
   @override
-  List<Object?> get props => [pending, canApproveLeave];
+  List<Object?> get props => [pending, canApproveLeave, pendingPhones];
 }
 
 /// `GET /hr/my-attendance/leave/route?day=&end_day=&portion=`.
@@ -2208,6 +2225,7 @@ class NotificationCategorySetting extends Equatable {
     words[0] = first[0].toUpperCase() + first.substring(1);
     return words.join(' ');
   }
+
   factory NotificationCategorySetting.fromJson(Map<String, dynamic> j) =>
       NotificationCategorySetting(
           category: _str(j['category']) ?? '', enabled: _bool(j['enabled']));
@@ -2261,19 +2279,27 @@ class WallPerson extends Equatable {
       {required this.id,
       required this.fullName,
       this.employeeCode,
-      this.designation});
+      this.designation,
+      this.photoUrl,
+      this.photoUpdatedAt});
   final String id;
   final String fullName;
   final String? employeeCode;
   final String? designation;
+  final String? photoUrl;
+  final String? photoUpdatedAt;
   factory WallPerson.fromJson(Map<String, dynamic> j) => WallPerson(
         id: _str(j['id']) ?? '',
         fullName: _str(j['full_name']) ?? '',
         employeeCode: _str(j['employee_code']),
         designation: _str(j['designation']),
+        photoUrl: _str(j['photo_url']),
+        photoUpdatedAt: _str(j['photo_updated_at']),
       );
+  String get photoCacheKey => '$id|${photoUpdatedAt ?? ''}';
   @override
-  List<Object?> get props => [id, fullName, employeeCode, designation];
+  List<Object?> get props =>
+      [id, fullName, employeeCode, designation, photoUrl, photoUpdatedAt];
 }
 
 class WallReactionCounts extends Equatable {

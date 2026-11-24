@@ -22,8 +22,21 @@ class TeamStage2Repository with ConnectivityGuard {
 
   // security
   Future<TeamAccess> access() => _read(_remote.access);
-  Future<bool> unlock({String? key}) =>
-      _read(() => _remote.unlock(key: key));
+
+  /// The access facts without throwing. A gate refusal is a screen state the
+  /// caller shows; it must not pause the debugger on a typed Failure.
+  Future<({TeamAccess? data, Failure? failure})> accessSafe() async {
+    try {
+      await ensureOnline();
+      return await _remote.accessSafe();
+    } on Failure catch (failure) {
+      return (data: null, failure: failure);
+    } catch (_) {
+      return (data: null, failure: const UnknownFailure());
+    }
+  }
+
+  Future<bool> unlock({String? key}) => _read(() => _remote.unlock(key: key));
   Future<List<TeamSecurityAlert>> securityAlerts({int days = 7}) =>
       _read(() => _remote.securityAlerts(days: days));
   Future<List<Map<String, dynamic>>> deviceRequests() =>
@@ -79,8 +92,7 @@ class TeamStage2Repository with ConnectivityGuard {
       _read(() => _remote.socialCard(id));
   Future<void> markCardDone(String id, {String? key}) =>
       _read(() => _remote.markCardDone(id, key: key));
-  Future<void> moveCard(String id, Map<String, dynamic> patch,
-          {String? key}) =>
+  Future<void> moveCard(String id, Map<String, dynamic> patch, {String? key}) =>
       _read(() => _remote.moveCard(id, patch, key: key));
   Future<void> createCard(Map<String, dynamic> body, {String? key}) =>
       _read(() => _remote.createCard(body, key: key));
@@ -137,11 +149,12 @@ class TeamStage2Repository with ConnectivityGuard {
           key: key));
   Future<List<FeePlanPending>> feePlanPending() =>
       _read(_remote.feePlanPending);
-  Future<void> setFeePlan(String admissionId,
-          List<Map<String, dynamic>> installments,
+  Future<void> setFeePlan(
+          String admissionId, List<Map<String, dynamic>> installments,
           {String? key}) =>
       _read(() => _remote.setFeePlan(admissionId, installments, key: key));
-  Future<List<PhoneChangeRequest>> phoneChanges() => _read(_remote.phoneChanges);
+  Future<List<PhoneChangeRequest>> phoneChanges() =>
+      _read(_remote.phoneChanges);
   Future<void> decidePhoneChange(String id,
           {required bool approve, required String reason, String? key}) =>
       _read(() => _remote.decidePhoneChange(id,
@@ -200,8 +213,8 @@ class TeamStage2Repository with ConnectivityGuard {
       _read(() => _remote.replyComplaint(id, body, key: key));
   Future<void> setComplaintStatus(String id,
           {required String status, String? note, String? key}) =>
-      _read(() => _remote.setComplaintStatus(id,
-          status: status, note: note, key: key));
+      _read(() =>
+          _remote.setComplaintStatus(id, status: status, note: note, key: key));
 
   // moderation
   Future<List<ModerationReport>> moderationReports() =>
@@ -212,8 +225,8 @@ class TeamStage2Repository with ConnectivityGuard {
       _read(() => _remote.restorePost(id, note: note, key: key));
   Future<void> warnMember(String id,
           {required String reason, String? postId, String? key}) =>
-      _read(() => _remote.warnMember(id,
-          reason: reason, postId: postId, key: key));
+      _read(() =>
+          _remote.warnMember(id, reason: reason, postId: postId, key: key));
 
   // marks
   Future<List<BatchTest>> batchTests(String batchId) =>

@@ -32,6 +32,8 @@ const authorView = (employee) => (employee ? {
   full_name: employee.full_name,
   employee_code: employee.employee_code ?? null,
   designation: employee.designation ?? null,
+  photo_url: employee.photo_url ?? null,
+  photo_updated_at: employee.photo_updated_at ?? null,
 } : null);
 
 /** A person a post is about (a wish's subject, a praise's receiver, somebody mentioned). */
@@ -39,6 +41,8 @@ const aboutView = (employee) => (employee ? {
   id: employee.id,
   full_name: employee.full_name,
   employee_code: employee.employee_code ?? null,
+  photo_url: employee.photo_url ?? null,
+  photo_updated_at: employee.photo_updated_at ?? null,
 } : null);
 
 /**

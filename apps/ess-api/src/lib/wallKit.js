@@ -90,7 +90,31 @@ async function peopleFor(store, rows) {
     for (const id of [row.employee_id, row.about_employee_id, ...(row.mentions || [])]) if (id) ids.add(id);
   }
   const people = await store.listEmployeeCards([...ids]);
-  return new Map(people.map((p) => [p.id, p]));
+  const signed = await store.signedPhotoUrls(people.map((p) => p.photo_path).filter(Boolean));
+  const withPhoto = people.map((p) => ({
+    ...p,
+    photo_url: p.photo_path ? signed.get(p.photo_path) ?? null : null,
+  }));
+  return new Map(withPhoto.map((p) => [p.id, p]));
+}
+
+/** One person with a fresh photo link, for a create/edit reply (issue #139, B2). */
+async function withPhoto(store, employee) {
+  if (!employee) return employee;
+  return {
+    ...employee,
+    photo_url: employee.photo_path ? await store.signedPhotoUrl(employee.photo_path) : null,
+  };
+}
+
+/** The auth employee plus the stored photo columns, for a create reply. */
+async function authorWithPhoto(store, employee) {
+  const card = await store.getEmployeeCard(employee.id);
+  return withPhoto(store, {
+    ...employee,
+    photo_path: card?.photo_path ?? null,
+    photo_updated_at: card?.photo_updated_at ?? null,
+  });
 }
 
 /** Whether this branch is one the caller may post on: their own, or none at all. */
@@ -178,6 +202,8 @@ module.exports = {
   storeAttachments,
   resolveMentions,
   peopleFor,
+  withPhoto,
+  authorWithPhoto,
   branchProblem,
   scopeFrom,
   pollView,

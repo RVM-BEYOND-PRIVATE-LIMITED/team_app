@@ -1123,13 +1123,14 @@ class EssRemoteDataSource with DioExecutor {
     required String date,
     required Map<String, bool> present,
   }) =>
-      guard(() async => _dio.post('/me/batches/$batchId/meet-attendance', data: {
-            'date': date,
-            'attendance': [
-              for (final entry in present.entries)
-                {'student_id': entry.key, 'present': entry.value},
-            ],
-          }));
+      guard(
+          () async => _dio.post('/me/batches/$batchId/meet-attendance', data: {
+                'date': date,
+                'attendance': [
+                  for (final entry in present.entries)
+                    {'student_id': entry.key, 'present': entry.value},
+                ],
+              }));
 
   Future<ClassRosterStudent> updateClassRemark({
     required String batchId,
@@ -1291,6 +1292,7 @@ class EssRemoteDataSource with DioExecutor {
 
   Map<String, dynamic> _mapOf(dynamic v) =>
       v is Map ? v.cast<String, dynamic>() : const {};
+
   // ── in-app feedback (#151) ──────────────────────────────────────────────
   Future<AppFeedbackReceipt> sendFeedback({
     required AppFeedbackKind kind,

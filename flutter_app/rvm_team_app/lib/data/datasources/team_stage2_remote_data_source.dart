@@ -18,14 +18,44 @@ class TeamStage2RemoteDataSource with DioExecutor {
 
   final Dio _dio;
 
-  Options _opts(TeamModule? module, {String? key}) => Options(extra: {
-        if (module != null) ...?module.requestOptions.extra,
-        if (key != null && key.isNotEmpty)
-          IdempotencyInterceptor.extraKey: key,
-      });
+  Options _opts(TeamModule? module, {String? key, bool soft = false}) =>
+      Options(
+        extra: {
+          if (module != null) ...?module.requestOptions.extra,
+          if (key != null && key.isNotEmpty)
+            IdempotencyInterceptor.extraKey: key,
+        },
+        // A soft read gets expected gate refusals back as a value. It is for
+        // the gates whose 403s are states (device not bound, not punched in),
+        // so they never reach the debugger as a thrown Failure. A 401 still
+        // goes through the bearer interceptor: a spent session must end.
+        validateStatus: soft ? (status) => status != 401 : null,
+      );
 
   Map<String, dynamic> _map(Object? body) =>
       body is Map ? body.cast<String, dynamic>() : (throw const ParseFailure());
+
+  /// A read whose refusal is a value, never a thrown Failure. Used by the
+  /// access gates: `DEVICE_NOT_BOUND` is a screen state, not an exception.
+  Future<({T? data, Failure? failure})> _safe<T>(
+    Future<Response<Object?>> Function() call,
+    T Function(Map<String, dynamic>) parse,
+  ) async {
+    try {
+      final res = await call();
+      final status = res.statusCode ?? 0;
+      if (status < 200 || status >= 300) {
+        return (data: null, failure: failureFromResponse(status, res.data));
+      }
+      return (data: parse(_map(res.data)), failure: null);
+    } on DioException catch (e) {
+      return (data: null, failure: Failure.fromDio(e));
+    } on Failure catch (failure) {
+      return (data: null, failure: failure);
+    } catch (_) {
+      return (data: null, failure: const UnknownFailure());
+    }
+  }
 
   // ── security (#52) ──────────────────────────────────────────────────────
 
@@ -34,6 +64,15 @@ class TeamStage2RemoteDataSource with DioExecutor {
             options: _opts(TeamModule.crm));
         return TeamAccess.fromJson(_map(bodyOf(res)));
       });
+
+  /// The access facts without throwing. A device that is not bound, a session
+  /// replaced elsewhere or an outside-shift refusal is a gate screen, not a
+  /// crash; the gate shows the reason and offers its retry.
+  Future<({TeamAccess? data, Failure? failure})> accessSafe() => _safe(
+        () => _dio.get<Object?>('/team/access',
+            options: _opts(TeamModule.crm, soft: true)),
+        TeamAccess.fromJson,
+      );
 
   Future<bool> unlock({String? key}) => guard(() async {
         final res = await _dio.post<Object?>('/team/access/unlock',
@@ -133,8 +172,7 @@ class TeamStage2RemoteDataSource with DioExecutor {
         return FeeList.fromJson(_map(bodyOf(res)));
       });
 
-  Future<List<FeeHistoryRow>> feeHistory(String admissionId) =>
-      guard(() async {
+  Future<List<FeeHistoryRow>> feeHistory(String admissionId) => guard(() async {
         final res = await _dio.get<Object?>(
             '/team/fees-followups/$admissionId/history',
             options: _opts(TeamModule.fees));
@@ -178,8 +216,7 @@ class TeamStage2RemoteDataSource with DioExecutor {
         bodyOf(res);
       });
 
-  Future<void> removeFeeShare(String userId, {String? key}) =>
-      guard(() async {
+  Future<void> removeFeeShare(String userId, {String? key}) => guard(() async {
         final res = await _dio.delete<Object?>(
             '/team/fees-followups/shares/$userId',
             options: _opts(TeamModule.fees, key: key));
@@ -272,8 +309,7 @@ class TeamStage2RemoteDataSource with DioExecutor {
         bodyOf(res);
       });
 
-  Future<void> moveCard(String id, Map<String, dynamic> patch,
-          {String? key}) =>
+  Future<void> moveCard(String id, Map<String, dynamic> patch, {String? key}) =>
       guard(() async {
         final res = await _dio.patch<Object?>('/social/cards/$id',
             data: patch, options: _opts(TeamModule.social, key: key));
@@ -437,11 +473,9 @@ class TeamStage2RemoteDataSource with DioExecutor {
         ];
       });
 
-  Future<List<LinkCandidate>> linkCandidates(String query) =>
-      guard(() async {
+  Future<List<LinkCandidate>> linkCandidates(String query) => guard(() async {
         final res = await _dio.get<Object?>('/student-desk/link-candidates',
-            queryParameters: {'q': query},
-            options: _opts(TeamModule.desk));
+            queryParameters: {'q': query}, options: _opts(TeamModule.desk));
         final body = _map(bodyOf(res));
         return [
           for (final c in (body['candidates'] as List? ?? const []))
@@ -477,8 +511,8 @@ class TeamStage2RemoteDataSource with DioExecutor {
         ];
       });
 
-  Future<void> setFeePlan(String admissionId,
-          List<Map<String, dynamic>> installments,
+  Future<void> setFeePlan(
+          String admissionId, List<Map<String, dynamic>> installments,
           {String? key}) =>
       guard(() async {
         final res = await _dio.put<Object?>(
@@ -504,7 +538,10 @@ class TeamStage2RemoteDataSource with DioExecutor {
       guard(() async {
         final res = await _dio.post<Object?>(
             '/student-desk/phone-change-requests/$id/decide',
-            data: {'decision': approve ? 'approve' : 'reject', 'reason': reason},
+            data: {
+              'decision': approve ? 'approve' : 'reject',
+              'reason': reason
+            },
             options: _opts(TeamModule.desk, key: key));
         bodyOf(res);
       });
@@ -520,29 +557,24 @@ class TeamStage2RemoteDataSource with DioExecutor {
       });
 
   Future<void> decideViewRequest(String id,
-          {required bool grant,
-          int views = 1,
-          String? note,
-          String? key}) =>
+          {required bool grant, int views = 1, String? note, String? key}) =>
       guard(() async {
-        final res = await _dio.post<Object?>(
-            '/student-desk/view-requests/$id/decide',
-            data: {
-              'decision': grant ? 'grant' : 'reject',
-              if (grant) 'views': views,
-              if (note != null) 'note': note,
-            },
-            options: _opts(TeamModule.desk, key: key));
+        final res =
+            await _dio.post<Object?>('/student-desk/view-requests/$id/decide',
+                data: {
+                  'decision': grant ? 'grant' : 'reject',
+                  if (grant) 'views': views,
+                  if (note != null) 'note': note,
+                },
+                options: _opts(TeamModule.desk, key: key));
         bodyOf(res);
       });
 
   // ── placement (#56) ─────────────────────────────────────────────────────
 
-  Future<List<PlacementFollowup>> companyFollowups(
-          {String tab = 'today'}) =>
+  Future<List<PlacementFollowup>> companyFollowups({String tab = 'today'}) =>
       guard(() async {
-        final res = await _dio.get<Object?>(
-            '/team/placement/company-followups',
+        final res = await _dio.get<Object?>('/team/placement/company-followups',
             queryParameters: {'tab': tab},
             options: _opts(TeamModule.placement));
         final body = _map(bodyOf(res));
@@ -623,14 +655,14 @@ class TeamStage2RemoteDataSource with DioExecutor {
           String? note,
           String? key}) =>
       guard(() async {
-        final res = await _dio.post<Object?>(
-            '/team/placement/verifications/$id/calls',
-            data: {
-              'kind': kind,
-              'outcome': outcome,
-              if (note != null) 'note': note,
-            },
-            options: _opts(TeamModule.placement, key: key));
+        final res =
+            await _dio.post<Object?>('/team/placement/verifications/$id/calls',
+                data: {
+                  'kind': kind,
+                  'outcome': outcome,
+                  if (note != null) 'note': note,
+                },
+                options: _opts(TeamModule.placement, key: key));
         bodyOf(res);
       });
 
@@ -678,13 +710,14 @@ class TeamStage2RemoteDataSource with DioExecutor {
   Future<void> setComplaintStatus(String id,
           {required String status, String? note, String? key}) =>
       guard(() async {
-        final res = await _dio.post<Object?>(
-            '/student-desk/complaints/$id/status',
-            data: {
-              'status': status,
-              if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
-            },
-            options: _opts(TeamModule.complaints, key: key));
+        final res =
+            await _dio.post<Object?>('/student-desk/complaints/$id/status',
+                data: {
+                  'status': status,
+                  if (note != null && note.trim().isNotEmpty)
+                    'note': note.trim(),
+                },
+                options: _opts(TeamModule.complaints, key: key));
         bodyOf(res);
       });
 
@@ -721,13 +754,13 @@ class TeamStage2RemoteDataSource with DioExecutor {
   Future<void> warnMember(String id,
           {required String reason, String? postId, String? key}) =>
       guard(() async {
-        final res = await _dio.post<Object?>(
-            '/student-desk/community/members/$id/warn',
-            data: {
-              'reason': reason,
-              if (postId != null) 'post_id': postId,
-            },
-            options: _opts(TeamModule.moderation, key: key));
+        final res =
+            await _dio.post<Object?>('/student-desk/community/members/$id/warn',
+                data: {
+                  'reason': reason,
+                  if (postId != null) 'post_id': postId,
+                },
+                options: _opts(TeamModule.moderation, key: key));
         bodyOf(res);
       });
 
@@ -748,9 +781,8 @@ class TeamStage2RemoteDataSource with DioExecutor {
             queryParameters: {'batch_id': batchId},
             options: _opts(TeamModule.social));
         final body = bodyOf(res);
-        final rows = body is Map
-            ? (body['tests'] ?? body['rows'] ?? const [])
-            : body;
+        final rows =
+            body is Map ? (body['tests'] ?? body['rows'] ?? const []) : body;
         return [
           if (rows is List)
             for (final t in rows)

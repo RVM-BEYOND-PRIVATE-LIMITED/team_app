@@ -6,13 +6,19 @@ import 'package:dio/dio.dart';
 import 'package:test/test.dart';
 
 class _FakeTokens implements TokenStore {
-  _FakeTokens(this.token);
-  final String? token;
+  _FakeTokens(this.token, {this.clearAfterFirstRead = false});
+  String? token;
+  final bool clearAfterFirstRead;
+  int _reads = 0;
   int unauthorizedCalls = 0;
   final List<String?> messages = [];
 
   @override
-  Future<String?> readSchedulerToken() async => token;
+  Future<String?> readSchedulerToken() async {
+    _reads++;
+    if (clearAfterFirstRead && _reads > 1) token = null;
+    return token;
+  }
 
   @override
   Future<void> onUnauthorized({String? message}) async {
@@ -101,6 +107,22 @@ void main() {
         expect(tokens.unauthorizedCalls, 0);
       });
     }
+  });
+
+  test('a 401 after the token is gone is a value, not an unhandled error',
+      () async {
+    // The sign-out cleared the token while a background read was in flight.
+    // Its 401 must not reach the zone as a raw DioException.
+    final tokens = _FakeTokens(_live, clearAfterFirstRead: true);
+    final adapter = _Adapter(401, '{"error":"Please authenticate"}', 'application/json');
+    final dio = Dio(BaseOptions(baseUrl: 'http://test.local/api'))
+      ..httpClientAdapter = adapter
+      ..interceptors.add(BearerAuthInterceptor(tokens, clock: () => _now));
+
+    final response = await dio.get<dynamic>('/x');
+
+    expect(response.statusCode, 401);
+    expect(tokens.unauthorizedCalls, 0);
   });
 
   test('403 never signs out', () async {

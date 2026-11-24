@@ -64,6 +64,19 @@ class EssAuthInterceptor extends Interceptor {
     ErrorInterceptorHandler handler,
   ) async {
     final options = err.requestOptions;
+    // The sign-out cleared the token while this request was in flight. Its
+    // 401 is the old session ending, not a new error: hand it back as a value
+    // so a screen that is being torn down cannot raise a raw DioException.
+    // Only a request that actually carried a token qualifies; a sign-in call
+    // that never had one keeps its ordinary 401 handling.
+    final sent = options.headers['Authorization'];
+    if (err.response?.statusCode == 401 &&
+        sent is String &&
+        sent.startsWith('Bearer ') &&
+        await _tokens.readSchedulerToken() == null) {
+      handler.resolve(err.response!);
+      return;
+    }
     // Only a 401 about the TOKEN ends a session. The ESS's account surface
     // answers 401 WRONG_PASSWORD for a bad current password (issue #13) and
     // that must reach the screen as a message, not sign the person out.

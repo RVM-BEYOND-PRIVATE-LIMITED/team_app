@@ -149,8 +149,8 @@ GoRouter createRouter(TeamAuthBloc authBloc,
               attendanceBlockedLocation(loc)) {
             return '/home';
           }
-          if (roleBlockedLocation(loc,
-              authBloc.state.identity?.role ?? AppRole.unknown)) {
+          if (roleBlockedLocation(
+              loc, authBloc.state.identity?.role ?? AppRole.unknown)) {
             return '/home';
           }
           if (moduleBlockedLocation(loc, modules())) {
@@ -225,18 +225,15 @@ GoRouter createRouter(TeamAuthBloc authBloc,
               _screen(state, const SocialHomeScreen(), roster: secureRoster)),
       GoRoute(
           path: '/social/new',
-          builder: (_, state) => _screen(
-              state, const SocialCardFormScreen(),
+          builder: (_, state) => _screen(state, const SocialCardFormScreen(),
               roster: secureRoster)),
       GoRoute(
           path: '/social/shoot/new',
-          builder: (_, state) => _screen(
-              state, const ShootBookingScreen(),
-              roster: secureRoster)),
+          builder: (_, state) =>
+              _screen(state, const ShootBookingScreen(), roster: secureRoster)),
       GoRoute(
           path: '/social/accounts',
-          builder: (_, state) => _screen(
-              state, const SocialAccountsScreen(),
+          builder: (_, state) => _screen(state, const SocialAccountsScreen(),
               roster: secureRoster)),
       GoRoute(
           path: '/social/board',

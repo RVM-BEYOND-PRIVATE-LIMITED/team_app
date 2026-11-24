@@ -9,6 +9,7 @@ import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
 import 'colleague_profile_sheet.dart';
 
 /// E2/E8: colleague search by name or employee code. Email to everyone; phone where the rule
@@ -126,16 +127,16 @@ class _DirectoryScreenState extends State<DirectoryScreen> {
         return Card(
           child: ListTile(
             onTap: () => showColleagueProfile(context, c),
-            leading: CircleAvatar(
-                child: Text(c.fullName.trim().isEmpty
-                    ? '?'
-                    : c.fullName.trim().substring(0, 1).toUpperCase())),
+            leading: TeamAvatar(
+                name: c.fullName,
+                photoUrl: c.photoUrl,
+                photoCacheKey: c.photoCacheKey,
+                size: 40),
             title: Text(c.fullName),
             subtitle: Text(c.designation ?? 'Job role not recorded'),
             trailing: c.noticePeriod
                 ? Icon(Icons.info_outline, color: p.warning)
-                : Icon(Icons.chevron_right_rounded,
-                    size: 18, color: p.subtle),
+                : Icon(Icons.chevron_right_rounded, size: 18, color: p.subtle),
           ),
         );
       },

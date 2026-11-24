@@ -527,8 +527,8 @@ void main() {
 
     final replies = <String, Future<TeamModules> Function()>{
       'no modules': () async => TeamModules.none,
-      'every switch off (empty list)': () async => TeamModules.fromJson(
-          const {'features': <Object?>[]}),
+      'every switch off (empty list)': () async =>
+          TeamModules.fromJson(const {'features': <Object?>[]}),
       'a failed reply': () async => throw const ServerFailure(),
       'a reply still on its way': () {
         final reply = Completer<TeamModules>();
@@ -555,8 +555,7 @@ void main() {
 
         expect(tester.takeException(), isNull);
         if (reply.key == 'open modules') {
-          // A role issue 1 does not name keeps the server's modules: the open
-          // Tasks and CRM add their tabs, and CRM its Home card.
+          // A plain admin keeps the server's open Tasks and CRM switches.
           expect(looks(tester), isNot(today));
           expect(find.text('Tasks'), findsWidgets);
           expect(find.text('CRM'), findsWidgets);

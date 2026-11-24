@@ -32,7 +32,7 @@ const { withPhotoLinks } = require('../lib/photoLinks');
 
 /** The celebration cards as the app reads them: no year for a birthday, ever. */
 const birthdayCard = (employee, dob) => ({
-  employee: { id: employee.id, full_name: employee.full_name, employee_code: employee.employee_code ?? null, designation: employee.designation ?? null, branch_id: employee.branch_id ?? null },
+  employee: card(employee),
   date_of_birth: { day: Number(dob.slice(8, 10)), month: Number(dob.slice(5, 7)) },
 });
 
@@ -54,7 +54,13 @@ function listCelebrations({ store, now }) {
       store.listCelebrationOptouts(),
     ]);
     const optedOut = new Set(optouts.filter((o) => o.hidden !== false).map((o) => o.employee_id));
+    // One signing call for every card in this reply (issue #139, B2/B3). A
+    // person whose photo cannot be signed keeps photo_url null and initials.
     const active = people.filter((e) => isActive(e, today));
+    const signed = await store.signedPhotoUrls(active.map((e) => e.photo_path).filter(Boolean));
+    for (const person of active) {
+      person.photo_url = person.photo_path ? signed.get(person.photo_path) ?? null : null;
+    }
 
     // The dates of birth for the birthdays, and the promotion events for the promotion cards.
     // Neither read touches a value that can carry pay.
@@ -170,6 +176,8 @@ const card = (employee) => ({
   employee_code: employee.employee_code ?? null,
   designation: employee.designation ?? null,
   branch_id: employee.branch_id ?? null,
+  photo_url: employee.photo_url ?? null,
+  photo_updated_at: employee.photo_updated_at ?? null,
 });
 
 /**

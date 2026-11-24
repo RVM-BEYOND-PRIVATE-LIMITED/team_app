@@ -50,37 +50,49 @@ class _FeedbackOverlayState extends State<FeedbackOverlay> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<TeamAuthBloc>().state;
-    final caps = context.watch<CapabilitiesBloc>().state.data;
-    final path = widget.router.routerDelegate.currentConfiguration.uri.path;
-    final visible = auth.status == TeamAuthStatus.authenticated &&
-        caps?.feedbackSend == true &&
-        !_hiddenRoutes.contains(path) &&
-        !feedbackModalOpen.value &&
-        !feedbackShellBlocked.value &&
-        !feedbackVersionBlocked.value;
-    if (!visible) return widget.child;
+    // The capabilities answer belongs to the shell below the router, so the
+    // shell publishes the one flag this overlay needs (see feedback_visibility).
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        feedbackSendEnabled,
+        feedbackModalOpen,
+        feedbackShellBlocked,
+        feedbackVersionBlocked,
+      ]),
+      builder: (context, _) {
+        final path =
+            widget.router.routerDelegate.currentConfiguration.uri.path;
+        final visible = auth.status == TeamAuthStatus.authenticated &&
+            feedbackSendEnabled.value &&
+            !_hiddenRoutes.contains(path) &&
+            !feedbackModalOpen.value &&
+            !feedbackShellBlocked.value &&
+            !feedbackVersionBlocked.value;
+        if (!visible) return widget.child;
 
-    final size = MediaQuery.sizeOf(context);
-    _top ??= _savedTop ?? (size.height * 0.42);
-    final top = (_top ?? 0).clamp(80.0, size.height - 150);
+        final size = MediaQuery.sizeOf(context);
+        _top ??= _savedTop ?? (size.height * 0.42);
+        final top = (_top ?? 0).clamp(80.0, size.height - 150);
 
-    return Stack(
-      children: [
-        widget.child,
-        Positioned(
-          left: 0,
-          top: top,
-          child: _FeedbackTab(
-            onTap: () => _open(context),
-            onDrag: (delta) {
-              setState(() {
-                _top = (top + delta).clamp(80.0, size.height - 150);
-                _savedTop = _top;
-              });
-            },
-          ),
-        ),
-      ],
+        return Stack(
+          children: [
+            widget.child,
+            Positioned(
+              left: 0,
+              top: top,
+              child: _FeedbackTab(
+                onTap: () => _open(context),
+                onDrag: (delta) {
+                  setState(() {
+                    _top = (top + delta).clamp(80.0, size.height - 150);
+                    _savedTop = _top;
+                  });
+                },
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 

@@ -60,6 +60,24 @@ void main() {
           '/requests');
     });
 
+    test(
+        'a team access alert opens the phone queue, other alerts open the alert list',
+        () {
+      // team_app #147: the Scheduler push/inbox row carries kind + alert.
+      expect(
+          securityRouteFor({'kind': 'team_access_alert', 'alert': 'new_phone'}),
+          '/security/phones');
+      expect(
+          securityRouteFor(
+              {'kind': 'team_access_alert', 'alert': 'outside_shift'}),
+          '/security/alerts');
+      expect(securityRouteFor({'kind': 'something_else'}), isNull);
+      expect(
+          notificationRowRoute(
+              'approvals', {'kind': 'team_access_alert', 'alert': 'new_phone'}),
+          '/security/phones');
+    });
+
     test('a sales quiz opens the quiz screen, by either backend name', () {
       expect(
           quizRouteFor({'kind': 'crm_quiz_due', 'round_id': 71}), '/crm/quiz');

@@ -5,7 +5,7 @@ const { withPhotoLinks } = require('../lib/photoLinks');
 const { LIST_LIMITS } = require('../lib/store');
 const { MAX_POLL_OPTIONS, MIN_POLL_OPTIONS, SCOPES, withinEditWindow } = require('../policy/wall');
 const {
-  attachmentsFrom, storeAttachments, resolveMentions, peopleFor, scopeFrom, kindFrom, notFound, pollView,
+  attachmentsFrom, storeAttachments, resolveMentions, peopleFor, authorWithPhoto, scopeFrom, kindFrom, notFound, pollView,
   privilegedOver, seesHidden,
 } = require('../lib/wallKit');
 const { postView, commentView } = require('./wallViews');
@@ -222,7 +222,7 @@ function createWallPost({ store, now }) {
     res.status(201).json({
       post: await postView(store, fresh, {
         me: employee.id,
-        author: employee,
+        author: await authorWithPhoto(store, employee),
         mentioned,
         myReaction: null,
         poll: poll ? await pollOfRow(store, fresh, employee.id, istDay(now())) : undefined,

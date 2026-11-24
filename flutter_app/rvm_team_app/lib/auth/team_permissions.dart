@@ -66,7 +66,9 @@ class TeamPermissions {
         role == AppRole.hoo ||
         role == AppRole.superAdmin ||
         role == AppRole.ceo;
-    final hodWrite = role == AppRole.hod || role == AppRole.superAdmin || role == AppRole.ceo;
+    final hodWrite = role == AppRole.hod ||
+        role == AppRole.superAdmin ||
+        role == AppRole.ceo;
     final salesOnly = role == AppRole.salesExecutive;
     return TeamPermissions(
       role: role,
@@ -153,6 +155,19 @@ Set<TeamModule>? prescribedTeamModules(AppRole role) => switch (role) {
       _ => null,
     };
 
+/// The Sales CRM is for the sales sign-ins, the CEO and Super Admin only
+/// (RVM App Plan 6.1; owner's module table). A Scheduler feature switch being
+/// on for someone else is not enough: the module stays invisible and its
+/// routes fall back to Home.
+bool canSeeCrm(AppRole role) => switch (role) {
+      AppRole.salesExecutive ||
+      AppRole.ceo ||
+      AppRole.superAdmin ||
+      AppRole.admin =>
+        true,
+      _ => false,
+    };
+
 /// The modules [role] may use. [granted] is the Scheduler's own list
 /// (`GET /api/me/features`); a role the table names ignores it except for
 /// Moderation, which only an appointed moderator has. A sign-in the table does
@@ -169,7 +184,7 @@ Set<TeamModule> accessibleTeamModules({
   final base = attendance
       ? _attendanceModules
       : (prescribedTeamModules(role) ?? granted);
-  return {
+  final modules = {
     ...base,
     // My Tasks carries the shoots, and the plan gives shoots to everyone who
     // is tagged (RVM App Plan 6.1 and 7.5), so Tasks is never role-locked.
@@ -178,6 +193,8 @@ Set<TeamModule> accessibleTeamModules({
     // server appoints as a moderator gets it, in addition to their role's.
     if (granted.contains(TeamModule.moderation)) TeamModule.moderation,
   };
+  if (!canSeeCrm(role)) modules.remove(TeamModule.crm);
+  return modules;
 }
 
 // ── Role rules that are finer than a module (RVM App Plan 6.1–6.6) ────────

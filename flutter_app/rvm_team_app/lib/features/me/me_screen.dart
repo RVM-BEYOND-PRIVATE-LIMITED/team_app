@@ -28,6 +28,11 @@ class MeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final auth = context.watch<TeamAuthBloc>().state;
+    // Same as Home: do not create the Me blóc/gate after sign-out, while the
+    // router is still on its way to the login form.
+    if (auth.status != TeamAuthStatus.authenticated) {
+      return const SizedBox.shrink();
+    }
     if (auth.identity?.attendance == true) {
       return _AttendanceMe(auth: auth);
     }

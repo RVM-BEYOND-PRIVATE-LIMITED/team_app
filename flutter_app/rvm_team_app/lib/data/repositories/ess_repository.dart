@@ -950,7 +950,7 @@ class EssRepository with ConnectivityGuard {
   }
 
   Future<MeetAttendance> meetAttendance(
-          {required String batchId, required String date}) async {
+      {required String batchId, required String date}) async {
     await ensureOnline();
     return _remote.meetAttendance(batchId: batchId, date: date);
   }

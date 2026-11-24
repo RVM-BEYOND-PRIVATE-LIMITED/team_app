@@ -81,30 +81,35 @@ class CrmHomeBloc extends Bloc<CrmHomeEvent, CrmHomeState> {
         emit(state.copyWith(
           busy: false,
           home: state.home?.copyWith(onBreak: onBreak),
-          message: onBreak ? 'You are on a break.' : 'You are back in the queue.',
+          message:
+              onBreak ? 'You are on a break.' : 'You are back in the queue.',
         ));
       } on Failure catch (failure) {
         emit(state.copyWith(busy: false, failure: failure));
       }
     });
-    on<CrmAutoDialToggled>((event, emit) =>
-        emit(state.copyWith(autoDial: event.on)));
+    on<CrmAutoDialToggled>(
+        (event, emit) => emit(state.copyWith(autoDial: event.on)));
   }
 
   final CrmRepository _repository;
 
   Future<void> _load(Emitter<CrmHomeState> emit) async {
     emit(state.copyWith(loading: true, clearFailure: true));
-    try {
-      final home = await _repository.home();
+    final result = await _repository.homeSafe();
+    final home = result.data;
+    if (home == null) {
       emit(state.copyWith(
         loading: false,
-        home: home,
-        autoDial: home.autoDial,
+        failure: result.failure ?? const UnknownFailure(),
       ));
-    } on Failure catch (failure) {
-      emit(state.copyWith(loading: false, failure: failure));
+      return;
     }
+    emit(state.copyWith(
+      loading: false,
+      home: home,
+      autoDial: home.autoDial,
+    ));
   }
 }
 
@@ -152,13 +157,12 @@ class CrmLeadsBloc extends Bloc<CrmLeadsEvent, CrmLeadsState> {
   CrmLeadsBloc(this._repository) : super(const CrmLeadsState()) {
     on<CrmLeadsLoadRequested>((_, emit) => _load(emit));
     on<CrmLeadsRefreshed>((_, emit) => _load(emit));
-    on<CrmLeadsBucketSelected>(
-        (event, emit) => emit(CrmLeadsState(
-              loading: state.loading,
-              bucket: event.bucket,
-              byBucket: state.byBucket,
-              failure: state.failure,
-            )));
+    on<CrmLeadsBucketSelected>((event, emit) => emit(CrmLeadsState(
+          loading: state.loading,
+          bucket: event.bucket,
+          byBucket: state.byBucket,
+          failure: state.failure,
+        )));
   }
 
   final CrmRepository _repository;
@@ -268,8 +272,8 @@ class CrmLeadBloc extends Bloc<CrmLeadEvent, CrmLeadState> {
     on<CrmLeadLoadRequested>((_, emit) => _load(emit));
     on<CrmLeadRefreshed>((_, emit) => _load(emit));
     on<CrmLeadTransferRequested>((_, emit) => _transfer(emit));
-    on<CrmLeadReferenceAdded>((event, emit) =>
-        _reference(emit, event.name, event.phone));
+    on<CrmLeadReferenceAdded>(
+        (event, emit) => _reference(emit, event.name, event.phone));
     on<CrmLeadWhatsappSent>((event, emit) async {
       if (state.busy) return;
       emit(state.copyWith(busy: true, clearMessage: true));
@@ -481,10 +485,10 @@ class CrmDispositionBloc
         ),
       ));
     });
-    on<CrmDispositionTag>((event, emit) => emit(state.copyWith(
-        draft: state.draft.copyWith(tagId: event.tagId))));
-    on<CrmDispositionRemark>((event, emit) => emit(state.copyWith(
-        draft: state.draft.copyWith(remark: event.remark))));
+    on<CrmDispositionTag>((event, emit) =>
+        emit(state.copyWith(draft: state.draft.copyWith(tagId: event.tagId))));
+    on<CrmDispositionRemark>((event, emit) => emit(
+        state.copyWith(draft: state.draft.copyWith(remark: event.remark))));
     on<CrmDispositionScript>((event, emit) => emit(state.copyWith(
           draft: state.draft.copyWith(
             education: event.education,
@@ -495,10 +499,10 @@ class CrmDispositionBloc
     on<CrmDispositionFollowup>((event, emit) => emit(state.copyWith(
         draft: state.draft.copyWith(
             nextFollowupAt: event.at, clearFollowup: event.at == null))));
-    on<CrmDispositionReason>((event, emit) => emit(state.copyWith(
-        draft: state.draft.copyWith(reason: event.code))));
-    on<CrmDispositionNextTry>((event, emit) => emit(state.copyWith(
-        draft: state.draft.copyWith(nextTry: event.code))));
+    on<CrmDispositionReason>((event, emit) =>
+        emit(state.copyWith(draft: state.draft.copyWith(reason: event.code))));
+    on<CrmDispositionNextTry>((event, emit) =>
+        emit(state.copyWith(draft: state.draft.copyWith(nextTry: event.code))));
     on<CrmDispositionSubmit>((_, emit) => _submit(emit));
   }
 
@@ -579,8 +583,7 @@ class CrmCalendarBloc extends Bloc<CrmCalendarEvent, CrmCalendarState> {
         .subtract(Duration(days: now.weekday - DateTime.monday));
     final end = start.add(const Duration(days: 6));
     try {
-      final followups =
-          await _repository.followups(from: start, to: end);
+      final followups = await _repository.followups(from: start, to: end);
       emit(CrmCalendarState(loading: false, followups: followups));
     } on Failure catch (failure) {
       emit(CrmCalendarState(
@@ -651,11 +654,12 @@ class CrmAddLeadState extends Equatable {
 }
 
 class CrmAddLeadBloc extends Bloc<CrmAddLeadEvent, CrmAddLeadState> {
-  CrmAddLeadBloc(this._repository, this.setup) : super(const CrmAddLeadState()) {
+  CrmAddLeadBloc(this._repository, this.setup)
+      : super(const CrmAddLeadState()) {
     on<CrmAddLeadSource>(
         (event, emit) => emit(state.copyWith(source: event.source)));
-    on<CrmAddLeadCampaign>((event, emit) =>
-        emit(state.copyWith(campaignId: event.campaignId)));
+    on<CrmAddLeadCampaign>(
+        (event, emit) => emit(state.copyWith(campaignId: event.campaignId)));
     on<CrmAddLeadSubmit>((event, emit) async {
       if (state.submitting) return;
       final campaignId = state.campaignId ??

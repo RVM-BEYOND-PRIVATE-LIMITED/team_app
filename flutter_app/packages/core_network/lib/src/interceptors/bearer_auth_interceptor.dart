@@ -75,6 +75,16 @@ class BearerAuthInterceptor extends Interceptor {
       return;
     }
     final options = err.requestOptions;
+    // The sign-out cleared the token while this request was in flight. Its
+    // 401 is the old session ending, not a new error: hand it back as a value
+    // so a screen that is being torn down cannot raise a raw DioException.
+    // Only a request that actually carried a token qualifies; a sign-in call
+    // that never had one keeps its ordinary 401 handling.
+    if (_sentToken(options) != null &&
+        await _tokens.readSchedulerToken() == null) {
+      handler.resolve(err.response!);
+      return;
+    }
     final verdict = SessionRotator.verdictFor(
       err.response?.data,
       sentToken: _sentToken(options) ?? await _tokens.readSchedulerToken(),

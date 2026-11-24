@@ -81,40 +81,43 @@ class _WallView extends StatelessWidget {
                 ),
               ),
             ];
-        return Scaffold(
-          body: NestedScrollView(
-            headerSliverBuilder: (context, innerBoxIsScrolled) => [
-              TeamCollapsingHeader(
-                contentHeight: 116,
-                title: 'Wall',
-                actions: headerActions(),
-                expanded: TeamPageHeader(
+        return PhotoLinkRefresher(
+          onRefresh: () => context.read<WallBloc>().add(const WallRefreshed()),
+          child: Scaffold(
+            body: NestedScrollView(
+              headerSliverBuilder: (context, innerBoxIsScrolled) => [
+                TeamCollapsingHeader(
+                  contentHeight: 116,
                   title: 'Wall',
-                  subtitle:
-                      const Text('Company feed, praise and announcements'),
-                  actions: [const TeamBrandMark(), ...headerActions()],
+                  actions: headerActions(),
+                  expanded: TeamPageHeader(
+                    title: 'Wall',
+                    subtitle:
+                        const Text('Company feed, praise and announcements'),
+                    actions: [const TeamBrandMark(), ...headerActions()],
+                  ),
                 ),
-              ),
-            ],
-            body: _body(context, state),
-          ),
-          floatingActionButton: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FloatingActionButton.small(
-                heroTag: 'praise',
-                onPressed: () => showPraiseSheet(context),
-                tooltip: 'Praise someone',
-                child: const Icon(Icons.emoji_events_outlined),
-              ),
-              const SizedBox(height: 8),
-              FloatingActionButton.extended(
-                heroTag: 'post',
-                onPressed: () => showCreatePostSheet(context),
-                icon: const Icon(Icons.edit_outlined),
-                label: const Text('Post'),
-              ),
-            ],
+              ],
+              body: _body(context, state),
+            ),
+            floatingActionButton: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                FloatingActionButton.small(
+                  heroTag: 'praise',
+                  onPressed: () => showPraiseSheet(context),
+                  tooltip: 'Praise someone',
+                  child: const Icon(Icons.emoji_events_outlined),
+                ),
+                const SizedBox(height: 8),
+                FloatingActionButton.extended(
+                  heroTag: 'post',
+                  onPressed: () => showCreatePostSheet(context),
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('Post'),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -418,10 +421,8 @@ class _WallSetupPending extends StatelessWidget {
         Text(
           message,
           textAlign: TextAlign.center,
-          style: Theme.of(context)
-              .textTheme
-              .bodyMedium
-              ?.copyWith(color: p.muted),
+          style:
+              Theme.of(context).textTheme.bodyMedium?.copyWith(color: p.muted),
         ),
         const SizedBox(height: RvmSpacing.lg),
         TeamPrimaryButton(

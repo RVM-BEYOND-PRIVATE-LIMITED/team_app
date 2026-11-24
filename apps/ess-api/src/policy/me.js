@@ -55,7 +55,7 @@ function canSeePhone({ viewer, colleague, role, byId }) {
 }
 
 /** One colleague as the directory and the org views show them (E8's contact rule applied). */
-function personCard({ employee, department, branch, phone }) {
+function personCard({ employee, department, branch, phone, photoUrl }) {
   return {
     id: employee.id,
     full_name: employee.full_name,
@@ -67,6 +67,8 @@ function personCard({ employee, department, branch, phone }) {
     phone: phone ?? null,
     employment_status: employee.employment_status ?? null,
     notice_period: isNotice(employee),
+    photo_url: photoUrl ?? null,
+    photo_updated_at: employee.photo_updated_at ?? null,
   };
 }
 
@@ -97,7 +99,7 @@ function canSeeFullOrgTree({ role, employee, people, onStrength }) {
 }
 
 /** One node of the organisation tree. The tree never carries a phone (KP, issue #31). */
-function orgNode({ employee, department, branch, isMe }) {
+function orgNode({ employee, department, branch, isMe, photoUrl }) {
   return {
     id: employee.id,
     full_name: employee.full_name,
@@ -110,6 +112,8 @@ function orgNode({ employee, department, branch, isMe }) {
     employment_status: employee.employment_status ?? null,
     notice_period: isNotice(employee),
     is_me: Boolean(isMe),
+    photo_url: photoUrl ?? null,
+    photo_updated_at: employee.photo_updated_at ?? null,
     children: [],
   };
 }
@@ -120,7 +124,7 @@ function orgNode({ employee, department, branch, isMe }) {
  * viewer and adds the viewer's peers as leaves. A visited set stops a hand-edited cycle, and the
  * depth is capped at 20 so no reply can be made enormous.
  */
-function orgTree({ people, onStrength, deptById, branchById, viewerId, full }) {
+function orgTree({ people, onStrength, deptById, branchById, photoUrlById = new Map(), viewerId, full }) {
   const active = people.filter(onStrength);
   const byId = new Map(active.map((e) => [e.id, e]));
   const make = (employee, isMe = false) => orgNode({
@@ -128,6 +132,7 @@ function orgTree({ people, onStrength, deptById, branchById, viewerId, full }) {
     department: deptById.get(employee.department_id) || null,
     branch: branchById.get(employee.branch_id) || null,
     isMe,
+    photoUrl: photoUrlById.get(employee.id) ?? null,
   });
 
   if (!full) {

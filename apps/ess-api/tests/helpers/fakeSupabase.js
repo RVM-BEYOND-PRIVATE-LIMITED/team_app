@@ -1587,9 +1587,9 @@ function createFakeSupabase(tables = {}, { now = () => new Date() } = {}) {
           }),
           // #141: many links in one call, the way storage-js answers createSignedUrls.
           createSignedUrls: async (paths, expiresIn) => {
-            fake.storageCalls.push({ op: 'signMany', bucket, count: paths.length });
+            fake.storageCalls.push({ op: 'signMany', bucket, count: (paths || []).length });
             return {
-              data: paths.map((path) => ({ path, signedUrl: `https://storage.test/${bucket}/${path}?token=test-signed&expires=${expiresIn}`, error: null })),
+              data: (paths || []).map((path) => ({ path, signedUrl: `https://storage.test/${bucket}/${path}?token=test-signed&expires=${expiresIn}`, error: null })),
               error: null,
             };
           },

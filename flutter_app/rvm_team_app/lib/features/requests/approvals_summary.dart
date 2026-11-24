@@ -3,6 +3,7 @@ import 'package:core_network/core_network.dart';
 import '../../data/repositories/ess_repository.dart';
 import '../../data/repositories/leave_repository.dart';
 import '../../domain/ess_models.dart';
+import '../stage2/stage2_shared.dart';
 
 /// The Approvals entry's count (#45): the ESS inbox first (its client rotates
 /// an expiring kept sign-in), then the Scheduler's leave queue. Either half
@@ -21,8 +22,20 @@ Future<ApprovalsSummary> loadApprovalsSummary(
     // Not an ESS approver, or the ESS is down: no attendance count.
   }
   final overview = (await leave.overviewSafe()).data;
+  var pendingPhones = 0;
+  try {
+    final rows = await stage2RepositoryOrNull()?.deviceRequests() ?? const [];
+    pendingPhones = rows
+        .where((row) =>
+            (row['status']?.toString().trim().toLowerCase() ?? 'pending') ==
+            'pending')
+        .length;
+  } catch (_) {
+    // Not an HR/Super Admin, or the Scheduler is down: no phone count.
+  }
   return ApprovalsSummary(
     pending: essPending + (overview?.approvalsCount ?? 0),
     canApproveLeave: overview?.canApprove ?? false,
+    pendingPhones: pendingPhones,
   );
 }

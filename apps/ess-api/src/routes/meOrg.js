@@ -59,6 +59,7 @@ function myOrg({ store }) {
         onStrength: ctx.onStrength,
         deptById: ctx.deptById,
         branchById: ctx.branchById,
+        photoUrlById: ctx.photoUrlById,
         viewerId: employee.id,
         full: canSeeFullOrgTree({ role, employee, people: ctx.people, onStrength: ctx.onStrength }),
       }),

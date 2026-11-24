@@ -313,6 +313,11 @@ void main() {
           BlockedReason.notOwner);
     });
 
+    test('a phone HR has not approved is the device-not-bound screen', () {
+      expect(blockedReasonFor(forbidden('DEVICE_NOT_BOUND')),
+          BlockedReason.deviceNotBound);
+    });
+
     test('the CRM is not open to this account', () {
       expect(blockedReasonFor(forbidden('CRM_NO_ACCESS')),
           BlockedReason.pilotOnly);
