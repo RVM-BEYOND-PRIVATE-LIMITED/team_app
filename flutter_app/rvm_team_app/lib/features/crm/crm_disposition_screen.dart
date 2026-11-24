@@ -187,10 +187,13 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
                 child: Center(
                   child: Text(
                     'Form ${_mmss(_open)}',
+                    // In the app bar, so on the shell: the shell's muted and
+                    // danger colours (kit README "On dark use
+                    // danger-on-shell").
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           color: _open > const Duration(minutes: 10)
-                              ? p.danger
-                              : p.muted,
+                              ? p.dangerOnShell
+                              : p.shellMuted,
                         ),
                   ),
                 ),

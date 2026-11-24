@@ -155,8 +155,7 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
   /// On light backgrounds the kit value is 2.74:1 on [bg] and lower on the
   /// surfaces, under the 3:1 that WCAG 1.4.11 asks of a focus indicator
   /// (dark passes, 6.89:1 on [bg]). palette_contrast_test.dart records
-  /// this, so the focus theme (build plan step 6) must draw a ring that
-  /// passes instead.
+  /// this; the theme draws focus with [focusRing], which passes.
   final Color focus;
 
   /// WhatsApp green. Nothing else is green (kit `whatsapp`; the kit
@@ -227,6 +226,17 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
   /// does its text. Replace it with [onDanger] if Prakash fixes the kit
   /// pair instead (build plan section 10, question 2).
   Color get onDangerFade => RvmDsLight.onDanger;
+
+  /// The focus indicator the theme draws (focused field border, text
+  /// cursor): [focus] where it reaches the 3:1 WCAG 1.4.11 asks of a focus
+  /// indicator, [text] where it does not.
+  ///
+  /// The recorded passing alternative to the kit `focus`: the orange is
+  /// 6.89:1 on the dark bg but 2.74:1 on the white one and lower on the
+  /// grey surfaces (see [focus]; palette_contrast_test.dart). A kit value,
+  /// not a new colour. Replace it with [focus] if Prakash changes the kit
+  /// (build plan section 10).
+  Color get focusRing => isDark ? focus : text;
 
   static LinearGradient _fade(Color from, Color to) => LinearGradient(
         begin: Alignment.centerLeft,

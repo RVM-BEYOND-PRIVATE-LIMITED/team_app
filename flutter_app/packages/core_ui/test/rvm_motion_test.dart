@@ -262,6 +262,68 @@ void main() {
       await tester.pumpAndSettle();
     });
   });
+
+  group('RvmMotion.sheet / RvmMotion.dialog', () {
+    Future<BuildContext> contextWith(WidgetTester tester, bool reduce) async {
+      late BuildContext captured;
+      await tester.pumpWidget(MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(disableAnimations: reduce),
+          child: Builder(builder: (context) {
+            captured = context;
+            return const SizedBox();
+          }),
+        ),
+      ));
+      return captured;
+    }
+
+    testWidgets('sheets take 320 ms and dialogs 200 ms, on the kit easing',
+        (tester) async {
+      final context = await contextWith(tester, false);
+      final sheet = RvmMotion.sheet(context);
+      expect(sheet.duration, const Duration(milliseconds: 320));
+      expect(sheet.reverseDuration, const Duration(milliseconds: 320));
+      expect(sheet.curve, RvmMotion.curve);
+      final dialog = RvmMotion.dialog(context);
+      expect(dialog.duration, const Duration(milliseconds: 200));
+      expect(dialog.reverseDuration, const Duration(milliseconds: 200));
+      expect(dialog.curve, RvmMotion.curve);
+    });
+
+    testWidgets('no animation under reduce motion', (tester) async {
+      final context = await contextWith(tester, true);
+      expect(RvmMotion.sheet(context), AnimationStyle.noAnimation);
+      expect(RvmMotion.dialog(context), AnimationStyle.noAnimation);
+    });
+
+    testWidgets(
+        'a sheet opened with it is still opening at 300 ms and open '
+        'after 320', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Center(
+            child: TextButton(
+              onPressed: () => showModalBottomSheet<void>(
+                context: context,
+                sheetAnimationStyle: RvmMotion.sheet(context),
+                builder: (_) =>
+                    const SizedBox(height: 200, child: Text('sheet')),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      final route = ModalRoute.of(tester.element(find.text('sheet')))!;
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(route.animation!.status, AnimationStatus.forward);
+      await tester.pump(const Duration(milliseconds: 21));
+      expect(route.animation!.status, AnimationStatus.completed);
+    });
+  });
 }
 
 final _second = find.byKey(const ValueKey('second'));

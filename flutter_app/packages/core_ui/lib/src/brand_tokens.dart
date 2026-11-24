@@ -173,6 +173,30 @@ abstract final class RvmMotion {
   /// [duration], or [Duration.zero] when [reduced].
   static Duration of(BuildContext context, Duration duration) =>
       reduced(context) ? Duration.zero : duration;
+
+  /// How a bottom sheet opens and closes (README "Motion": "Bottom sheets:
+  /// 320 ms"), on the kit easing; no animation when [reduced]. For
+  /// `showModalBottomSheet(sheetAnimationStyle:)`: the theme cannot set a
+  /// sheet's duration, so the sheet helper (build plan step 11) passes it.
+  static AnimationStyle sheet(BuildContext context) => reduced(context)
+      ? AnimationStyle.noAnimation
+      : AnimationStyle(
+          duration: slow,
+          reverseDuration: slow,
+          curve: curve,
+          reverseCurve: curve.flipped,
+        );
+
+  /// How a dialog fades in and out: [base] on the kit easing, none when
+  /// [reduced]. For `showDialog(animationStyle:)` (build plan step 11).
+  static AnimationStyle dialog(BuildContext context) => reduced(context)
+      ? AnimationStyle.noAnimation
+      : AnimationStyle(
+          duration: base,
+          reverseDuration: base,
+          curve: curve,
+          reverseCurve: curve.flipped,
+        );
 }
 
 /// rvm-ds@1 type (team_app #156; kit README "Fonts", tokens `font` and

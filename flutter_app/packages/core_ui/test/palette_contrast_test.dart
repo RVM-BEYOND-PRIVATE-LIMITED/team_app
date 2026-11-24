@@ -139,6 +139,18 @@ void main() {
         expect(contrast(p.focus, p.shellSurface), greaterThanOrEqualTo(3));
       }
     });
+
+    test('focusRing is the recorded passing alternative (3:1 everywhere)', () {
+      // The theme draws focus with focusRing (step 6): the kit focus where
+      // it passes (dark), the text colour where it does not (light).
+      expect(RvmPalette.light.focusRing, RvmPalette.light.text);
+      expect(RvmPalette.dark.focusRing, RvmPalette.dark.focus);
+      for (final p in [RvmPalette.light, RvmPalette.dark]) {
+        for (final bg in [p.bg, p.surface, p.surface2]) {
+          expect(contrast(p.focusRing, bg), greaterThanOrEqualTo(3));
+        }
+      }
+    });
   });
 
   group('kit roles hold the generated rvm-ds@1 values', () {
