@@ -92,8 +92,7 @@ void main() {
         'muted grey': (p.muted, [p.muted]),
         'crimson fade': (p.danger, [p.dangerFrom, p.dangerTo]),
       };
-      for (final MapEntry(key: name, value: (fill, painted))
-          in fills.entries) {
+      for (final MapEntry(key: name, value: (fill, painted)) in fills.entries) {
         testWidgets(name, (tester) async {
           await _pump(
               tester,

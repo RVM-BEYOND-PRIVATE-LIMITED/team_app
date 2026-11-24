@@ -19,8 +19,19 @@ void goldenMatrix(
       final theme = dark ? 'dark' : 'light';
       final file = 'images/${name}_${theme}_x${scale.round()}.png';
       testWidgets('$name, $theme, text x${scale.round()}', (tester) async {
-        await pumpSheet(tester, dark: dark, scale: scale, build: build);
-        await expectLater(find.byKey(sheetKey), matchesGoldenFile(file));
+        // flutter_test draws every shadow without its blur
+        // (`debugDisableShadows`, which the test binding sets), so the
+        // fade's glow-primary and the segmented thumb's shadow-sm would be
+        // hard bands. The sheets draw the real, blurred shadows. The binding
+        // checks the flag is back to true at the end of the test body,
+        // before any tear-down runs, hence the finally.
+        debugDisableShadows = false;
+        try {
+          await pumpSheet(tester, dark: dark, scale: scale, build: build);
+          await expectLater(find.byKey(sheetKey), matchesGoldenFile(file));
+        } finally {
+          debugDisableShadows = true;
+        }
       });
     }
   }
