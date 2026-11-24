@@ -90,6 +90,13 @@ class TeamShellScope extends InheritedWidget {
 /// own pressed state, so a press that turns into a scroll, or a button that
 /// is disabled mid-press, springs back. Off under reduce motion.
 ///
+/// A press that ends before its animation reached the bottom still plays
+/// it: the scale goes down to 0.97 and then springs back (#156 review).
+/// Inside a scrollable, InkWell reports the press only after the tap-down
+/// deadline (kPressTimeout, 100 ms); a quicker tap sets and clears
+/// `pressed` in the same event, so without this most taps on a list screen
+/// would show nothing (the fades have no ripple either).
+///
 /// The kit buttons use it; a custom button (the Home punch button) can wrap
 /// its own [ButtonStyleButton] in it with the same controller.
 class TeamPressScale extends StatefulWidget {
@@ -112,14 +119,23 @@ class _TeamPressScaleState extends State<TeamPressScale>
   // moves on the next tick), so the listener may run while the button
   // rebuilds (ButtonStyleButton clears `pressed` in didUpdateWidget when it
   // is disabled mid-press) without a setState during build.
-  late final AnimationController _press = AnimationController(vsync: this);
+  late final AnimationController _press = AnimationController(vsync: this)
+    ..addListener(_onValue);
   late final Animation<double> _scale =
       Tween<double>(begin: 1, end: RvmMotion.pressScale).animate(_press);
   bool _reduced = false;
 
+  /// The button's pressed state as last seen.
+  bool _pressed = false;
+
+  /// The press ended while its animation was still going down: spring back
+  /// once it reaches the bottom.
+  bool _releaseAtBottom = false;
+
   @override
   void initState() {
     super.initState();
+    _pressed = widget.statesController.value.contains(WidgetState.pressed);
     widget.statesController.addListener(_onStates);
   }
 
@@ -141,16 +157,39 @@ class _TeamPressScaleState extends State<TeamPressScale>
   }
 
   void _onStates() {
-    if (_reduced) return;
     final pressed = widget.statesController.value.contains(WidgetState.pressed);
-    _press.animateTo(pressed ? 1 : 0,
-        duration: RvmMotion.fast, curve: RvmMotion.curve);
+    if (pressed == _pressed) return;
+    _pressed = pressed;
+    if (_reduced) return;
+    if (pressed) {
+      _releaseAtBottom = false;
+      _animate(to: 1);
+    } else if (_press.isAnimating && _press.value < 1) {
+      // Still on its way down (a quick tap): finish the press first.
+      _releaseAtBottom = true;
+    } else {
+      _animate(to: 0);
+    }
   }
+
+  /// Springs back as soon as a press that was let go early reaches 0.97.
+  void _onValue() {
+    if (!_releaseAtBottom || _press.value < 1) return;
+    _releaseAtBottom = false;
+    if (!_pressed && !_reduced) _animate(to: 0);
+  }
+
+  void _animate({required double to}) =>
+      _press.animateTo(to, duration: RvmMotion.fast, curve: RvmMotion.curve);
 
   @override
   Widget build(BuildContext context) {
     _reduced = RvmMotion.reduced(context);
-    if (_reduced) _press.stop();
+    if (_reduced) {
+      _releaseAtBottom = false;
+      // At rest, so the scale is right when reduce motion is turned off.
+      if (_press.isAnimating || _press.value != 0) _press.value = 0;
+    }
     return ScaleTransition(
       scale: _reduced ? const AlwaysStoppedAnimation<double>(1) : _scale,
       child: widget.child,

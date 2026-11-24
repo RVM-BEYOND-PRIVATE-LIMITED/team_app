@@ -151,6 +151,95 @@ void main() {
       await gesture.up();
     });
 
+    // #156 review: inside a scrollable, InkWell reports the press only after
+    // kPressTimeout (100 ms). A quicker tap sets and clears `pressed` in the
+    // same event, before the animation ticks once; the press must still
+    // show (most screens are lists, and the fades have no ripple).
+    Future<List<double>> quickTap(WidgetTester tester,
+        {required bool inList, bool reduced = false}) async {
+      var taps = 0;
+      final button = TeamFadeButton(label: 'Go', onPressed: () => taps++);
+      await tester.pumpWidget(MaterialApp(
+        theme: RvmTheme.light(),
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
+            child: Scaffold(
+              body: inList
+                  ? ListView(
+                      children: [button, const SizedBox(height: 2000)])
+                  : Center(child: button),
+            ),
+          ),
+        ),
+      ));
+      final gesture =
+          await tester.startGesture(tester.getCenter(find.text('Go')));
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.up();
+      // Every frame for 400 ms (the press and the spring-back are 240).
+      final scales = <double>[_scale(tester)];
+      for (var t = 0; t < 40; t++) {
+        await tester.pump(const Duration(milliseconds: 10));
+        scales.add(_scale(tester));
+      }
+      expect(taps, 1, reason: 'the tap runs the handler');
+      return scales;
+    }
+
+    testWidgets('a 50 ms tap in a list goes down to 0.97 and back',
+        (tester) async {
+      final scales = await quickTap(tester, inList: true);
+      final bottom = scales.reduce((a, b) => a < b ? a : b);
+      expect(bottom, closeTo(RvmMotion.pressScale, 1e-6),
+          reason: 'the press plays to the bottom');
+      // Down, then up: never pressed again after it starts coming back.
+      final at = scales.indexOf(bottom);
+      for (var i = at + 1; i < scales.length; i++) {
+        expect(scales[i], greaterThanOrEqualTo(scales[i - 1]));
+      }
+      expect(scales.last, 1, reason: 'it springs back');
+      // 120 ms down, 120 ms back (a frame of slack each way).
+      expect(at * 10, inInclusiveRange(110, 140));
+      expect(scales.indexOf(1, at) * 10, inInclusiveRange(230, 270));
+    });
+
+    testWidgets('a 50 ms tap outside a list: the same full press',
+        (tester) async {
+      final scales = await quickTap(tester, inList: false);
+      expect(scales.reduce((a, b) => a < b ? a : b),
+          closeTo(RvmMotion.pressScale, 1e-6));
+      expect(scales.last, 1);
+    });
+
+    testWidgets('a quick tap under reduce motion: no scale', (tester) async {
+      final scales = await quickTap(tester, inList: true, reduced: true);
+      expect(scales.every((s) => s == 1), isTrue);
+    });
+
+    testWidgets('pressed again while springing back: it goes down again',
+        (tester) async {
+      await _pump(tester, TeamFadeButton(label: 'Go', onPressed: go));
+      final first =
+          await tester.startGesture(tester.getCenter(find.text('Go')));
+      await tester.pump(kPressTimeout);
+      await tester.pump(RvmMotion.fast);
+      await first.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      final rising = _scale(tester);
+      expect(rising, greaterThan(RvmMotion.pressScale));
+      final second =
+          await tester.startGesture(tester.getCenter(find.text('Go')));
+      await tester.pump(kPressTimeout);
+      await tester.pump(RvmMotion.fast);
+      expect(_scale(tester), closeTo(RvmMotion.pressScale, 1e-9));
+      await second.up();
+      await tester.pump();
+      await tester.pump(RvmMotion.fast);
+      expect(_scale(tester), 1);
+    });
+
     testWidgets('a tap still runs the handler', (tester) async {
       var taps = 0;
       await _pump(tester, TeamFadeButton(label: 'Go', onPressed: () => taps++));
