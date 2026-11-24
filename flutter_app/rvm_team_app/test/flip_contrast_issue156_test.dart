@@ -83,13 +83,17 @@ void main() {
     });
 
     group('$theme: TeamPrimaryButton content follows the fill', () {
+      // Plan step 7: without a colour it is the orange fade, and the crimson
+      // is the crimson fade (README rule 3), so the words are checked on
+      // both stops of the fade they sit on; a flat fill on itself.
       final fills = {
-        'orange (default)': null,
-        'dark pill': p.inverse,
-        'muted grey': p.muted,
-        'crimson': p.danger,
+        'orange fade (default)': (null, [p.primaryFrom, p.primaryTo]),
+        'dark pill': (p.inverse, [p.inverse]),
+        'muted grey': (p.muted, [p.muted]),
+        'crimson fade': (p.danger, [p.dangerFrom, p.dangerTo]),
       };
-      for (final MapEntry(key: name, value: fill) in fills.entries) {
+      for (final MapEntry(key: name, value: (fill, painted))
+          in fills.entries) {
         testWidgets(name, (tester) async {
           await _pump(
               tester,
@@ -100,12 +104,23 @@ void main() {
                   onPressed: () {}),
               dark: dark);
           final button = tester.widget<FilledButton>(find.byType(FilledButton));
-          final style = button.style!;
-          final bg = style.backgroundColor!.resolve({})!;
-          final fg = style.foregroundColor!.resolve({})!;
-          expect(bg, fill ?? p.primary);
-          expect(_contrast(fg, bg), greaterThanOrEqualTo(4.5),
-              reason: '$name: $fg on $bg');
+          final fg = button.style!.foregroundColor!.resolve({})!;
+          final fade = tester
+              .widgetList<DecoratedBox>(find.descendant(
+                  of: find.byType(FilledButton),
+                  matching: find.byType(DecoratedBox)))
+              .map((b) => b.decoration)
+              .whereType<BoxDecoration>()
+              .map((d) => d.gradient)
+              .whereType<LinearGradient>()
+              .firstOrNull;
+          final shown =
+              fade?.colors ?? [button.style!.backgroundColor!.resolve({})!];
+          expect(shown, painted);
+          for (final bg in shown) {
+            expect(_contrast(fg, bg), greaterThanOrEqualTo(4.5),
+                reason: '$name: $fg on $bg');
+          }
           final icon = tester.widget<Icon>(find.byIcon(Icons.add_rounded));
           expect(icon.color, fg);
         });

@@ -2,6 +2,8 @@ import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'team_buttons.dart';
+
 /// The one header every bottom-tab screen wears, so Home · Inbox · Wall · Me ·
 /// My Team read as a single, finished app instead of five separate screens.
 ///
@@ -285,7 +287,9 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
 /// [TeamCollapsingHeader] wrap their content in this, so a header action
 /// written as a plain IconButton (e.g. the ticket's "Assign") reads
 /// (team_app #156 review). The button themes merge over the app's, so
-/// sizes and shapes stay.
+/// sizes and shapes stay. It also puts up a [TeamShellScope], so the kit's
+/// dark and outline buttons inside take their on-shell look (components.html
+/// `.hero .btn-dark`, `.hero .btn-outline`).
 class TeamOnShell extends StatelessWidget {
   const TeamOnShell({super.key, required this.child});
 
@@ -312,7 +316,7 @@ class TeamOnShell extends StatelessWidget {
               disabledIconColor: p.shellMuted,
             ).merge(TextButtonTheme.of(context).style),
           ),
-          child: child,
+          child: TeamShellScope(child: child),
         ),
       ),
     );

@@ -7,6 +7,10 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 
+// The kit buttons (TeamPrimaryButton among them) live in team_buttons.dart;
+// every screen that imports the kit gets them from here.
+export 'team_buttons.dart';
+
 /// Shared building blocks for the Team RVM design language: warm ivory canvas,
 /// white cards with hairline sand borders, pill badges, soft icon tiles and
 /// segmented controls. Every screen uses these so the app reads as one product.
@@ -988,94 +992,6 @@ class TeamMetricTile extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The large full-width pill button used for primary actions (Punch in, Save).
-class TeamPrimaryButton extends StatelessWidget {
-  const TeamPrimaryButton({
-    super.key,
-    required this.label,
-    this.onPressed,
-    this.icon,
-    this.color,
-    this.height = 54,
-    this.busy = false,
-  });
-
-  final String label;
-  final VoidCallback? onPressed;
-  final IconData? icon;
-  final Color? color;
-  final double height;
-  final bool busy;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final fill = color ?? p.primary;
-    final enabled = onPressed != null && !busy;
-    // The content colour follows the fill, from the kit pairs: dark
-    // on-primary on the orange (6.9:1; white would be 2.6:1), on-inverse on
-    // the dark pill, and on any other fill a caller passes the light or dark
-    // one of those that reads on it. Disabled is the kit's surface-2 with
-    // text-muted (components.html `.btn[disabled]`), from the theme.
-    final content = !enabled
-        ? p.textMuted
-        : fill == p.primary
-            ? p.onPrimary
-            : fill == p.inverse
-                ? p.onInverse
-                : _readableOn(fill, p.onShell, p.onPrimary);
-    return SizedBox(
-      height: height,
-      child: FilledButton(
-        onPressed: busy ? null : onPressed,
-        style: FilledButton.styleFrom(
-            backgroundColor: fill, foregroundColor: content),
-        child: busy
-            // Busy disables the button, so the spinner sits on the theme's
-            // disabled fill and takes its muted colour.
-            ? SizedBox(
-                width: 20,
-                height: 20,
-                child:
-                    CircularProgressIndicator(strokeWidth: 2, color: content))
-            : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  if (icon != null) ...[
-                    Container(
-                      width: 24,
-                      height: 24,
-                      decoration: BoxDecoration(
-                        color: content.withValues(alpha: 0.18),
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(icon, size: 15, color: content),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                  Text(label,
-                      style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.1)),
-                ],
-              ),
-      ),
-    );
-  }
-}
-
-/// Whichever of [light] and [dark] has the higher WCAG contrast on [fill].
-Color _readableOn(Color fill, Color light, Color dark) {
-  double ratio(Color a, Color b) {
-    final la = a.computeLuminance(), lb = b.computeLuminance();
-    return (la > lb ? la + 0.05 : lb + 0.05) /
-        (la > lb ? lb + 0.05 : la + 0.05);
-  }
-
-  return ratio(light, fill) >= ratio(dark, fill) ? light : dark;
 }
 
 /// A bottom-sheet body with the reference's title row and close button.
