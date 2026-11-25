@@ -12,6 +12,12 @@ import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
 
 /// Phase 2C, KP 3: my bank details, saved with explicit consent. Only I see the full number.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 24; kit
+/// team.bank_details): the dark header with the back button and the
+/// encrypted pill, then either the saved details as one soft grey card with
+/// "Edit Bank Details" as the screen's one fade, or the form stack of kit
+/// fields with "Save Bank Details" (C10) and Cancel (C11).
 class BankDetailsScreen extends StatefulWidget {
   const BankDetailsScreen({super.key});
 
@@ -150,12 +156,11 @@ class _BankDetailsScreenState extends State<BankDetailsScreen> {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Scaffold(
-      backgroundColor: p.canvas,
+      backgroundColor: p.bg,
       body: Column(
         children: [
           TeamPageHeader(
             title: 'Bank Details',
-            subtitle: const Text('Saved securely for direct deposit payroll'),
             leading: TeamHeaderBack(
                 onPressed: () => Navigator.of(context).maybePop()),
             actions: const [
@@ -172,7 +177,7 @@ class _BankDetailsScreenState extends State<BankDetailsScreen> {
   }
 
   Widget _body() {
-    if (_loading) return const AppLoading();
+    if (_loading) return const AppLoading(label: 'Loading your bank details');
     if (_failure != null) {
       return AppError(message: _failure!.message, onRetry: _load);
     }
@@ -183,15 +188,16 @@ class _BankDetailsScreenState extends State<BankDetailsScreen> {
     final p = context.palette;
     final bank = _existing;
     if (bank == null) return _editView();
-    final text = Theme.of(context).textTheme;
     final account = bank.accountNumber.replaceAll(' ', '');
     final masked = account.length <= 4
         ? account
         : '•••• ${account.substring(account.length - 4)}';
     return ListView(
-      padding: EdgeInsets.fromLTRB(
-          RvmSpacing.md, RvmSpacing.md, RvmSpacing.md, RvmSpacing.xl),
+      padding: const EdgeInsets.all(RvmSpacing.s5),
       children: [
+        Text('Saved securely for direct deposit payroll',
+            style: RvmType.caption.copyWith(color: context.palette.textMuted)),
+        const SizedBox(height: RvmSpacing.md),
         TeamCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -200,13 +206,9 @@ class _BankDetailsScreenState extends State<BankDetailsScreen> {
                 children: [
                   TeamIconBadge(
                     icon: Icons.account_balance_rounded,
-                    color: p.primary,
-                    background: p.cardElevated,
-                    size: 42,
-                    iconSize: 20,
-                    radius: 13,
+                    color: p.text,
                   ),
-                  const SizedBox(width: 11),
+                  const SizedBox(width: RvmSpacing.s3),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -215,30 +217,32 @@ class _BankDetailsScreenState extends State<BankDetailsScreen> {
                           children: [
                             Flexible(
                               child: Text(bank.bankName,
-                                  maxLines: 1,
+                                  maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: text.titleSmall?.copyWith(
-                                      fontSize: 13.5,
-                                      fontWeight: FontWeight.w700)),
+                                  style: RvmType.body.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: p.text)),
                             ),
                             const SizedBox(width: 4),
                             Icon(Icons.verified_rounded,
-                                size: 14, color: p.success),
+                                size: 15, color: p.textMuted),
                           ],
                         ),
                         Text(bank.branchName ?? 'Branch not set',
-                            style: text.bodySmall?.copyWith(fontSize: 10)),
+                            style: RvmType.bodySm.copyWith(color: p.textMuted)),
                       ],
                     ),
                   ),
-                  if (bank.consentGivenAt != null)
+                  if (bank.consentGivenAt != null) ...[
+                    const SizedBox(width: RvmSpacing.sm),
                     const TeamPill(
                         label: 'Primary',
                         tone: TeamPillTone.success,
                         dense: true),
+                  ],
                 ],
               ),
-              const Divider(height: 24),
+              Divider(height: RvmSpacing.lg, color: p.border),
               _ReadOnlyField(
                 label: 'Account number',
                 value: _showAccount ? account : masked,
@@ -251,8 +255,8 @@ class _BankDetailsScreenState extends State<BankDetailsScreen> {
                       _showAccount
                           ? Icons.visibility_off_outlined
                           : Icons.visibility_outlined,
-                      size: 17),
-                  color: p.subtle,
+                      size: 18),
+                  color: p.textMuted,
                   visualDensity: VisualDensity.compact,
                 ),
               ),
@@ -277,112 +281,108 @@ class _BankDetailsScreenState extends State<BankDetailsScreen> {
 
   Widget _editView() {
     final p = context.palette;
-    final text = Theme.of(context).textTheme;
     final account = _account.text.replaceAll(' ', '');
+    final valid = isValidAccountNumber(account);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(
-          RvmSpacing.md, RvmSpacing.md, RvmSpacing.md, RvmSpacing.xl),
+      padding: const EdgeInsets.all(RvmSpacing.s5),
       children: [
-        _FieldCard(
+        Text('Saved securely for direct deposit payroll',
+            style: RvmType.caption.copyWith(color: context.palette.textMuted)),
+        const SizedBox(height: RvmSpacing.md),
+        TeamField(
           label: 'Bank name',
-          controller: _bank,
-          hint: 'State Bank of India',
+          child: TextField(
+            controller: _bank,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(hintText: 'State Bank of India'),
+          ),
         ),
-        const SizedBox(height: 10),
-        _FieldCard(
+        const SizedBox(height: RvmSpacing.s3),
+        TeamField(
           label: 'Branch',
-          controller: _branch,
-          hint: 'Faridabad Main Branch',
-          trailing: Text('Optional',
-              style: text.bodySmall?.copyWith(fontSize: 9, color: p.subtle)),
+          child: TextField(
+            controller: _branch,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              hintText: 'Faridabad Main Branch',
+              helperText: 'Optional',
+            ),
+          ),
         ),
-        const SizedBox(height: 10),
-        _FieldCard(
+        const SizedBox(height: RvmSpacing.s3),
+        TeamField(
           label: 'Account number',
-          controller: _account,
-          keyboard: TextInputType.number,
-          obscureText: !_showAccount,
-          focusedBorder: true,
-          formatters: [FilteringTextInputFormatter.digitsOnly],
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (isValidAccountNumber(account))
-                Row(
-                  children: [
-                    Icon(Icons.check_rounded, size: 11, color: p.success),
-                    const SizedBox(width: 3),
-                    Text('Valid format',
-                        style: text.labelSmall?.copyWith(
-                            fontSize: 8.5,
-                            color: p.success,
-                            fontWeight: FontWeight.w600)),
-                  ],
-                ),
-            ],
-          ),
-          suffix: IconButton(
-            onPressed: () => setState(() => _showAccount = !_showAccount),
-            icon: Icon(
-                _showAccount
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                size: 17),
-            color: p.subtle,
-            visualDensity: VisualDensity.compact,
+          child: TextField(
+            controller: _account,
+            keyboardType: TextInputType.number,
+            obscureText: !_showAccount,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: InputDecoration(
+              helperText: valid ? 'Valid format' : null,
+              suffixIcon: IconButton(
+                tooltip: _showAccount
+                    ? 'Hide account number'
+                    : 'Show account number',
+                onPressed: () => setState(() => _showAccount = !_showAccount),
+                icon: Icon(
+                    _showAccount
+                        ? Icons.visibility_off_outlined
+                        : Icons.visibility_outlined,
+                    size: 18),
+                color: p.textMuted,
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
           ),
         ),
-        const SizedBox(height: 10),
-        _FieldCard(
+        const SizedBox(height: RvmSpacing.s3),
+        TeamField(
           label: 'IFSC code',
-          controller: _ifsc,
-          hint: 'SBIN0010490',
-          uppercase: true,
-          trailing: const TeamPill(
-              label: 'SBI VERIFIED', tone: TeamPillTone.orange, dense: true),
-        ),
-        const SizedBox(height: 10),
-        _FieldCard(
-          label: 'UPI ID',
-          controller: _upi,
-          hint: '8946991002@ybl',
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Reimbursements',
-                  style:
-                      text.bodySmall?.copyWith(fontSize: 8.5, color: p.subtle)),
-              const SizedBox(width: 5),
-              const TeamPill(
-                  label: 'Instant', tone: TeamPillTone.neutral, dense: true),
-            ],
+          child: TextField(
+            controller: _ifsc,
+            textCapitalization: TextCapitalization.characters,
+            inputFormatters: [UpperCaseTextFormatter()],
+            decoration: const InputDecoration(hintText: 'SBIN0010490'),
           ),
         ),
-        const SizedBox(height: 10),
-        _FieldCard(
+        const SizedBox(height: RvmSpacing.s3),
+        TeamField(
+          label: 'UPI ID',
+          child: TextField(
+            controller: _upi,
+            decoration: const InputDecoration(
+              hintText: '8946991002@ybl',
+              helperText: 'Reimbursements',
+            ),
+          ),
+        ),
+        const SizedBox(height: RvmSpacing.s3),
+        TeamField(
           label: 'Type full name to consent',
-          controller: _consentName,
-          hint: 'Your full name',
+          child: TextField(
+            controller: _consentName,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(hintText: 'Your full name'),
+          ),
         ),
         const SizedBox(height: RvmSpacing.md),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(Icons.lock_outline_rounded, size: 14, color: p.muted),
-            const SizedBox(width: 7),
+            Icon(Icons.lock_outline_rounded, size: 15, color: p.textMuted),
+            const SizedBox(width: RvmSpacing.sm),
             Expanded(
               child: Text.rich(
                 TextSpan(
-                  style: text.bodySmall
-                      ?.copyWith(fontSize: 9.5, height: 1.5, color: p.muted),
+                  style: RvmType.caption.copyWith(color: p.textMuted),
                   children: [
-                    TextSpan(text: 'I authorize '),
+                    const TextSpan(text: 'I authorize '),
                     TextSpan(
                       text: 'Team RVM',
                       style:
-                          TextStyle(fontWeight: FontWeight.w700, color: p.ink),
+                          TextStyle(fontWeight: FontWeight.w700, color: p.text),
                     ),
-                    TextSpan(
+                    const TextSpan(
                       text:
                           ' to securely store and use these bank details for payroll and statutory disbursements under banking compliance standards.',
                     ),
@@ -401,9 +401,11 @@ class _BankDetailsScreenState extends State<BankDetailsScreen> {
         ),
         if (_existing != null) ...[
           const SizedBox(height: RvmSpacing.sm),
-          TextButton(
-            onPressed: _saving ? null : _cancelEditing,
-            child: const Text('Cancel'),
+          Center(
+            child: TeamTextButton(
+              label: 'Cancel',
+              onPressed: _saving ? null : _cancelEditing,
+            ),
           ),
         ],
       ],
@@ -425,7 +427,6 @@ class _ReadOnlyField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final text = Theme.of(context).textTheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
@@ -436,12 +437,12 @@ class _ReadOnlyField extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(label.toUpperCase(),
-                    style: text.labelSmall?.copyWith(
-                        fontSize: 8, letterSpacing: 0.7, color: p.subtle)),
+                    style: RvmType.caption.copyWith(color: p.textMuted)),
                 const SizedBox(height: 3),
                 Text(value,
-                    style: text.titleSmall?.copyWith(
-                      fontSize: 12,
+                    style: RvmType.bodySm.copyWith(
+                      color: p.text,
+                      fontWeight: FontWeight.w700,
                       letterSpacing: 0.6,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     )),
@@ -449,102 +450,6 @@ class _ReadOnlyField extends StatelessWidget {
             ),
           ),
           if (trailing != null) trailing!,
-        ],
-      ),
-    );
-  }
-}
-
-/// A white field card with a tiny uppercase label above the value, matching
-/// the bank-details reference.
-class _FieldCard extends StatelessWidget {
-  const _FieldCard({
-    required this.label,
-    required this.controller,
-    this.hint,
-    this.keyboard,
-    this.obscureText = false,
-    this.uppercase = false,
-    this.focusedBorder = false,
-    this.trailing,
-    this.suffix,
-    this.formatters,
-  });
-
-  final String label;
-  final TextEditingController controller;
-  final String? hint;
-  final TextInputType? keyboard;
-  final bool obscureText;
-  final bool uppercase;
-  final bool focusedBorder;
-  final Widget? trailing;
-  final Widget? suffix;
-  final List<TextInputFormatter>? formatters;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final text = Theme.of(context).textTheme;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(13, 10, 10, 4),
-      decoration: BoxDecoration(
-        color: p.card,
-        borderRadius: BorderRadius.circular(RvmRadii.md),
-        border: Border.all(
-            color: focusedBorder ? p.primary : p.line,
-            width: focusedBorder ? 1.2 : 1),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(label.toUpperCase(),
-                    style: text.labelSmall?.copyWith(
-                        fontSize: 8.5,
-                        letterSpacing: 0.7,
-                        color: p.subtle,
-                        fontWeight: FontWeight.w600)),
-              ),
-              if (trailing != null) trailing!,
-            ],
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  keyboardType: keyboard,
-                  obscureText: obscureText,
-                  textCapitalization: uppercase
-                      ? TextCapitalization.characters
-                      : TextCapitalization.none,
-                  inputFormatters: [
-                    if (uppercase) UpperCaseTextFormatter(),
-                    ...?formatters,
-                  ],
-                  style: text.titleSmall
-                      ?.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
-                  decoration: InputDecoration(
-                    hintText: hint,
-                    hintStyle: text.titleSmall?.copyWith(
-                        fontSize: 13,
-                        color: p.subtle,
-                        fontWeight: FontWeight.w400),
-                    isDense: true,
-                    filled: false,
-                    contentPadding: const EdgeInsets.only(top: 2, bottom: 7),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                  ),
-                ),
-              ),
-              if (suffix != null) suffix!,
-            ],
-          ),
         ],
       ),
     );
