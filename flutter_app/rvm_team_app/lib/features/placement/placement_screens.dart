@@ -12,6 +12,14 @@ import '../../widgets/team_kit.dart';
 import '../stage2/stage2_shared.dart';
 
 /// `/placement` — today's company follow-ups and the proof queue (#56).
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 30; kit
+/// team.placement_home): the shell app bar "Placement", the company
+/// follow-ups and the proof queue in the order the screen already shows
+/// them, "Refresh" as the kit's outline pill after them (it was an app-bar
+/// icon). The kit draws one "Call" fade; today's list can hold several
+/// follow-ups, so each card's "Call" is an outline pill and the screen has
+/// no fade (one fade per screen). Faults keep their real words and handlers.
 class PlacementHomeScreen extends StatefulWidget {
   const PlacementHomeScreen({super.key});
   @override
@@ -48,21 +56,13 @@ class _PlacementHomeScreenState extends State<PlacementHomeScreen> {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Scaffold(
-      backgroundColor: p.canvas,
-      appBar: AppBar(
-        title: const Text('Placement'),
-        actions: [
-          IconButton(
-              tooltip: 'Refresh',
-              onPressed: _load,
-              icon: const Icon(Icons.refresh_rounded)),
-        ],
-      ),
+      backgroundColor: p.bg,
+      appBar: AppBar(title: const Text('Placement')),
       body: FutureBuilder<(List<PlacementFollowup>, List<PlacementVerification>)>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const AppLoading();
+            return const AppLoading(label: 'Loading placement…');
           }
           if (snapshot.hasError) {
             return stage2Failure(
@@ -71,69 +71,90 @@ class _PlacementHomeScreenState extends State<PlacementHomeScreen> {
           }
           final (follows, tasks) = snapshot.data!;
           return ListView(
-            padding: const EdgeInsets.all(RvmSpacing.md),
+            padding: const EdgeInsets.all(RvmSpacing.s5),
             children: [
               Stage2Section(title: 'Company follow-ups today', children: [
-                if (follows.isEmpty) TeamCard(child: Text('No company call today.')),
-                for (final f in follows)
-                  TeamCard(
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(f.companyName ?? 'Company',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleSmall
-                                      ?.copyWith(fontWeight: FontWeight.w700)),
-                              Text('${f.phoneMasked ?? 'masked'} · ${f.status ?? 'open'}'),
-                              if (f.latestRemark != null)
-                                Text('“${f.latestRemark}”',
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context).textTheme.bodySmall),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                            tooltip: 'Call',
-                            onPressed: () => _call(f),
-                            icon: Icon(Icons.call_outlined, color: p.primary)),
-                      ],
-                    ),
-                  ),
+                if (follows.isEmpty)
+                  TeamCard(child: Text('No company call today.'))
+                else
+                  for (final f in follows) _followUp(f),
               ]),
-              const SizedBox(height: RvmSpacing.lg),
+              const SizedBox(height: RvmSpacing.md),
               Stage2Section(title: 'Proof checks', children: [
-                if (tasks.isEmpty) TeamCard(child: Text('No proof is waiting.')),
-                for (final t in tasks)
-                  TeamCard(
-                    onTap: () => context
-                        .push('/placement/verify/${t.id}')
-                        .then((_) => _load()),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(t.studentName ?? 'Student',
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w700)),
-                        Text('${t.company ?? ''} · ${t.role ?? ''} · ${t.source}'),
-                        Text(
-                            '${t.ageDays} days old'
-                            '${t.flagged ? ' · flagged' : ''}'
-                            '${t.hasProof ? ' · proof attached' : ''}',
-                            style: Theme.of(context).textTheme.bodySmall),
-                      ],
-                    ),
-                  ),
+                if (tasks.isEmpty)
+                  TeamCard(child: Text('No proof is waiting.'))
+                else
+                  for (final t in tasks) _proof(t),
               ]),
+              const SizedBox(height: RvmSpacing.md),
+              TeamOutlineButton(
+                label: 'Refresh',
+                icon: Icons.refresh_rounded,
+                block: true,
+                onPressed: _load,
+              ),
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _followUp(PlacementFollowup f) {
+    final p = context.palette;
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(f.companyName ?? 'Company',
+                    style: RvmType.h3.copyWith(color: p.text)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text('${f.phoneMasked ?? 'masked'} · ${f.status ?? 'open'}',
+              style: RvmType.bodySm.copyWith(color: p.textMuted)),
+          if (f.latestRemark != null) ...[
+            const SizedBox(height: RvmSpacing.xs),
+            Text('“${f.latestRemark}”',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: RvmType.bodySm.copyWith(color: p.textMuted)),
+          ],
+          const SizedBox(height: RvmSpacing.s3),
+          TeamOutlineButton(
+            label: 'Call',
+            icon: Icons.call_outlined,
+            block: true,
+            onPressed: () => _call(f),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _proof(PlacementVerification t) {
+    final p = context.palette;
+    return TeamCard(
+      onTap: () =>
+          context.push('/placement/verify/${t.id}').then((_) => _load()),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(t.studentName ?? 'Student',
+              style: RvmType.h3.copyWith(color: p.text)),
+          const SizedBox(height: 4),
+          Text('${t.company ?? ''} · ${t.role ?? ''} · ${t.source}',
+              style: RvmType.bodySm.copyWith(color: p.textMuted)),
+          Text(
+              '${t.ageDays} days old'
+              '${t.flagged ? ' · flagged' : ''}'
+              '${t.hasProof ? ' · proof attached' : ''}',
+              style: RvmType.bodySm.copyWith(color: p.textMuted)),
+        ],
       ),
     );
   }
@@ -201,6 +222,7 @@ class _CompanyOutcomeSheetState extends State<_CompanyOutcomeSheet> {
           Text('Company call', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
+            isExpanded: true,
             initialValue: _outcome,
             decoration: const InputDecoration(labelText: 'Outcome'),
             items: const [
@@ -210,6 +232,7 @@ class _CompanyOutcomeSheetState extends State<_CompanyOutcomeSheet> {
             onChanged: (v) => setState(() => _outcome = v!),
           ),
           DropdownButtonFormField<String>(
+            isExpanded: true,
             initialValue: _status,
             decoration: const InputDecoration(labelText: 'Status'),
             items: const [
@@ -221,6 +244,7 @@ class _CompanyOutcomeSheetState extends State<_CompanyOutcomeSheet> {
           ),
           if (_status == 'in_progress') ...[
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: _state,
               decoration: const InputDecoration(labelText: 'In-progress state'),
               items: const [
@@ -276,6 +300,13 @@ class _CompanyOutcomeSheetState extends State<_CompanyOutcomeSheet> {
 }
 
 /// `/placement/verify/:id` — proof detail, calls and the decision (#56).
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 30; kit
+/// team.placement_verify): the shell app bar "Proof check", the student's
+/// proof as one kit card, then the kit's stacked actions — "Call student"
+/// and "Call company" outline pills, "Approve" the one orange fade and
+/// "Reject" the crimson-outline pill. Same handlers, same words; a failed
+/// load is the kit's error state with Retry.
 class PlacementVerifyScreen extends StatefulWidget {
   const PlacementVerifyScreen({super.key, required this.id});
   final String id;
@@ -287,6 +318,7 @@ class _PlacementVerifyScreenState extends State<PlacementVerifyScreen> {
   PlacementVerification? _task;
   bool _busy = false;
   String? _message;
+  Failure? _failure;
 
   @override
   void initState() {
@@ -295,6 +327,7 @@ class _PlacementVerifyScreenState extends State<PlacementVerifyScreen> {
   }
 
   Future<void> _load() async {
+    setState(() => _failure = null);
     try {
       final rows = await stage2Repository().verifications(status: 'pending');
       final flagged = await stage2Repository().verifications(status: 'flagged');
@@ -304,95 +337,104 @@ class _PlacementVerifyScreenState extends State<PlacementVerifyScreen> {
         setState(() => _task = all.where((t) => t.id == widget.id).firstOrNull);
       }
     } on Failure catch (failure) {
-      if (mounted) setState(() => _message = failure.message);
+      if (mounted) setState(() => _failure = failure);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final task = _task;
     return Scaffold(
+      backgroundColor: p.bg,
       appBar: AppBar(title: const Text('Proof check')),
-      body: task == null
-          ? const AppLoading()
-          : ListView(
-              padding: const EdgeInsets.all(RvmSpacing.md),
-              children: [
-                TeamCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(task.studentName ?? 'Student',
-                          style: Theme.of(context).textTheme.titleLarge),
-                      Text('${task.company ?? ''} · ${task.role ?? ''}'),
-                      Text('Source: ${task.source} · ${task.ageDays} days'),
-                      if (task.flagged)
-                        Text('Flagged: older than 14 days',
-                            style: TextStyle(
-                                color: Theme.of(context).colorScheme.error)),
-                      if (task.hasProof)
-                        TextButton.icon(
-                          onPressed: () async {
-                            try {
-                              final url = task.proofUrl?.isNotEmpty == true
-                                  ? task.proofUrl!
-                                  : await stage2Repository()
-                                      .placementProofUrl(task.id);
-                              if (mounted) {
-                                await launchUrl(Uri.parse(url),
-                                    mode: LaunchMode.externalApplication);
-                              }
-                            } on Failure catch (f) {
-                              if (mounted) setState(() => _message = f.message);
-                            }
-                          },
-                          icon: const Icon(Icons.open_in_new, size: 16),
-                          label: const Text('Open proof'),
-                        )
-                      else
-                        Text('No proof from the student'),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: RvmSpacing.md),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: _busy
-                            ? null
-                            : () => _call(kind: 'student', outcome: 'confirmed'),
-                        child: const Text('Call student'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: _busy
-                            ? null
-                            : () => _call(kind: 'company', outcome: 'confirmed'),
-                        child: const Text('Call company'),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: RvmSpacing.md),
-                FilledButton(
-                  onPressed: _busy ? null : () => _decide(true),
-                  child: const Text('Approve'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: _busy ? null : () => _decide(false),
-                  child: const Text('Reject'),
-                ),
-                if (_message != null) ...[
-                  const SizedBox(height: 12),
-                  Text(_message!),
-                ],
-              ],
-            ),
+      body: _failure != null
+          ? stage2Failure(_failure, onRetry: _load)
+          : task == null
+              ? const AppLoading(label: 'Loading the proof…')
+              : _body(task),
     );
+  }
+
+  Widget _body(PlacementVerification task) {
+    final p = context.palette;
+    return ListView(
+      padding: const EdgeInsets.all(RvmSpacing.s5),
+      children: [
+        TeamCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(task.studentName ?? 'Student',
+                  style: RvmType.h2.copyWith(color: p.text)),
+              const SizedBox(height: 4),
+              Text('${task.company ?? ''} · ${task.role ?? ''}',
+                  style: RvmType.bodySm.copyWith(color: p.textMuted)),
+              Text('Source: ${task.source} · ${task.ageDays} days',
+                  style: RvmType.bodySm.copyWith(color: p.textMuted)),
+              if (task.flagged) ...[
+                const SizedBox(height: RvmSpacing.xs),
+                Text('Flagged: older than 14 days',
+                    style: RvmType.bodySm.copyWith(color: p.danger)),
+              ],
+              const SizedBox(height: RvmSpacing.xs),
+              if (task.hasProof)
+                TeamTextButton(
+                  label: 'Open proof',
+                  icon: Icons.open_in_new,
+                  onPressed: () => _openProof(task),
+                )
+              else
+                Text('No proof from the student',
+                    style: RvmType.bodySm.copyWith(color: p.textMuted)),
+            ],
+          ),
+        ),
+        const SizedBox(height: RvmSpacing.md),
+        TeamOutlineButton(
+          label: 'Call student',
+          block: true,
+          onPressed:
+              _busy ? null : () => _call(kind: 'student', outcome: 'confirmed'),
+        ),
+        const SizedBox(height: RvmSpacing.s3),
+        TeamOutlineButton(
+          label: 'Call company',
+          block: true,
+          onPressed:
+              _busy ? null : () => _call(kind: 'company', outcome: 'confirmed'),
+        ),
+        const SizedBox(height: RvmSpacing.s3),
+        TeamFadeButton(
+          label: 'Approve',
+          block: true,
+          onPressed: _busy ? null : () => _decide(true),
+        ),
+        const SizedBox(height: RvmSpacing.s3),
+        TeamDangerOutlineButton(
+          label: 'Reject',
+          block: true,
+          onPressed: _busy ? null : () => _decide(false),
+        ),
+        if (_message != null) ...[
+          const SizedBox(height: RvmSpacing.s3),
+          Text(_message!),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _openProof(PlacementVerification task) async {
+    try {
+      final url = task.proofUrl?.isNotEmpty == true
+          ? task.proofUrl!
+          : await stage2Repository().placementProofUrl(task.id);
+      if (mounted) {
+        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      }
+    } on Failure catch (f) {
+      if (mounted) setState(() => _message = f.message);
+    }
   }
 
   Future<void> _call({required String kind, required String outcome}) async {
@@ -443,13 +485,39 @@ class _PlacementVerifyScreenState extends State<PlacementVerifyScreen> {
   }
 
   Future<String?> _note(BuildContext context) async {
-    final c = TextEditingController();
     final out = await showTeamDialog<String>(
       context: context,
-      builder: (_) => AlertDialog(
+      builder: (_) => const _NoteDialog(),
+    );
+    return out != null && out.length >= 3 ? out : null;
+  }
+}
+
+/// The decision's note, at least three letters. Its field lives here, in its
+/// own StatefulWidget, so the dialog's closing fade never draws a disposed
+/// controller (the #6dfeda0 pattern, team_app #156 review of step 30). It
+/// gives back the trimmed words, or nothing on Cancel.
+class _NoteDialog extends StatefulWidget {
+  const _NoteDialog();
+
+  @override
+  State<_NoteDialog> createState() => _NoteDialogState();
+}
+
+class _NoteDialogState extends State<_NoteDialog> {
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
         title: const Text('Add a note'),
         content: TextField(
-            controller: c,
+            controller: _note,
             autofocus: true,
             decoration: const InputDecoration(labelText: 'Note (required)')),
         actions: [
@@ -457,12 +525,8 @@ class _PlacementVerifyScreenState extends State<PlacementVerifyScreen> {
               onPressed: () => Navigator.of(context).pop(),
               child: const Text('Cancel')),
           FilledButton(
-              onPressed: () => Navigator.of(context).pop(c.text.trim()),
+              onPressed: () => Navigator.of(context).pop(_note.text.trim()),
               child: const Text('Save')),
         ],
-      ),
-    );
-    c.dispose();
-    return out != null && out.length >= 3 ? out : null;
-  }
+      );
 }
