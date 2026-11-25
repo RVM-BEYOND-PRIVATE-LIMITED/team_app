@@ -9,6 +9,12 @@
 // never a spinner; the access error with "Try again" as the fade and "Sign
 // out" as the danger outline; the device gate in the kit's state; nothing
 // of a tab ever under the bar; and the CRM tab without a back arrow.
+//
+// Added by the #156 review: the kit's 22 px icons, and the open icon
+// crossfading to its selected form with the colours (at once under reduce
+// motion) instead of swapping in one frame. The labels' 10 px floor and
+// the 48 px targets with the real role tab sets are checked in the real
+// fonts (real_fonts/tab_bar_fit_issue156_test).
 
 import 'dart:async';
 
@@ -220,6 +226,52 @@ void main() {
           closeTo(tester.getCenter(find.text('Wall')).dx, 1));
       expect(tester.widget<Text>(find.text('Wall')).style!.color,
           RvmPalette.light.primary);
+    });
+
+    testWidgets("the icons are the kit's 22 px", (tester) async {
+      await pumpBar(tester);
+      for (final icon in [Icons.home, Icons.forum_outlined]) {
+        expect(
+            tester.widget<Icon>(find.byIcon(icon)).size, TeamTabBar.iconSize);
+        expect(tester.getSize(find.byIcon(icon)), const Size.square(22));
+      }
+    });
+
+    testWidgets('the icons crossfade with the colours in 200 ms',
+        (tester) async {
+      await pumpBar(tester);
+      await tester.tap(find.text('Wall'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      // On the way: both of Wall's icons, the outline fading out as the
+      // filled one fades in, and Home's the other way.
+      for (final (closed, open) in [
+        (Icons.forum_outlined, Icons.forum),
+        (Icons.home_outlined, Icons.home),
+      ]) {
+        final fading = tester.widget<Icon>(find.byIcon(closed)).color!.a;
+        final showing = tester.widget<Icon>(find.byIcon(open)).color!.a;
+        expect(fading, inExclusiveRange(0, 1));
+        expect(showing, inExclusiveRange(0, 1));
+        expect(fading + showing, closeTo(1, 0.001));
+      }
+      await tester.pump(const Duration(milliseconds: 120));
+      // At rest: one icon each.
+      expect(find.byIcon(Icons.forum), findsOneWidget);
+      expect(find.byIcon(Icons.forum_outlined), findsNothing);
+      expect(tester.widget<Icon>(find.byIcon(Icons.forum)).color,
+          RvmPalette.light.primary);
+      expect(find.byIcon(Icons.home_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.home), findsNothing);
+    });
+
+    testWidgets('reduce motion: the icon changes at once', (tester) async {
+      await pumpBar(tester, reduced: true);
+      await tester.tap(find.text('Wall'));
+      await tester.pump();
+      expect(find.byIcon(Icons.forum), findsOneWidget);
+      expect(find.byIcon(Icons.forum_outlined), findsNothing);
+      expect(find.byIcon(Icons.home_outlined), findsOneWidget);
     });
 
     testWidgets('a press scales the tab to 0.97; not under reduce motion',
