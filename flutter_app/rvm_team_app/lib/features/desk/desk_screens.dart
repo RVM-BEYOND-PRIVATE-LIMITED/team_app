@@ -5,9 +5,16 @@ import 'package:flutter/material.dart';
 import '../../domain/team_stage2_models.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
+import '../stage2/stage2_kit.dart';
 import '../stage2/stage2_shared.dart';
 
 /// `/desk` — the student desk queues (#56).
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 28; kit
+/// team.desk_home): the app bar "Student desk", then the queues as rows in
+/// one card (C02: the queue, its count at the end in the kit's h3, "Not
+/// available yet" under a queue that does not open), then "Refresh" as the
+/// outline pill (C01; it was an icon in the app bar). No fade.
 class DeskHomeScreen extends StatefulWidget {
   const DeskHomeScreen({super.key});
   @override
@@ -23,73 +30,61 @@ class _DeskHomeScreenState extends State<DeskHomeScreen> {
     _load();
   }
 
-  void _load() => setState(() => _future = stage2Repository().deskCounts());
+  Future<List<DeskQueue>>? _load() {
+    setState(() {
+      _future = stage2Repository().deskCounts();
+    });
+    return _future;
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     return Scaffold(
-      backgroundColor: p.canvas,
-      appBar: AppBar(
-        title: const Text('Student desk'),
-        actions: [
-          IconButton(
-              tooltip: 'Refresh',
-              onPressed: _load,
-              icon: const Icon(Icons.refresh_rounded)),
-        ],
-      ),
+      backgroundColor: p.bg,
+      appBar: AppBar(title: const Text('Student desk')),
       body: FutureBuilder<List<DeskQueue>>(
         future: _future,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const AppLoading();
-          }
-          if (snapshot.hasError) {
-            return stage2Failure(
+          final loading = snapshot.connectionState == ConnectionState.waiting;
+          final Widget content;
+          if (loading && !snapshot.hasData) {
+            content = const AppLoading(label: 'Loading the desk queues…');
+          } else if (snapshot.hasError) {
+            content = stage2Failure(
                 snapshot.error is Failure ? snapshot.error as Failure : null,
                 onRetry: _load);
-          }
-          final counts = snapshot.data ?? const [];
-          if (counts.isEmpty) return stage2Empty('Nothing in the desk queues.');
-          return ListView.separated(
-            padding: const EdgeInsets.all(RvmSpacing.md),
-            itemCount: counts.length,
-            separatorBuilder: (_, __) => const SizedBox(height: RvmSpacing.sm),
-            itemBuilder: (_, i) {
-              final q = counts[i];
-              return TeamCard(
-                onTap: q.available ? () => _open(q.key) : null,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(q.label,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleSmall
-                                  ?.copyWith(fontWeight: FontWeight.w700)),
-                          if (!q.available)
-                            Text('Not available yet',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(color: p.muted)),
-                        ],
+          } else {
+            final counts = snapshot.data ?? const <DeskQueue>[];
+            content = counts.isEmpty
+                ? stage2Empty('Nothing in the desk queues.')
+                : TeamListCard(rows: [
+                    for (final q in counts)
+                      TeamListRow(
+                        title: q.label,
+                        subtitle: q.available ? null : 'Not available yet',
+                        onTap: q.available ? () => _open(q.key) : null,
+                        trailing: Stage2Count(q.count, opens: q.available),
                       ),
-                    ),
-                    Text('${q.count}',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w700)),
-                    const Icon(Icons.chevron_right),
-                  ],
+                  ]);
+          }
+          return RefreshIndicator(
+            onRefresh: () => stage2Pull(_load),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: stage2BodyPadding,
+              children: [
+                content,
+                stage2Gap,
+                TeamOutlineButton(
+                  label: 'Refresh',
+                  icon: Icons.refresh_rounded,
+                  block: true,
+                  busy: loading && snapshot.hasData,
+                  onPressed: _load,
                 ),
-              );
-            },
+              ],
+            ),
           );
         },
       ),
@@ -100,8 +95,8 @@ class _DeskHomeScreenState extends State<DeskHomeScreen> {
     switch (key) {
       case 'paid_number_not_linked':
       case 'number_not_linked':
-        Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const LinkPhoneScreen()));
+        Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const LinkPhoneScreen()));
       case 'phone_change_requests':
       case 'phone_changes':
         Navigator.of(context).push(
@@ -111,8 +106,8 @@ class _DeskHomeScreenState extends State<DeskHomeScreen> {
         Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => const ViewRequestsScreen()));
       case 'fee_plan_pending':
-        Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const FeePlanScreen()));
+        Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => const FeePlanScreen()));
       default:
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('This queue opens on the Scheduler web.')));
@@ -121,6 +116,15 @@ class _DeskHomeScreenState extends State<DeskHomeScreen> {
 }
 
 /// `/desk/link` — find an admission and link the student's number (#56 item 3).
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 28; kit
+/// team.link_phone): the app bar "Link a phone", then the kit's order: the
+/// search field (C01), "Find admission" as the outline pill (C02), the
+/// admissions found as rows in one card, the chosen one marked, the two
+/// number fields (C03, C04: labels above the boxes), the message in
+/// crimson, then "Link this phone" as the screen's one fade (C05). The
+/// requests waiting to be linked (added after the kit's inventory) stay
+/// first, as rows in one card under their h3.
 class LinkPhoneScreen extends StatefulWidget {
   const LinkPhoneScreen({super.key});
   @override
@@ -155,74 +159,110 @@ class _LinkPhoneScreenState extends State<LinkPhoneScreen> {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Scaffold(
+      backgroundColor: p.bg,
       appBar: AppBar(title: const Text('Link a phone')),
       body: ListView(
-        padding: const EdgeInsets.all(RvmSpacing.md),
+        padding: stage2BodyPadding,
         children: [
           FutureBuilder<List<LinkRequest>>(
             future: _requests,
             builder: (context, snapshot) {
               final requests = snapshot.data ?? const <LinkRequest>[];
               if (requests.isEmpty) return const SizedBox.shrink();
-              return Stage2Section(title: 'Waiting to be linked', children: [
-                for (final r in requests)
-                  TeamCard(
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(r.studentName),
-                      subtitle: Text(
-                          '${r.admissionNumber}${r.phoneMasked == null ? '' : ' · ${r.phoneMasked}'}'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () {
-                        _search.text = r.admissionNumber;
-                        _find();
-                      },
-                    ),
-                  ),
-              ]);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: RvmSpacing.md),
+                child: Stage2Section(title: 'Waiting to be linked', children: [
+                  TeamListCard(rows: [
+                    for (final r in requests)
+                      TeamListRow(
+                        title: r.studentName,
+                        subtitle: '${r.admissionNumber}'
+                            '${r.phoneMasked == null ? '' : ' · ${r.phoneMasked}'}',
+                        onTap: () {
+                          _search.text = r.admissionNumber;
+                          _find();
+                        },
+                      ),
+                  ]),
+                ]),
+              );
             },
           ),
-          const SizedBox(height: RvmSpacing.md),
-          TextField(
-            controller: _search,
-            decoration: const InputDecoration(
-                labelText: 'Name, admission number or phone'),
-            onSubmitted: (_) => _find(),
+          // C01.
+          TeamField(
+            label: 'Name, admission number or phone',
+            child: TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _find(),
+            ),
           ),
-          const SizedBox(height: 8),
-          OutlinedButton(onPressed: _find, child: const Text('Find admission')),
-          if (_candidates != null) ...[
-            const SizedBox(height: RvmSpacing.md),
-            for (final c in _candidates!)
-              ListTile(
-                onTap: () => setState(() => _picked = c),
-                leading: Icon(_picked == c
-                    ? Icons.radio_button_checked
-                    : Icons.radio_button_unchecked),
-                title: Text(c.name),
-                subtitle: Text(
-                    '${c.admissionNumber} · ${c.course}${c.batch.isEmpty ? '' : ' · ${c.batch}'}'
-                    '${c.phoneMasked == null ? '' : ' · ${c.phoneMasked}'}'),
-              ),
+          const SizedBox(height: RvmSpacing.s3),
+          // C02.
+          TeamOutlineButton(
+            label: 'Find admission',
+            icon: Icons.search_rounded,
+            block: true,
+            onPressed: _find,
+          ),
+          if (_candidates != null && _candidates!.isNotEmpty) ...[
+            stage2Gap,
+            TeamListCard(rows: [
+              for (final c in _candidates!)
+                TeamListRow(
+                  title: c.name,
+                  subtitle:
+                      '${c.admissionNumber} · ${c.course}${c.batch.isEmpty ? '' : ' · ${c.batch}'}'
+                      '${c.phoneMasked == null ? '' : ' · ${c.phoneMasked}'}',
+                  onTap: () => setState(() => _picked = c),
+                  // A radio in a group: read as checked or not checked
+                  // (merged into the row's button).
+                  trailing: Semantics(
+                    inMutuallyExclusiveGroup: true,
+                    checked: _picked == c,
+                    child: Icon(
+                      _picked == c
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      size: RvmSize.iconMd,
+                      color: _picked == c ? p.text : p.textMuted,
+                    ),
+                  ),
+                ),
+            ]),
           ],
-          const SizedBox(height: RvmSpacing.md),
-          TextField(
-            controller: _phone,
-            keyboardType: TextInputType.phone,
-            maxLength: 16,
-            decoration: const InputDecoration(labelText: 'Student number'),
+          stage2Gap,
+          // C03, C04.
+          TeamField(
+            label: 'Student number',
+            child: TextField(
+              controller: _phone,
+              keyboardType: TextInputType.phone,
+              maxLength: 16,
+              buildCounter: TeamField.limitCounter,
+            ),
           ),
-          TextField(
-            controller: _phone2,
-            keyboardType: TextInputType.phone,
-            maxLength: 16,
-            decoration: const InputDecoration(labelText: 'Enter it again'),
+          const SizedBox(height: RvmSpacing.s3),
+          TeamField(
+            label: 'Enter it again',
+            child: TextField(
+              controller: _phone2,
+              keyboardType: TextInputType.phone,
+              maxLength: 16,
+              buildCounter: TeamField.limitCounter,
+            ),
           ),
-          if (_error != null) Text(_error!, style: TextStyle(color: p.danger)),
-          const SizedBox(height: RvmSpacing.md),
-          FilledButton(
+          if (_error != null) ...[
+            const SizedBox(height: RvmSpacing.s3),
+            Text(_error!, style: RvmType.bodySm.copyWith(color: p.danger)),
+          ],
+          stage2Gap,
+          // C05: the one fade.
+          TeamFadeButton(
+            label: _busy ? 'Linking…' : 'Link this phone',
+            icon: Icons.link_rounded,
+            block: true,
             onPressed: _busy || _picked == null ? null : _link,
-            child: Text(_busy ? 'Linking…' : 'Link this phone'),
           ),
         ],
       ),
@@ -260,8 +300,8 @@ class _LinkPhoneScreenState extends State<LinkPhoneScreen> {
           reason: 'Linked from the Team app',
           key: 'link-${DateTime.now().microsecondsSinceEpoch}');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Phone linked.')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Phone linked.')));
         Navigator.of(context).pop();
       }
     } on Failure catch (failure) {
@@ -272,7 +312,71 @@ class _LinkPhoneScreenState extends State<LinkPhoneScreen> {
   }
 }
 
+/// A request in a kit card: the student (Inter 15/700), the muted line,
+/// then the two decisions side by side (stacked when a label would not fit
+/// its half): the dark pill and the outline pill. The kit draws the first
+/// as the fade (team.phone_changes C01, team.view_requests C01), but these
+/// screens list many requests and README rule 1 keeps one fade per screen,
+/// so every request's yes is the dark pill.
+class _RequestCard extends StatelessWidget {
+  const _RequestCard({
+    required this.title,
+    required this.line,
+    required this.yes,
+    required this.onYes,
+    required this.onNo,
+  });
+
+  final String title;
+  final String line;
+  final String yes;
+  final VoidCallback onYes;
+  final VoidCallback onNo;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TeamFitText(title,
+              style: RvmType.body
+                  .copyWith(fontWeight: FontWeight.w700, color: p.text)),
+          TeamFitText(line, style: RvmType.bodySm.copyWith(color: p.textMuted)),
+          const SizedBox(height: RvmSpacing.s3),
+          TeamButtonPair(
+            size: TeamButtonSize.md,
+            labels: [(label: yes, icon: null), (label: 'Refuse', icon: null)],
+            builder: (paired) => [
+              TeamDarkButton(
+                label: yes,
+                size: TeamButtonSize.md,
+                block: true,
+                horizontalPadding: paired ? teamButtonPairedPadding : null,
+                onPressed: onYes,
+              ),
+              TeamOutlineButton(
+                label: 'Refuse',
+                size: TeamButtonSize.md,
+                block: true,
+                horizontalPadding: paired ? teamButtonPairedPadding : null,
+                onPressed: onNo,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// `/desk/phone-changes` — approve or refuse with a note (#56 item 4).
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 28; kit
+/// team.phone_changes): the app bar, then each request as a kit card with
+/// Approve (C01) and Refuse (C02). The note is asked in the kit dialog,
+/// which owns its field (#6dfeda0). A pull reloads.
 class PhoneChangesScreen extends StatefulWidget {
   const PhoneChangesScreen({super.key});
   @override
@@ -288,16 +392,23 @@ class _PhoneChangesScreenState extends State<PhoneChangesScreen> {
     _load();
   }
 
-  void _load() => setState(() => _future = stage2Repository().phoneChanges());
+  Future<List<PhoneChangeRequest>>? _load() {
+    setState(() {
+      _future = stage2Repository().phoneChanges();
+    });
+    return _future;
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
+        backgroundColor: context.palette.bg,
         appBar: AppBar(title: const Text('Phone changes')),
         body: FutureBuilder<List<PhoneChangeRequest>>(
           future: _future,
           builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const AppLoading();
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData) {
+              return const AppLoading(label: 'Loading phone changes…');
             }
             if (snapshot.hasError) {
               return stage2Failure(
@@ -305,39 +416,26 @@ class _PhoneChangesScreenState extends State<PhoneChangesScreen> {
                   onRetry: _load);
             }
             final rows = snapshot.data ?? const [];
-            if (rows.isEmpty) return stage2Empty('No phone change requests.');
-            return ListView.separated(
-              padding: const EdgeInsets.all(RvmSpacing.md),
-              itemCount: rows.length,
-              separatorBuilder: (_, __) => const SizedBox(height: RvmSpacing.sm),
-              itemBuilder: (_, i) {
-                final r = rows[i];
-                return TeamCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(r.studentName,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w700)),
-                      Text('${r.oldMasked ?? 'old'} → ${r.newMasked ?? 'new number'}'),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          FilledButton(
-                              onPressed: () => _decide(r, true),
-                              child: const Text('Approve')),
-                          const SizedBox(width: 8),
-                          OutlinedButton(
-                              onPressed: () => _decide(r, false),
-                              child: const Text('Refuse')),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              },
+            return RefreshIndicator(
+              onRefresh: () => stage2Pull(_load),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: stage2BodyPadding,
+                children: [
+                  if (rows.isEmpty) stage2Empty('No phone change requests.'),
+                  for (var i = 0; i < rows.length; i++) ...[
+                    if (i > 0) const SizedBox(height: RvmSpacing.s3),
+                    _RequestCard(
+                      title: rows[i].studentName,
+                      line: '${rows[i].oldMasked ?? 'old'} → '
+                          '${rows[i].newMasked ?? 'new number'}',
+                      yes: 'Approve',
+                      onYes: () => _decide(rows[i], true),
+                      onNo: () => _decide(rows[i], false),
+                    ),
+                  ],
+                ],
+              ),
             );
           },
         ),
@@ -361,32 +459,23 @@ class _PhoneChangesScreenState extends State<PhoneChangesScreen> {
   }
 
   Future<String?> _note(BuildContext context, {required bool approve}) async {
-    final controller = TextEditingController();
     final out = await showTeamDialog<String>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: Text(approve ? 'Approve with a note' : 'Why refuse?'),
-        content: TextField(
-            controller: controller,
-            autofocus: true,
-            decoration: const InputDecoration(labelText: 'Note')),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () =>
-                  Navigator.of(context).pop(controller.text.trim()),
-              child: Text(approve ? 'Approve' : 'Refuse')),
-        ],
+      builder: (_) => Stage2NoteDialog(
+        title: approve ? 'Approve with a note' : 'Why refuse?',
+        label: 'Note',
+        confirmLabel: approve ? 'Approve' : 'Refuse',
       ),
     );
-    controller.dispose();
     return out != null && out.length >= 3 ? out : null;
   }
 }
 
 /// `/desk/views` — extra video views (#56 item 5).
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 28; kit
+/// team.view_requests): the app bar, then each request as a kit card with
+/// "Grant one" (C01) and Refuse (C02). A pull reloads.
 class ViewRequestsScreen extends StatefulWidget {
   const ViewRequestsScreen({super.key});
   @override
@@ -402,16 +491,23 @@ class _ViewRequestsScreenState extends State<ViewRequestsScreen> {
     _load();
   }
 
-  void _load() => setState(() => _future = stage2Repository().viewRequests());
+  Future<List<ViewRequest>>? _load() {
+    setState(() {
+      _future = stage2Repository().viewRequests();
+    });
+    return _future;
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
+        backgroundColor: context.palette.bg,
         appBar: AppBar(title: const Text('Extra views')),
         body: FutureBuilder<List<ViewRequest>>(
           future: _future,
           builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const AppLoading();
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                !snapshot.hasData) {
+              return const AppLoading(label: 'Loading view requests…');
             }
             if (snapshot.hasError) {
               return stage2Failure(
@@ -419,39 +515,26 @@ class _ViewRequestsScreenState extends State<ViewRequestsScreen> {
                   onRetry: _load);
             }
             final rows = snapshot.data ?? const [];
-            if (rows.isEmpty) return stage2Empty('No extra view requests.');
-            return ListView.separated(
-              padding: const EdgeInsets.all(RvmSpacing.md),
-              itemCount: rows.length,
-              separatorBuilder: (_, __) => const SizedBox(height: RvmSpacing.sm),
-              itemBuilder: (_, i) {
-                final r = rows[i];
-                return TeamCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(r.studentName,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w700)),
-                      Text('${r.videoTitle} · ${r.viewsUsed} views used'),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          FilledButton(
-                              onPressed: () => _decide(r, true),
-                              child: const Text('Grant one')),
-                          const SizedBox(width: 8),
-                          OutlinedButton(
-                              onPressed: () => _decide(r, false),
-                              child: const Text('Refuse')),
-                        ],
-                      ),
-                    ],
-                  ),
-                );
-              },
+            return RefreshIndicator(
+              onRefresh: () => stage2Pull(_load),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: stage2BodyPadding,
+                children: [
+                  if (rows.isEmpty) stage2Empty('No extra view requests.'),
+                  for (var i = 0; i < rows.length; i++) ...[
+                    if (i > 0) const SizedBox(height: RvmSpacing.s3),
+                    _RequestCard(
+                      title: rows[i].studentName,
+                      line: '${rows[i].videoTitle} · '
+                          '${rows[i].viewsUsed} views used',
+                      yes: 'Grant one',
+                      onYes: () => _decide(rows[i], true),
+                      onNo: () => _decide(rows[i], false),
+                    ),
+                  ],
+                ],
+              ),
             );
           },
         ),
@@ -473,8 +556,14 @@ class _ViewRequestsScreenState extends State<ViewRequestsScreen> {
   }
 }
 
-
 /// `/desk/fee-plan` — enter the instalment plan for an app registration.
+///
+/// No kit drawing (added after the inventory, plan 5.3: "needs design"):
+/// the kit's parts. The app bar "Fee plan", the registrations waiting for
+/// a plan as rows in one card under their h3, the three fields with their
+/// labels above the boxes, the first due date as the outline pill under
+/// its label (it opens the date picker), then "Save fee plan" as the one
+/// fade.
 class FeePlanScreen extends StatefulWidget {
   const FeePlanScreen({super.key});
   @override
@@ -519,9 +608,13 @@ class _FeePlanScreenState extends State<FeePlanScreen> {
     final admissionId = _admission.text.trim();
     final totalRupees = int.tryParse(_total.text.trim());
     final count = int.tryParse(_count.text.trim()) ?? 0;
-    if (admissionId.isEmpty || totalRupees == null || totalRupees <= 0 || count <= 0) {
+    if (admissionId.isEmpty ||
+        totalRupees == null ||
+        totalRupees <= 0 ||
+        count <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Enter the admission id, total amount and instalment count.')));
+          content: Text(
+              'Enter the admission id, total amount and instalment count.')));
       return;
     }
     setState(() => _busy = true);
@@ -539,8 +632,8 @@ class _FeePlanScreenState extends State<FeePlanScreen> {
       await stage2Repository().setFeePlan(admissionId, instalments,
           key: 'fee-plan-${DateTime.now().microsecondsSinceEpoch}');
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Fee plan saved.')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Fee plan saved.')));
         Navigator.of(context).pop(true);
       }
     } on Failure catch (failure) {
@@ -554,57 +647,68 @@ class _FeePlanScreenState extends State<FeePlanScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+        backgroundColor: context.palette.bg,
         appBar: AppBar(title: const Text('Fee plan')),
         body: ListView(
-          padding: const EdgeInsets.all(RvmSpacing.md),
+          padding: stage2BodyPadding,
           children: [
             FutureBuilder<List<FeePlanPending>>(
               future: _pending,
               builder: (context, snapshot) {
                 final rows = snapshot.data ?? const <FeePlanPending>[];
                 if (rows.isEmpty) return const SizedBox.shrink();
-                return Stage2Section(title: 'Waiting for a plan', children: [
-                  for (final r in rows)
-                    TeamCard(
-                      child: ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(r.studentName),
-                        subtitle: Text(
-                            '${r.admissionNumber} · ${r.admissionChannel}'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () {
-                          _admission.text = r.admissionId;
-                          setState(() {});
-                        },
-                      ),
-                    ),
-                ]);
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: RvmSpacing.md),
+                  child: Stage2Section(title: 'Waiting for a plan', children: [
+                    TeamListCard(rows: [
+                      for (final r in rows)
+                        TeamListRow(
+                          title: r.studentName,
+                          subtitle:
+                              '${r.admissionNumber} · ${r.admissionChannel}',
+                          onTap: () {
+                            _admission.text = r.admissionId;
+                            setState(() {});
+                          },
+                        ),
+                    ]),
+                  ]),
+                );
               },
             ),
-            const SizedBox(height: RvmSpacing.md),
-            TextField(
-                controller: _admission,
-                decoration:
-                    const InputDecoration(labelText: 'Admission id')),
-            TextField(
-                controller: _total,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Total fee (₹)')),
-            TextField(
-                controller: _count,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Instalments')),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.event_outlined),
-              title: const Text('First instalment due'),
-              subtitle: Text(_iso(_firstDue)),
-              onTap: _pickDue,
+            TeamField(
+              label: 'Admission id',
+              child: TextField(controller: _admission),
+            ),
+            const SizedBox(height: RvmSpacing.s3),
+            TeamField(
+              label: 'Total fee (₹)',
+              child: TextField(
+                  controller: _total, keyboardType: TextInputType.number),
+            ),
+            const SizedBox(height: RvmSpacing.s3),
+            TeamField(
+              label: 'Instalments',
+              child: TextField(
+                  controller: _count, keyboardType: TextInputType.number),
+            ),
+            const SizedBox(height: RvmSpacing.s3),
+            TeamField(
+              label: 'First instalment due',
+              child: TeamOutlineButton(
+                label: _iso(_firstDue),
+                icon: Icons.event_outlined,
+                block: true,
+                onPressed: _pickDue,
+              ),
             ),
             const SizedBox(height: RvmSpacing.lg),
-            FilledButton(
-                onPressed: _busy ? null : _save,
-                child: const Text('Save fee plan')),
+            TeamFadeButton(
+              label: 'Save fee plan',
+              block: true,
+              busy: _busy,
+              onPressed: _busy ? null : _save,
+            ),
           ],
         ),
       );
