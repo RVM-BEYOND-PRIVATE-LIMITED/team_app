@@ -1600,75 +1600,91 @@ class TeamListCard extends StatelessWidget {
   }
 }
 
-/// A single metric tile: large value, unit and uppercase caption.
+/// A metric tile (no kit section of its own; built from the kit's parts,
+/// team_app #156 plan step 19): a kit card (radius 18, no shadow) in the
+/// fill of its [tone]'s meaning (#156 "Colour meanings": good news the
+/// yellow tint, warning white with the 1.5 px yellow outline, bad the
+/// crimson tint, information and the rest the soft grey), the [value] in
+/// the kit's big numbers (Outfit 30/34 600, components.html `.stat b`) in
+/// the text colour, crimson when bad, with an optional [unit] in the muted
+/// caption, and the [label] in upper case in the caption under it (12/16
+/// 600, muted). Left-aligned, as the kit's stats are.
+///
+/// It shows its value as it is: the count-up, JetBrains Mono digits and
+/// "vs last period" are #157's metric tile, waiting on the CEO's approval.
+/// [onTap] makes it a button.
 class TeamMetricTile extends StatelessWidget {
   const TeamMetricTile({
     super.key,
     required this.value,
     required this.label,
-    this.tone,
-    this.soft,
+    this.tone = TeamPillTone.neutral,
     this.unit,
     this.onTap,
   });
 
   final String value;
   final String label;
-  final Color? tone;
-  final Color? soft;
+
+  /// The meaning, as a pill's: [TeamPillTone.success] good news,
+  /// [TeamPillTone.warning], [TeamPillTone.danger] bad; the others grey.
+  final TeamPillTone tone;
   final String? unit;
   final VoidCallback? onTap;
+
+  /// The number: `.stat b`, Outfit 30/34 600.
+  static final valueStyle = RvmType.stat;
+
+  /// The label: `.cap`, Inter 12/16 600 (drawn in upper case).
+  static final labelStyle = RvmType.caption;
+
+  /// Around the number and the label.
+  static const padding = EdgeInsets.all(RvmSpacing.s3);
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final toneColor = tone ?? p.text;
-    final softColor = soft ?? p.cardElevated;
+    // (fill, number, edge)
+    final (fill, number, edge) = switch (tone) {
+      TeamPillTone.success => (p.accentTint, p.text, null),
+      TeamPillTone.warning => (p.bg, p.text, p.accent),
+      TeamPillTone.danger => (p.dangerTint, p.danger, null),
+      _ => (p.surface, p.text, null),
+    };
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(RvmRadius.card),
+      side:
+          edge == null ? BorderSide.none : BorderSide(color: edge, width: 1.5),
+    );
     return Material(
-      color: softColor,
-      borderRadius: BorderRadius.circular(RvmRadii.md),
+      color: fill,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(RvmRadii.md),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(RvmRadii.md),
-            border: Border.all(color: toneColor.withValues(alpha: 0.10)),
-          ),
+        customBorder: shape,
+        child: Padding(
+          padding: padding,
           child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              RichText(
-                textAlign: TextAlign.center,
-                text: TextSpan(
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleLarge
-                      ?.copyWith(color: toneColor, fontSize: 20),
+              Text.rich(
+                TextSpan(
+                  style: valueStyle.copyWith(color: number),
                   children: [
                     TextSpan(text: value),
                     if (unit != null)
                       TextSpan(
                         text: ' $unit',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelSmall
-                            ?.copyWith(color: p.muted),
+                        style: labelStyle.copyWith(color: p.textMuted),
                       ),
                   ],
                 ),
               ),
-              const SizedBox(height: 3),
-              Text(
+              TeamFitText(
                 label.toUpperCase(),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      fontSize: 8.5,
-                      letterSpacing: 0.5,
-                      color: p.muted,
-                    ),
+                style: labelStyle.copyWith(color: p.textMuted),
               ),
             ],
           ),

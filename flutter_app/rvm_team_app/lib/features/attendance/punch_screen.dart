@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:core_bloc/core_bloc.dart';
 import 'package:core_ui/core_ui.dart';
@@ -10,37 +11,59 @@ import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
 import 'bloc/punch_bloc.dart';
+import 'punch_button.dart';
 
-/// The geofenced self punch (Scheduler path): today, the month, this phone and
-/// the rules. Punch-in is clay, punch-out Ironwood (decision 16).
+/// The geofenced self punch (Scheduler path): today, the month, this phone
+/// and the rules.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 19; kit team.punch): the
+/// app bar "Attendance & Punch" with its back arrow, then the white work
+/// area in the kit's order, 20 from the edges and 16 apart:
+/// - the status card: the live clock in JetBrains Mono with "IST · SERVER
+///   SYNCED" and the status pill, the day's headline (the h2), the shift
+///   and branch, the punch button in the three looks Home's has (the orange
+///   fade with the glow to punch in, the dark pill with the on-duty clock,
+///   the grey with the cooldown countdown; C06, #156), then, on a phone that
+///   may not punch, the reason and "Report this phone to HR" (C07), and the
+///   phone and geofence statuses as kit pills;
+/// - the device notice;
+/// - "Add remark" and "Report GPS Issue" as rows in one card (C08, C09);
+/// - the month: its name, "View full log" as a row (C10), the four tiles
+///   (C11 to C14, no count-up until #157 is approved) and the days as rows;
+/// - today's punches as rows, the rules caption, and "Refresh" as the
+///   outline button (C02), which the kit moves from the app bar into the
+///   work area (also under the empty states and the password form).
+/// The page also pulls to refresh, waiting for the answer.
+///
+/// [clock] is the device clock unless a test passes one (the live clock and
+/// the month's name read it).
 class PunchScreen extends StatelessWidget {
-  const PunchScreen({super.key});
+  const PunchScreen({super.key, this.clock});
+
+  final DateTime Function()? clock;
 
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) => getIt<PunchBloc>()..add(const PunchLoadRequested()),
-      child: const _PunchView(),
+      child: _PunchView(clock: clock ?? DateTime.now),
     );
   }
 }
 
 class _PunchView extends StatelessWidget {
-  const _PunchView();
+  const _PunchView({required this.clock});
+
+  final DateTime Function() clock;
+
+  /// The longest a pull waits for the day.
+  static const _refreshTimeout = Duration(seconds: 20);
 
   @override
   Widget build(BuildContext context) {
     return TeamScaffold(
       title: 'Attendance & Punch',
       leading: const BackButton(),
-      actions: [
-        IconButton(
-          tooltip: 'Refresh',
-          onPressed: () =>
-              context.read<PunchBloc>().add(const PunchRefreshed()),
-          icon: const Icon(Icons.refresh_rounded, size: 21),
-        ),
-      ],
       body: BlocConsumer<PunchBloc, PunchState>(
         listenWhen: (a, b) =>
             a.message != b.message || a.remarksNonce != b.remarksNonce,
@@ -65,181 +88,135 @@ class _PunchView extends StatelessWidget {
             );
           }
           if (data == null) {
-            return const AppEmpty(message: 'Nothing to show.');
+            return _page(
+                context, [const AppEmpty(message: 'Nothing to show.')]);
           }
           if (!data.linked) {
-            return AppEmpty(
-                message: data.message ??
-                    'Your login is not linked to an employee record yet.');
+            return _page(context, [
+              AppEmpty(
+                  message: data.message ??
+                      'Your login is not linked to an employee record yet.'),
+            ]);
           }
           if (data.mustSetPassword) {
-            return _SetPasswordCard(name: data.employeeName);
+            return _page(context, [_SetPasswordCard(name: data.employeeName)]);
           }
-          return _body(context, state, data);
+          return _page(context, _body(context, state, data));
         },
       ),
     );
   }
 
-  Widget _body(BuildContext context, PunchState state, MyAttendance data) {
-    final p = context.palette;
+  /// A state's page: [children] on the work area (`.body{padding:
+  /// var(--space-5);gap:var(--space-4)}`), "Refresh" last (C02), pulling to
+  /// refresh however short the page is.
+  Widget _page(BuildContext context, List<Widget> children) {
+    return RefreshIndicator(
+      onRefresh: () => _refresh(context),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(RvmSpacing.s5),
+        children: [
+          ...children,
+          const SizedBox(height: RvmSpacing.md),
+          TeamOutlineButton(
+            label: 'Refresh',
+            icon: Icons.refresh_rounded,
+            block: true,
+            onPressed: () =>
+                context.read<PunchBloc>().add(const PunchRefreshed()),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A pull: reload the day, and end when it has answered.
+  Future<void> _refresh(BuildContext context) async {
+    final bloc = context.read<PunchBloc>();
+    final answered = bloc.stream
+        .firstWhere((s) => s.status != LoadStatus.loading)
+        .then<void>((_) {}, onError: (_) {});
+    bloc.add(const PunchRefreshed());
+    await answered.timeout(_refreshTimeout, onTimeout: () {});
+  }
+
+  List<Widget> _body(
+      BuildContext context, PunchState state, MyAttendance data) {
     final today = data.today;
     final device = data.device;
-    final isIn = today?.punchedIn ?? false;
     final monthDays = data.days;
+    const gap = SizedBox(height: RvmSpacing.md);
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-          RvmSpacing.md, RvmSpacing.sm, RvmSpacing.md, RvmSpacing.xl),
-      children: [
-        _StatusCard(
-          today: today,
-          shift: data.shift,
-          branch: data.branch,
-          isIn: isIn,
-          onReportDevice: () => _reportGps(context, data),
-        ),
-        const SizedBox(height: RvmSpacing.md),
-        if (device != null) ...[
-          _DeviceCard(device: device),
-          const SizedBox(height: RvmSpacing.md),
-        ],
-        Row(
-          children: [
-            Expanded(
-              child: _MiniAction(
-                icon: Icons.edit_note_rounded,
-                label: 'Add remark',
-                onTap: today == null ? null : () => _remark(context, today),
-              ),
-            ),
-            const SizedBox(width: RvmSpacing.sm),
-            Expanded(
-              child: _MiniAction(
-                icon: Icons.my_location_rounded,
-                label: 'Report GPS Issue',
-                onTap: () => _reportGps(context, data),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: RvmSpacing.lg),
-        _MonthOverview(days: monthDays),
-        const SizedBox(height: RvmSpacing.md),
-        _DayList(days: monthDays),
-        if (today != null && today.punches.isNotEmpty) ...[
-          const SizedBox(height: RvmSpacing.lg),
-          const TeamSectionHeader(title: 'Today\'s punches'),
-          const SizedBox(height: RvmSpacing.sm),
-          TeamCard(
-            padding: EdgeInsets.zero,
-            child: Column(
-              children: [
-                for (var i = 0; i < today.punches.length; i++) ...[
-                  if (i > 0) const Divider(height: 1),
-                  ListTile(
-                    dense: true,
-                    leading: TeamIconBadge(
-                      icon: today.punches[i].kind == 'in'
-                          ? Icons.login_rounded
-                          : Icons.logout_rounded,
-                      size: 32,
-                      iconSize: 15,
-                      color: today.punches[i].kind == 'in'
-                          ? p.success
-                          : p.primary,
-                      background: today.punches[i].kind == 'in'
-                          ? p.successSoft
-                          : p.cardElevated,
-                    ),
-                    title: Text(
-                        today.punches[i].kind == 'in'
-                            ? 'Punched in'
-                            : 'Punched out',
-                        style: Theme.of(context).textTheme.bodyMedium),
-                    trailing: Text(
-                      today.punches[i].at == null
-                          ? '—'
-                          : TimeOfDay.fromDateTime(
-                                  today.punches[i].at!.toLocal())
-                              .format(context),
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: RvmSpacing.lg),
-        Center(
-          child: Text(
-            'Attendance is verified against the office geofence.\nTimes shown are from the server clock.',
-            textAlign: TextAlign.center,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(fontSize: 10, color: p.subtle),
-          ),
-        ),
-        if (state.punching) ...[
-          const SizedBox(height: RvmSpacing.md),
-          const LinearProgressIndicator(),
-        ],
+    return [
+      _StatusCard(
+        data: data,
+        punching: state.punching,
+        clock: clock,
+        onReportDevice: () => _reportGps(context, data),
+      ),
+      if (device != null) ...[
+        gap,
+        _DeviceCard(device: device),
       ],
-    );
+      gap,
+      TeamListCard(rows: [
+        TeamListRow(
+          icon: Icons.edit_note_rounded,
+          title: 'Add remark',
+          onTap: today == null ? null : () => _remark(context, today),
+        ),
+        TeamListRow(
+          icon: Icons.my_location_rounded,
+          title: 'Report GPS Issue',
+          onTap: () => _reportGps(context, data),
+        ),
+      ]),
+      gap,
+      _MonthOverview(days: monthDays, clock: clock),
+      gap,
+      _DayList(days: monthDays),
+      if (today != null && today.punches.isNotEmpty) ...[
+        gap,
+        const TeamSectionHeader(title: 'Today\'s punches'),
+        const SizedBox(height: RvmSpacing.s3),
+        TeamListCard(rows: [
+          for (final punch in today.punches) _PunchRow(punch: punch),
+        ]),
+      ],
+      gap,
+      Text(
+        'Attendance is verified against the office geofence.\nTimes shown are from the server clock.',
+        textAlign: TextAlign.center,
+        style: RvmType.caption.copyWith(color: context.palette.textMuted),
+      ),
+    ];
   }
 
   Future<void> _remark(BuildContext context, PunchToday today) async {
     final existing = context.read<PunchBloc>().state.data?.myRemarks ??
         const <AttendanceRemark>[];
     final mine = existing.where((r) => r.day == today.day);
-    final controller =
-        TextEditingController(text: mine.isEmpty ? '' : mine.first.remarks);
     final bloc = context.read<PunchBloc>();
-    final saved = await showTeamDialog<bool>(
+    final remark = await showTeamDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Remark for today'),
-        content: TextField(
-          controller: controller,
-          minLines: 2,
-          maxLines: 4,
-          maxLength: 500,
-          decoration: const InputDecoration(
-            hintText: 'The bus was late...',
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Save')),
-        ],
-      ),
+      builder: (_) =>
+          _RemarkDialog(initial: mine.isEmpty ? '' : mine.first.remarks),
     );
-    if (saved == true) bloc.add(PunchRemarkRequested(controller.text.trim()));
+    if (remark != null) bloc.add(PunchRemarkRequested(remark));
   }
 
   Future<void> _reportGps(BuildContext context, MyAttendance data) async {
     final bloc = context.read<PunchBloc>();
-    final controller = TextEditingController();
-    final submitted = await showTeamSheet<bool>(
+    final text = await showTeamSheet<String>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => _GpsIssueSheet(
+      builder: (_) => _GpsIssueSheet(
         branch: data.branch?.name,
         device: data.device,
-        controller: controller,
       ),
     );
-    if (submitted == true) {
-      final text = controller.text.trim();
+    if (text != null) {
       bloc.add(PunchRemarkRequested(
         text.isEmpty ? 'GPS issue reported from the app.' : 'GPS issue: $text',
       ));
@@ -249,101 +226,101 @@ class _PunchView extends StatelessWidget {
 
 // ── status ────────────────────────────────────────────────────────────────
 
+/// The status card (a kit card): the live clock and the status pill, the
+/// day's headline, the shift, the punch button, the reason a phone may not
+/// punch with "Report this phone to HR", and the phone and geofence pills.
 class _StatusCard extends StatelessWidget {
   const _StatusCard({
-    required this.today,
-    this.shift,
-    this.branch,
-    required this.isIn,
+    required this.data,
+    required this.punching,
+    required this.clock,
     required this.onReportDevice,
   });
 
-  final PunchToday? today;
-  final AttendanceShift? shift;
-  final AttendanceBranch? branch;
-  final bool isIn;
+  final MyAttendance data;
+  final bool punching;
+  final DateTime Function() clock;
   final VoidCallback onReportDevice;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final text = Theme.of(context).textTheme;
+    final today = data.today;
+    final shift = data.shift;
+    final branch = data.branch;
+    final device = data.device;
+    final isIn = today?.punchedIn ?? false;
+    final done = today?.done ?? false;
     final shiftText = (shift?.start != null && shift?.end != null)
-        ? 'Shift: ${shift!.start} – ${shift!.end}'
+        ? 'Shift: ${shift!.start} – ${shift.end}'
         : (shift?.name ?? 'Shift not set');
     final branchText = branch?.name != null ? ' · ${branch!.name}' : '';
-    final canPunch = context.watch<PunchBloc>().state;
-    final device = canPunch.data?.device;
     final allowed =
         device == null || device.thisPhone == 'own' || device.canRegister;
-    final done = today?.done ?? false;
     final blockReason = _deviceBlockReason(device);
     final phoneVerified = device?.thisPhone == 'own';
     final phoneWillRegister = device?.canRegister ?? false;
+    final punches = today?.punches ?? const <AttendancePunch>[];
 
     return TeamCard(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          // The clock first, as the kit orders it, the status pill at the
+          // end of its line; under the clock when large text leaves no room.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.s3,
             children: [
+              _LiveClock(clock: clock),
               TeamPill(
                 label: isIn
                     ? 'Clocked In'
                     : (done ? 'Clocked Out' : 'Awaiting Clock-In'),
-                tone: isIn ? TeamPillTone.success : TeamPillTone.warning,
-                dot: true,
+                // On shift is good news (the yellow); waiting for the first
+                // punch is the warning outline; a closed day is information.
+                tone: isIn
+                    ? TeamPillTone.success
+                    : (done ? TeamPillTone.neutral : TeamPillTone.warning),
               ),
-              const Spacer(),
-              const _LiveClock(),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
-              isIn
-                  ? 'Punched in'
-                  : (done ? 'Done for today' : 'Not punched in'),
-              style: text.headlineMedium
-                  ?.copyWith(fontSize: 24, letterSpacing: -0.5)),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: p.cardElevated,
-              borderRadius: BorderRadius.circular(RvmRadii.sm),
-              border: Border.all(color: p.sand),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.schedule_rounded,
-                    size: 14, color: p.muted),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text('$shiftText$branchText',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall
-                          ?.copyWith(fontSize: 11.5, color: p.muted)),
-                ),
-              ],
-            ),
+          const SizedBox(height: RvmSpacing.s3),
+          // Whole words at large text ("Punched in", not "Punche / d in").
+          TeamFitText(
+            isIn ? 'Punched in' : (done ? 'Done for today' : 'Not punched in'),
+            style: RvmType.h2.copyWith(color: p.text),
           ),
-          const SizedBox(height: 14),
-          TeamPrimaryButton(
-            label: done
-                ? 'Punched out for today'
-                : allowed
-                    ? (isIn ? 'Punch Out Now' : 'Punch In Now')
-                    : 'Punch unavailable',
-            icon: done
-                ? Icons.check_rounded
-                : (allowed ? Icons.add_rounded : Icons.info_outline_rounded),
-            // On duty: the kit's dark pill (inverse), which follows dark mode.
-            color: isIn ? p.inverse : (allowed ? p.primary : p.muted),
-            busy: canPunch.punching,
-            onPressed: (canPunch.punching || done)
+          const SizedBox(height: RvmSpacing.xs),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // The icon grows with the words beside it.
+              Icon(Icons.schedule_rounded,
+                  size: MediaQuery.textScalerOf(context).scale(RvmSize.iconSm),
+                  color: p.textMuted),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text('$shiftText$branchText',
+                    style: RvmType.caption.copyWith(color: p.textMuted)),
+              ),
+            ],
+          ),
+          const SizedBox(height: RvmSpacing.md),
+          PunchButton(
+            onDuty: isIn,
+            busy: punching,
+            lastPunchAt: punches.isEmpty ? null : punches.last.at,
+            onDutySince: punchSessionStart(today),
+            punchInLabel: 'Punch In Now',
+            punchOutLabel: 'Punch Out Now',
+            hold: done
+                ? const PunchHold.done('Punched out for today')
+                : (allowed
+                    ? null
+                    : const PunchHold.unavailable('Punch unavailable')),
+            onPressed: (punching || done)
                 ? null
                 : () {
                     if (!allowed) {
@@ -354,30 +331,26 @@ class _StatusCard extends StatelessWidget {
                   },
           ),
           if (!allowed && blockReason != null) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: RvmSpacing.s3),
             TeamNotice(
               icon: Icons.phonelink_erase_rounded,
               tone: TeamPillTone.danger,
               text: blockReason,
             ),
-            const SizedBox(height: 6),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
+            const SizedBox(height: RvmSpacing.xs),
+            Center(
+              child: TeamTextButton(
+                label: 'Report this phone to HR',
                 onPressed: onReportDevice,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 30),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                child: const Text('Report this phone to HR',
-                    style: TextStyle(fontSize: 10.5)),
               ),
             ),
           ],
-          const SizedBox(height: 10),
-          Row(
+          const SizedBox(height: RvmSpacing.s3),
+          Wrap(
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.sm,
             children: [
-              _MiniStatus(
+              TeamPill(
                 icon: phoneVerified || phoneWillRegister
                     ? Icons.verified_rounded
                     : Icons.error_outline_rounded,
@@ -386,19 +359,18 @@ class _StatusCard extends StatelessWidget {
                     : (phoneWillRegister
                         ? 'Phone will be registered'
                         : 'Phone not verified'),
-                color: phoneVerified || phoneWillRegister
-                    ? p.success
-                    : p.danger,
+                tone: phoneVerified || phoneWillRegister
+                    ? TeamPillTone.neutral
+                    : TeamPillTone.danger,
               ),
-              const SizedBox(width: 14),
-              _MiniStatus(
+              TeamPill(
                 icon: Icons.location_on_rounded,
                 label: branch?.configured == true
                     ? 'Office geofence active'
                     : 'Geofence not set up',
-                color: branch?.configured == true
-                    ? p.success
-                    : p.warning,
+                tone: branch?.configured == true
+                    ? TeamPillTone.neutral
+                    : TeamPillTone.warning,
               ),
             ],
           ),
@@ -421,16 +393,13 @@ class _StatusCard extends StatelessWidget {
         content: Text(reason ??
             'This phone is not the one registered for your attendance. Ask HR to reset it.'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Close'),
-          ),
-          FilledButton(
-            onPressed: () {
+          TeamDialogActions(
+            cancelLabel: 'Close',
+            confirmLabel: 'Report to HR',
+            onConfirm: () {
               Navigator.of(dialogContext).pop();
               onReportDevice();
             },
-            child: const Text('Report to HR'),
           ),
         ],
       ),
@@ -438,11 +407,19 @@ class _StatusCard extends StatelessWidget {
   }
 }
 
-/// The live server-clock display. It owns its timer so only this text rebuilds
-/// every second; the punch button and the rest of the card stay stable, so a
-/// tap can never be lost to a rebuild.
+/// The live clock (kit team.punch `[clock]`, the h2's size) in JetBrains
+/// Mono, whose figures are all one width, so the seconds tick without the
+/// line moving; "IST · SERVER SYNCED" in the caption under it. It owns its
+/// timer so only this text rebuilds every second; the punch button and the
+/// rest of the card stay stable, so a tap can never be lost to a rebuild.
 class _LiveClock extends StatefulWidget {
-  const _LiveClock();
+  const _LiveClock({required this.clock});
+
+  final DateTime Function() clock;
+
+  /// JetBrains Mono 700 at the h2's 22/26.
+  static final digits = RvmType.mono
+      .copyWith(fontSize: RvmType.h2.fontSize, height: RvmType.h2.height);
 
   @override
   State<_LiveClock> createState() => _LiveClockState();
@@ -450,13 +427,13 @@ class _LiveClock extends StatefulWidget {
 
 class _LiveClockState extends State<_LiveClock> {
   Timer? _timer;
-  DateTime _now = DateTime.now();
+  late DateTime _now = widget.clock();
 
   @override
   void initState() {
     super.initState();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() => _now = DateTime.now());
+      if (mounted) setState(() => _now = widget.clock());
     });
   }
 
@@ -472,21 +449,16 @@ class _LiveClockState extends State<_LiveClock> {
     final clock =
         '${_now.hour.toString().padLeft(2, '0')}:${_now.minute.toString().padLeft(2, '0')}:${_now.second.toString().padLeft(2, '0')}';
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(clock,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              fontSize: 19,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 0.2,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            )),
+        // Always one line: at large text on a narrow phone the time
+        // shrinks (to its 100 % size at most) instead of breaking at a
+        // colon.
+        TeamFitText(clock,
+            oneLine: true, style: _LiveClock.digits.copyWith(color: p.text)),
         Text('IST · SERVER SYNCED',
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                fontSize: 8,
-                letterSpacing: 0.6,
-                color: p.subtle,
-                fontWeight: FontWeight.w600)),
+            style: RvmType.caption.copyWith(color: p.textMuted)),
       ],
     );
   }
@@ -505,39 +477,8 @@ String? _deviceBlockReason(AttendanceDevice? device) {
   };
 }
 
-class _MiniStatus extends StatelessWidget {
-  const _MiniStatus(
-      {required this.icon, required this.label, required this.color});
-  final IconData icon;
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return Flexible(
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: color),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text(label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: p.muted,
-                      fontSize: 9,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0,
-                    )),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
+/// The device notice: information (the kit's grey) while this phone is the
+/// registered one, crimson when it is not.
 class _DeviceCard extends StatelessWidget {
   const _DeviceCard({required this.device});
   final AttendanceDevice device;
@@ -550,62 +491,21 @@ class _DeviceCard extends StatelessWidget {
         : 'This phone is not the one registered to you. Ask HR to reset it before you punch.';
     return TeamNotice(
       icon: Icons.phone_android_rounded,
-      tone: registered ? TeamPillTone.clay : TeamPillTone.danger,
+      tone: registered ? TeamPillTone.info : TeamPillTone.danger,
       title: 'Device Security Status',
       text: text,
     );
   }
 }
 
-class _MiniAction extends StatelessWidget {
-  const _MiniAction({required this.icon, required this.label, this.onTap});
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return Material(
-      color: p.card,
-      borderRadius: BorderRadius.circular(RvmRadii.md),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(RvmRadii.md),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(RvmRadii.md),
-            border: Border.all(color: p.line),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 16, color: p.primary),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                          fontSize: 11,
-                          color: p.ink,
-                          fontWeight: FontWeight.w600,
-                        )),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 // ── month overview ────────────────────────────────────────────────────────
 
+/// The month: its name (the h2) and "Monthly Attendance Overview" in the
+/// caption, "View full log" as a row (C10), then the four tiles.
 class _MonthOverview extends StatelessWidget {
-  const _MonthOverview({required this.days});
+  const _MonthOverview({required this.days, required this.clock});
   final List<AttendanceMonthDay> days;
+  final DateTime Function() clock;
 
   @override
   Widget build(BuildContext context) {
@@ -625,7 +525,7 @@ class _MonthOverview extends StatelessWidget {
           break;
       }
     }
-    final now = DateTime.now();
+    final now = clock();
     const months = [
       'January',
       'February',
@@ -644,79 +544,24 @@ class _MonthOverview extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title,
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleLarge
-                          ?.copyWith(fontSize: 16)),
-                  Text('Monthly Attendance Overview',
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(fontSize: 10)),
-                ],
-              ),
-            ),
-            GestureDetector(
-              onTap: () => _showMonthLog(context, days),
-              child: Row(
-                children: [
-                  Text('View full log',
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                            fontSize: 10.5,
-                            color: p.text,
-                            fontWeight: FontWeight.w600,
-                          )),
-                  const SizedBox(width: 2),
-                  Icon(Icons.arrow_forward_rounded,
-                      size: 12, color: p.primary),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: TeamMetricTile(
-                  value: '$present',
-                  label: 'Present',
-                  tone: p.success,
-                  soft: p.successSoft),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: TeamMetricTile(
-                  value: '$half',
-                  label: 'Half-day',
-                  tone: p.warning,
-                  soft: p.warningSoft),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: TeamMetricTile(
-                  value: '$absent',
-                  label: 'Absent',
-                  tone: p.danger,
-                  soft: p.dangerSoft),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: TeamMetricTile(
-                  value: '$off',
-                  label: 'Off-days',
-                  tone: p.muted,
-                  soft: p.cardElevated),
-            ),
-          ],
-        ),
+        TeamFitText(title, style: RvmType.h2.copyWith(color: p.text)),
+        Text('Monthly Attendance Overview',
+            style: RvmType.caption.copyWith(color: p.textMuted)),
+        const SizedBox(height: RvmSpacing.s3),
+        TeamListCard(rows: [
+          TeamListRow(
+            icon: Icons.arrow_forward_rounded,
+            title: 'View full log',
+            onTap: () => _showMonthLog(context, days),
+          ),
+        ]),
+        const SizedBox(height: RvmSpacing.s3),
+        _MonthTiles(tiles: [
+          ('Present', present, TeamPillTone.success),
+          ('Half-day', half, TeamPillTone.warning),
+          ('Absent', absent, TeamPillTone.danger),
+          ('Off-days', off, TeamPillTone.info),
+        ]),
       ],
     );
   }
@@ -731,22 +576,86 @@ class _MonthOverview extends StatelessWidget {
         maxChildSize: 0.95,
         builder: (context, controller) => ListView(
           controller: controller,
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+          padding: const EdgeInsets.fromLTRB(
+              RvmSpacing.s5, RvmSpacing.md, RvmSpacing.s5, RvmSpacing.s5),
           children: [
             TeamSheetHeader(
               title: 'Monthly log',
               icon: Icons.calendar_month_rounded,
               onClose: () => Navigator.of(context).pop(),
             ),
-            const SizedBox(height: 12),
-            TeamCard(
-                padding: EdgeInsets.zero,
-                child:
-                    Column(children: [for (final d in days) _DayRow(day: d)])),
+            const SizedBox(height: RvmSpacing.md),
+            TeamListCard(rows: [for (final d in days) _DayRow(day: d)]),
           ],
         ),
       ),
     );
+  }
+}
+
+/// The month's four tiles in as many columns as their words fit: four side
+/// by side on a wide phone, two by two on a narrow one, one under the other
+/// at large text; the tiles of a line are one height.
+class _MonthTiles extends StatelessWidget {
+  const _MonthTiles({required this.tiles});
+
+  final List<(String, int, TeamPillTone)> tiles;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      final scaler = MediaQuery.textScalerOf(context);
+      final direction = Directionality.of(context);
+      double width(String text, TextStyle style) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: direction,
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        final w = painter.width;
+        painter.dispose();
+        return w;
+      }
+
+      // The widest number or label, on one line, with the tile's sides.
+      final need = tiles
+              .map((t) => math.max(width('${t.$2}', TeamMetricTile.valueStyle),
+                  width(t.$1.toUpperCase(), TeamMetricTile.labelStyle)))
+              .reduce(math.max) +
+          TeamMetricTile.padding.horizontal;
+      const gap = RvmSpacing.sm;
+      var columns = tiles.length;
+      while (columns > 1 &&
+          (box.maxWidth - (columns - 1) * gap) / columns < need) {
+        columns = columns > 2 ? 2 : 1;
+      }
+      final cells = [
+        for (final (label, count, tone) in tiles)
+          TeamMetricTile(value: '$count', label: label, tone: tone),
+      ];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var start = 0; start < cells.length; start += columns) ...[
+            if (start > 0) const SizedBox(height: gap),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = start;
+                      i < math.min(start + columns, cells.length);
+                      i++) ...[
+                    if (i > start) const SizedBox(width: gap),
+                    Expanded(child: cells[i]),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ],
+      );
+    });
   }
 }
 
@@ -759,18 +668,19 @@ class _DayList extends StatelessWidget {
     if (days.isEmpty) {
       return TeamCard(
         child: Text('No attendance recorded this month yet.',
-            style: Theme.of(context).textTheme.bodySmall),
+            style: RvmType.bodySm.copyWith(color: context.palette.textMuted)),
       );
     }
-    return TeamCard(
-      padding: EdgeInsets.zero,
-      child: Column(
-        children: [for (final d in days.reversed.take(12)) _DayRow(day: d)],
-      ),
+    return TeamListCard(
+      rows: [for (final d in days.reversed.take(12)) _DayRow(day: d)],
     );
   }
 }
 
+/// One day (a kit row): the day in Inter 15/700 with its first in and last
+/// out in JetBrains Mono at the end; under them the status as a kit pill
+/// with the time worked or the note, and "On Time" or "Regular shift" at
+/// the end. Each line wraps at large text instead of overflowing.
 class _DayRow extends StatelessWidget {
   const _DayRow({required this.day});
   final AttendanceMonthDay day;
@@ -778,12 +688,12 @@ class _DayRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final (color, soft) = switch (day.status) {
-      'present' => (p.success, p.successSoft),
-      'absent' => (p.danger, p.dangerSoft),
-      'half_day' => (p.warning, p.warningSoft),
-      'holiday' => (p.info, p.infoSoft),
-      _ => (p.subtle, p.cardElevated),
+    final tone = switch (day.status) {
+      'present' => TeamPillTone.success,
+      'absent' => TeamPillTone.danger,
+      'half_day' => TeamPillTone.warning,
+      'holiday' => TeamPillTone.info,
+      _ => TeamPillTone.neutral,
     };
     final label = _statusLabel(day.status);
     final inTime = day.firstIn == null
@@ -799,99 +709,92 @@ class _DayRow extends StatelessWidget {
         (day.lateExcused
             ? 'Late excused'
             : (day.lateMinutes != null ? 'Late ${day.lateMinutes}m' : null));
+    final detail = worked ?? note;
+    final shiftNote = day.status == 'present'
+        ? 'On Time'
+        : (day.status == 'half_day' ? 'Regular shift' : '');
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            margin: const EdgeInsets.only(top: 5),
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: TeamListRow.minHeight),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: RvmSpacing.sm),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: RvmSpacing.sm,
               children: [
                 Text(_prettyDay(day.day),
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontSize: 12, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 3),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                          color: soft,
-                          borderRadius: BorderRadius.circular(999)),
-                      child: Text(label,
-                          style:
-                              Theme.of(context).textTheme.labelSmall?.copyWith(
-                                    color: day.status == 'present'
-                                        ? p.success
-                                        : color,
-                                    fontSize: 8.5,
-                                    fontWeight: FontWeight.w700,
-                                  )),
-                    ),
-                    if (worked != null) ...[
-                      const SizedBox(width: 6),
-                      Text(worked,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(
-                                  fontSize: 9.5, color: p.muted)),
-                    ] else if (note != null) ...[
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: Text(note,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(
-                                    fontSize: 9.5, color: p.muted)),
-                      ),
-                    ],
-                  ],
-                ),
+                    style: RvmType.body
+                        .copyWith(fontWeight: FontWeight.w700, color: p.text)),
+                Text('$inTime  –  $outTime',
+                    style: RvmType.mono.copyWith(color: p.text)),
               ],
             ),
-          ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text('$inTime  –  $outTime',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: p.ink,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  )),
-              const SizedBox(height: 2),
-              Text(
-                day.status == 'present'
-                    ? 'On Time'
-                    : (day.status == 'half_day' ? 'Regular shift' : ''),
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      fontSize: 8.5,
-                      color: day.status == 'present'
-                          ? p.success
-                          : p.subtle,
-                    ),
-              ),
-            ],
-          ),
-        ],
+            const SizedBox(height: RvmSpacing.xs),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: RvmSpacing.sm,
+              runSpacing: RvmSpacing.xs,
+              children: [
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: RvmSpacing.sm,
+                  runSpacing: RvmSpacing.xs,
+                  children: [
+                    TeamPill(label: label, tone: tone),
+                    if (detail != null)
+                      Text(detail,
+                          style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                  ],
+                ),
+                if (shiftNote.isNotEmpty)
+                  Text(shiftNote,
+                      style: RvmType.caption.copyWith(
+                          color:
+                              day.status == 'present' ? p.text : p.textMuted)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One of today's punches (a kit row): the icon box, "Punched in" or
+/// "Punched out", and its time in JetBrains Mono at the end, given at most
+/// about a third of a 320 px phone's row ([_endWidth]) so the row keeps its
+/// words at large text: the time wraps between its words and shrinks (to
+/// its 100 % size at most) there.
+class _PunchRow extends StatelessWidget {
+  const _PunchRow({required this.punch});
+  final AttendancePunch punch;
+
+  /// The widest the time may grow.
+  static const _endWidth = 96.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final isIn = punch.kind == 'in';
+    return TeamListRow(
+      icon: isIn ? Icons.login_rounded : Icons.logout_rounded,
+      title: isIn ? 'Punched in' : 'Punched out',
+      trailing: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _endWidth),
+        child: TeamFitText(
+          punch.at == null
+              ? '—'
+              : TimeOfDay.fromDateTime(punch.at!.toLocal()).format(context),
+          textAlign: TextAlign.end,
+          style: RvmType.mono
+              .copyWith(fontSize: RvmType.bodySm.fontSize, color: p.text),
+        ),
       ),
     );
   }
@@ -934,6 +837,13 @@ String _prettyDay(String value) {
 
 // ── device warning / password ────────────────────────────────────────────
 
+/// The first password (kit team.punch, state when-data-mustsetpassword):
+/// the h2, the greeting in the muted body, the kit field with its label
+/// above the box (C04), and "Set password" as the orange fade (C05): the
+/// state's one main action (the spec's regions: "the main action as an
+/// orange fade button"; its control map gives every button of the page the
+/// outline, the punch button included, which #156 already overrides), so
+/// it stands apart from the outline "Refresh" under it.
 class _SetPasswordCard extends StatefulWidget {
   const _SetPasswordCard({this.name});
   final String? name;
@@ -957,65 +867,47 @@ class _SetPasswordCardState extends State<_SetPasswordCard> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final busy = context.select<PunchBloc, bool>((b) => b.state.punching);
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(RvmSpacing.lg),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const TeamIconBadge(
-                    icon: Icons.lock_reset_rounded,
-                    size: 56,
-                    iconSize: 26,
-                    radius: 18),
-                const SizedBox(height: RvmSpacing.md),
-                Text('Choose your attendance password',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: RvmSpacing.xs),
-                Text(
-                  widget.name == null
-                      ? 'You signed in with the password HR gave. Set your own before you can punch.'
-                      : 'Hi ${widget.name}. Set your own attendance password before you can punch.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(color: p.muted),
+    return Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TeamFitText('Choose your attendance password',
+              style: RvmType.h2.copyWith(color: p.text)),
+          const SizedBox(height: RvmSpacing.sm),
+          Text(
+            widget.name == null
+                ? 'You signed in with the password HR gave. Set your own before you can punch.'
+                : 'Hi ${widget.name}. Set your own attendance password before you can punch.',
+            style: RvmType.body.copyWith(color: p.textMuted),
+          ),
+          const SizedBox(height: RvmSpacing.md),
+          TeamField(
+            label: 'New attendance password',
+            child: TextFormField(
+              controller: _password,
+              obscureText: _obscure,
+              decoration: InputDecoration(
+                helperText: 'At least 8 characters.',
+                suffixIcon: IconButton(
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                  icon: Icon(_obscure
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined),
                 ),
-                const SizedBox(height: RvmSpacing.lg),
-                TextFormField(
-                  controller: _password,
-                  obscureText: _obscure,
-                  decoration: InputDecoration(
-                    labelText: 'New attendance password',
-                    helperText: 'At least 8 characters.',
-                    prefixIcon: const Icon(Icons.lock_outline),
-                    suffixIcon: IconButton(
-                      onPressed: () => setState(() => _obscure = !_obscure),
-                      icon: Icon(_obscure
-                          ? Icons.visibility_off_outlined
-                          : Icons.visibility_outlined),
-                    ),
-                  ),
-                  validator: (v) => (v == null || v.length < 8)
-                      ? 'At least 8 characters'
-                      : null,
-                ),
-                const SizedBox(height: RvmSpacing.lg),
-                TeamPrimaryButton(
-                  label: 'Set password',
-                  busy: busy,
-                  onPressed: busy ? null : _submit,
-                ),
-              ],
+              ),
+              validator: (v) =>
+                  (v == null || v.length < 8) ? 'At least 8 characters' : null,
             ),
           ),
-        ),
+          const SizedBox(height: RvmSpacing.md),
+          TeamPrimaryButton(
+            label: 'Set password',
+            busy: busy,
+            onPressed: busy ? null : _submit,
+          ),
+        ],
       ),
     );
   }
@@ -1026,11 +918,67 @@ class _SetPasswordCardState extends State<_SetPasswordCard> {
   }
 }
 
+// ── remark dialog ─────────────────────────────────────────────────────────
+
+/// "Remark for today": the day's remark, given back trimmed on Save
+/// (nothing on Cancel; an empty one removes it). The dialog owns its field's
+/// controller and lets it go only once it is gone, so its closing fade
+/// never draws a disposed field (#156 review, the 6dfeda0 pattern).
+class _RemarkDialog extends StatefulWidget {
+  const _RemarkDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_RemarkDialog> createState() => _RemarkDialogState();
+}
+
+class _RemarkDialogState extends State<_RemarkDialog> {
+  late final TextEditingController _text =
+      TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Remark for today'),
+        content: TextField(
+          controller: _text,
+          minLines: 2,
+          maxLines: 4,
+          maxLength: 500,
+          buildCounter: TeamField.limitCounter,
+          decoration: const InputDecoration(
+            hintText: 'The bus was late...',
+          ),
+        ),
+        actions: [
+          TeamDialogActions(
+            cancelLabel: 'Cancel',
+            confirmLabel: 'Save',
+            onConfirm: () => Navigator.of(context).pop(_text.text.trim()),
+          ),
+        ],
+      );
+}
+
 // ── GPS report sheet ──────────────────────────────────────────────────────
 
+/// "Report GPS or Device Issue" (no kit drawing, "needs design"; built from
+/// the kit's parts): the sheet header, what was detected as kit rows, the
+/// reasons as the kit's check rows (components.html `list` check-rows), the
+/// remark as a kit field, "Register this phone with HR" as a check row,
+/// "Submit Report to HR" as the dark pill (the screen under it keeps the
+/// one fade) and "Cancel". It gives back the remark, trimmed, on Submit and
+/// nothing on Cancel; it owns the remark's controller (the 6dfeda0
+/// pattern). It scrolls above the keyboard.
 class _GpsIssueSheet extends StatefulWidget {
-  const _GpsIssueSheet({required this.controller, this.branch, this.device});
-  final TextEditingController controller;
+  const _GpsIssueSheet({this.branch, this.device});
   final String? branch;
   final AttendanceDevice? device;
 
@@ -1039,6 +987,7 @@ class _GpsIssueSheet extends StatefulWidget {
 }
 
 class _GpsIssueSheetState extends State<_GpsIssueSheet> {
+  final _remark = TextEditingController();
   int _reason = 0;
   bool _registerDevice = false;
 
@@ -1050,187 +999,177 @@ class _GpsIssueSheetState extends State<_GpsIssueSheet> {
   ];
 
   @override
+  void dispose() {
+    _remark.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final text = Theme.of(context).textTheme;
+    final rowTitle =
+        RvmType.body.copyWith(fontWeight: FontWeight.w700, color: p.text);
     return Padding(
       padding:
           EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 2),
-            const Center(
-                child: TeamIconBadge(
-                    icon: Icons.gps_fixed_rounded,
-                    size: 46,
-                    iconSize: 22,
-                    radius: 14)),
-            const SizedBox(height: 8),
-            Text('Report GPS or Device Issue',
-                textAlign: TextAlign.center,
-                style: text.titleLarge?.copyWith(fontSize: 17)),
-            const SizedBox(height: 4),
-            Text(
-              'Unable to punch in due to GPS drift or unregistered device? Submit a note to HR for attendance regularization.',
-              textAlign: TextAlign.center,
-              style: text.bodySmall?.copyWith(fontSize: 10.5),
-            ),
-            const SizedBox(height: 14),
-            _sheetInfo(
-              context,
-              icon: Icons.my_location_rounded,
-              title: 'DETECTED LOCATION',
-              value: widget.branch ?? 'Location unavailable',
-              color: p.success,
-            ),
-            const SizedBox(height: 8),
-            _sheetInfo(
-              context,
-              icon: Icons.phone_android_rounded,
-              title: 'HARDWARE PROFILE',
-              value: widget.device == null
-                  ? 'Primary phone'
-                  : (widget.device!.thisPhone == 'own'
-                      ? 'Registered primary phone'
-                      : 'Unregistered phone'),
-              color: p.primary,
-            ),
-            const SizedBox(height: 14),
-            Text('ISSUE REASON',
-                style: text.labelSmall?.copyWith(
-                    fontSize: 9.5, letterSpacing: 0.7, color: p.muted)),
-            const SizedBox(height: 8),
-            for (var i = 0; i < _reasons.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: GestureDetector(
-                  onTap: () => setState(() => _reason = i),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 11, vertical: 10),
-                    decoration: BoxDecoration(
-                      color:
-                          _reason == i ? p.cardElevated : p.card,
-                      borderRadius: BorderRadius.circular(RvmRadii.sm),
-                      border: Border.all(
-                          color: _reason == i
-                              ? p.primary.withValues(alpha: 0.35)
-                              : p.line),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          _reason == i
-                              ? Icons.radio_button_checked
-                              : Icons.radio_button_unchecked,
-                          size: 15,
-                          color:
-                              _reason == i ? p.primary : p.subtle,
+      child: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+              RvmSpacing.s5, RvmSpacing.md, RvmSpacing.s5, RvmSpacing.s5),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const TeamSheetHeader(
+                title: 'Report GPS or Device Issue',
+                icon: Icons.gps_fixed_rounded,
+              ),
+              const SizedBox(height: RvmSpacing.sm),
+              Text(
+                'Unable to punch in due to GPS drift or unregistered device? Submit a note to HR for attendance regularization.',
+                style: RvmType.bodySm.copyWith(color: p.textMuted),
+              ),
+              const SizedBox(height: RvmSpacing.md),
+              TeamListCard(rows: [
+                _SheetFact(
+                  icon: Icons.my_location_rounded,
+                  label: 'DETECTED LOCATION',
+                  value: widget.branch ?? 'Location unavailable',
+                ),
+                _SheetFact(
+                  icon: Icons.phone_android_rounded,
+                  label: 'HARDWARE PROFILE',
+                  value: widget.device == null
+                      ? 'Primary phone'
+                      : (widget.device!.thisPhone == 'own'
+                          ? 'Registered primary phone'
+                          : 'Unregistered phone'),
+                ),
+              ]),
+              const SizedBox(height: RvmSpacing.md),
+              Text('ISSUE REASON',
+                  style: RvmType.label.copyWith(color: p.text)),
+              const SizedBox(height: TeamField.labelGap),
+              TeamCard(
+                tight: true,
+                child: RadioGroup<int>(
+                  groupValue: _reason,
+                  onChanged: (i) {
+                    if (i != null) setState(() => _reason = i);
+                  },
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < _reasons.length; i++)
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            border: i == _reasons.length - 1
+                                ? null
+                                : Border(bottom: BorderSide(color: p.border)),
+                          ),
+                          child: RadioListTile<int>(
+                            value: i,
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.trailing,
+                            title: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: RvmSpacing.sm,
+                              runSpacing: RvmSpacing.xs,
+                              children: [
+                                Text(_reasons[i], style: rowTitle),
+                                if (i == 0)
+                                  const TeamPill(
+                                      label: 'Common',
+                                      tone: TeamPillTone.orange),
+                              ],
+                            ),
+                          ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(_reasons[i],
-                              style: text.bodySmall?.copyWith(
-                                fontSize: 11.5,
-                                fontWeight: _reason == i
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
-                                color: _reason == i
-                                    ? p.ink
-                                    : p.muted,
-                              )),
-                        ),
-                        if (i == 0)
-                          const TeamPill(
-                              label: 'Common',
-                              tone: TeamPillTone.orange,
-                              dense: true),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
               ),
-            const SizedBox(height: 6),
-            Text('ADD REMARK FOR HR',
-                style: text.labelSmall?.copyWith(
-                    fontSize: 9.5, letterSpacing: 0.7, color: p.muted)),
-            const SizedBox(height: 6),
-            TextField(
-              controller: widget.controller,
-              minLines: 2,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                hintText:
-                    'e.g. In basement office floor B2, GPS precision low.',
+              const SizedBox(height: RvmSpacing.md),
+              TeamField(
+                label: 'ADD REMARK FOR HR',
+                child: TextField(
+                  controller: _remark,
+                  minLines: 2,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    hintText:
+                        'e.g. In basement office floor B2, GPS precision low.',
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            CheckboxListTile(
-              value: _registerDevice,
-              onChanged: (v) => setState(() => _registerDevice = v ?? false),
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              title: Text('Register this phone with HR',
-                  style: text.bodySmall
-                      ?.copyWith(fontSize: 11, color: p.ink)),
-            ),
-            const SizedBox(height: 6),
-            TeamPrimaryButton(
-              label: 'Submit Report to HR',
-              onPressed: () => Navigator.of(context).pop(true),
-            ),
-            const SizedBox(height: 4),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text('Cancel',
-                  style: TextStyle(color: p.muted)),
-            ),
-          ],
+              const SizedBox(height: RvmSpacing.s3),
+              TeamCard(
+                tight: true,
+                child: CheckboxListTile(
+                  value: _registerDevice,
+                  onChanged: (v) =>
+                      setState(() => _registerDevice = v ?? false),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.trailing,
+                  title: Text('Register this phone with HR', style: rowTitle),
+                ),
+              ),
+              const SizedBox(height: RvmSpacing.s5),
+              TeamDarkButton(
+                label: 'Submit Report to HR',
+                block: true,
+                onPressed: () => Navigator.of(context).pop(_remark.text.trim()),
+              ),
+              const SizedBox(height: RvmSpacing.xs),
+              Center(
+                child: TeamTextButton(
+                  label: 'Cancel',
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
+}
 
-  Widget _sheetInfo(BuildContext context,
-      {required IconData icon,
-      required String title,
-      required String value,
-      required Color color}) {
+/// What the sheet detected (a kit row): the icon box, the label in the
+/// caption and the value under it in Inter 15/700.
+class _SheetFact extends StatelessWidget {
+  const _SheetFact(
+      {required this.icon, required this.label, required this.value});
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
     final p = context.palette;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-      decoration: BoxDecoration(
-        color: p.cardElevated,
-        borderRadius: BorderRadius.circular(RvmRadii.sm),
-        border: Border.all(color: p.sand),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        fontSize: 7.5,
-                        letterSpacing: 0.6,
-                        color: p.subtle)),
-                const SizedBox(height: 1),
-                Text(value,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: p.ink)),
-              ],
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: TeamListRow.minHeight),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: RvmSpacing.sm),
+        child: Row(
+          children: [
+            TeamIconBadge(icon: icon),
+            const SizedBox(width: RvmSpacing.s3),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TeamFitText(label,
+                      style: RvmType.caption.copyWith(color: p.textMuted)),
+                  TeamFitText(value,
+                      style: RvmType.body.copyWith(
+                          fontWeight: FontWeight.w700, color: p.text)),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
