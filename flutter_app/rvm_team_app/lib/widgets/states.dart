@@ -9,9 +9,10 @@ import 'team_kit.dart';
 /// The rvm-ds@1 state blocks (team_app #156; kit components.html `state`
 /// loading, empty and error; build plan section 3 and step 10).
 
-/// A screen loading: grey skeleton blocks under one gentle shimmer, never a
+/// A screen loading: grey skeleton blocks under one gentle pulse, never a
 /// spinner on a blank screen (README "Motion"; components.html `state`
-/// loading; the team.crm_home and team.crm_lead loading states).
+/// loading; the team.crm_home and team.crm_lead loading states: "grey
+/// blocks pulse while data arrives. No spinner.").
 ///
 /// The blocks are the hand-drawn screens' loading body: a line at 55 %, a
 /// card, a line at 80 %, a card, a line at 40 %, 16 apart with 20 round the
@@ -21,8 +22,17 @@ import 'team_kit.dart';
 /// list or a form) it is components.html's three blocks, 12 apart.
 ///
 /// [label] names the wait for screen readers ("Loading your leads…"); the
-/// kit's loading state shows no words, so it is not drawn. The shimmer
-/// stands still under reduce motion and in a tab out of view (TeamShimmer).
+/// kit's loading state shows no words, so it is not drawn. The pulse
+/// stands still under reduce motion and in a tab out of view
+/// (TeamSkeletonPulse).
+///
+/// It picks its blocks from the height it is given (a LayoutBuilder), so it
+/// cannot answer intrinsic sizes: inside an [IntrinsicHeight] or
+/// [IntrinsicWidth], or as an [AlertDialog]'s or [SimpleDialog]'s content
+/// (they measure it), it throws "LayoutBuilder does not support returning
+/// intrinsic dimensions". Put [TeamSkeleton] blocks there instead; they
+/// answer intrinsic sizes. A guard in states_issue156_test keeps the state
+/// widgets out of those parents in lib.
 class AppLoading extends StatelessWidget {
   const AppLoading({super.key, this.label});
   final String? label;
@@ -56,7 +66,7 @@ class AppLoading extends StatelessWidget {
       if (shown.isEmpty) return const SizedBox.shrink();
       return Align(
         alignment: AlignmentDirectional.topStart,
-        child: TeamShimmer(
+        child: TeamSkeletonPulse(
           child: Padding(
             padding: const EdgeInsets.all(_edge),
             child: Column(
@@ -123,8 +133,9 @@ class AppEmpty extends StatelessWidget {
 /// screen, in the status bar's place, so it is part of the shell (README
 /// "The status bar ... near-black"): the shell with the warning in
 /// danger-on-shell (README "On dark use danger-on-shell", 8.15:1), light
-/// status bar icons over it. It opens and closes in 200 ms (none under
-/// reduce motion). There is no kit drawing of it: flagged "needs design".
+/// status bar icons over it. It opens and closes in 200 ms on the kit
+/// easing; under reduce motion it comes and goes at once. There is no kit
+/// drawing of it: flagged "needs design".
 class OfflineBanner extends StatelessWidget {
   const OfflineBanner({super.key});
 
@@ -133,11 +144,8 @@ class OfflineBanner extends StatelessWidget {
     final p = context.palette;
     return BlocBuilder<ConnectivityBloc, ConnectivityState>(
       buildWhen: (a, b) => a.online != b.online,
-      builder: (context, state) => AnimatedSize(
-        duration: RvmMotion.of(context, RvmMotion.base),
-        curve: RvmMotion.curve,
-        alignment: Alignment.topCenter,
-        child: state.online
+      builder: (context, state) {
+        final bar = state.online
             ? const SizedBox(width: double.infinity)
             : AnnotatedRegion<SystemUiOverlayStyle>(
                 value: SystemUiOverlayStyle.light
@@ -164,8 +172,19 @@ class OfflineBanner extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
-      ),
+              );
+        // Not an AnimatedSize of zero length under reduce motion: a 0 ms
+        // AnimatedSize finishes its animation inside its own layout and
+        // asserts "RenderAnimatedSize was mutated in its own performLayout"
+        // (found by the #156 review's banner test).
+        if (RvmMotion.reduced(context)) return bar;
+        return AnimatedSize(
+          duration: RvmMotion.base,
+          curve: RvmMotion.curve,
+          alignment: Alignment.topCenter,
+          child: bar,
+        );
+      },
     );
   }
 }
@@ -178,6 +197,14 @@ class OfflineBanner extends StatelessWidget {
 /// Given a height (a screen body), it centres in it and scrolls when it
 /// does not fit (a small phone, large text, the keyboard up); inside a list
 /// it is just as tall as it needs.
+///
+/// It tells those two apart with a LayoutBuilder, so it cannot answer
+/// intrinsic sizes: [AppEmpty], [AppError] and BlockedState, which are
+/// built on it, throw "LayoutBuilder does not support returning intrinsic
+/// dimensions" inside an [IntrinsicHeight] or [IntrinsicWidth], or as an
+/// [AlertDialog]'s or [SimpleDialog]'s content (they measure it). A
+/// [Dialog] does not measure its child, so they fit in one. A guard in
+/// states_issue156_test keeps them out of those parents in lib.
 class TeamStateFrame extends StatelessWidget {
   const TeamStateFrame({super.key, required this.icon, required this.children});
 

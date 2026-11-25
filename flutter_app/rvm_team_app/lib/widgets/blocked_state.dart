@@ -130,9 +130,10 @@ BlockedReason? blockedReasonFor(Object? failure) => switch (failure) {
 /// ([TeamStateFrame], components.html `.center`): the reason's icon in a
 /// 64 px circle, the title as the h2 and the message in muted body-sm (the
 /// team.crm_lead empty state's `h2` and `.p.muted.sm`), and the action as
-/// the orange fade (`team.cmp.BlockedState` C01: button primary-lg). The
-/// blocked screen stands in for the whole screen, so its action is that
-/// screen's one main action (README rule 1).
+/// the full-width orange fade (`team.cmp.BlockedState` C01: button
+/// primary-lg, `btn btn-block btn-primary`), between the frame's 16 px
+/// sides. The blocked screen stands in for the whole screen, so its action
+/// is that screen's one main action (README rule 1).
 class BlockedState extends StatelessWidget {
   const BlockedState({
     super.key,
@@ -176,6 +177,7 @@ class BlockedState extends StatelessWidget {
             TeamFadeButton(
               label: label,
               icon: actionIcon,
+              block: true,
               onPressed: onAction,
             ),
         ],

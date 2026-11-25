@@ -2,13 +2,13 @@ import 'dart:math' as math;
 
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 
 import 'team_kit.dart';
 
 /// The rvm-ds@1 loading look (team_app #156; build plan section 3 and step
 /// 10): grey skeleton blocks, never a spinner on a blank screen (README
-/// "Motion": "Loading is always grey skeleton blocks").
+/// "Motion": "Loading is always grey skeleton blocks"; the kit's loading
+/// state caption: "grey blocks pulse while data arrives. No spinner.").
 ///
 /// - [TeamSkeleton]: one block. `.line` is the kit's `.sk` (16 high, radius
 ///   8), `.card` its `.sk.big` (88 high, radius 18, components.html), `.box`
@@ -16,57 +16,64 @@ import 'team_kit.dart';
 /// - [TeamSkeletonList]: a card of list rows (components.html `list`
 ///   rows-in-card), for a screen that is a list.
 /// - [TeamSkeletonCards]: a stack of card blocks, for a screen of cards.
-/// - [TeamShimmer]: one gentle highlight that sweeps across every block
-///   under it, all in step. The list, the cards and `AppLoading` put one up
+/// - [TeamSkeletonPulse]: one gentle pulse: every block under it fades
+///   together and back. The list, the cards and `AppLoading` put one up
 ///   themselves; a screen that lays out its own blocks wraps them in one.
 ///
-/// The blocks are surface-2 (`.sk{background:var(--color-surface-2)}`); the
-/// sweep lightens them to one step lighter than surface-2: surface in light
-/// mode, border in dark (the kit has no shimmer colour; both are palette
-/// roles, so no colour is hard-coded, README rule 4).
+/// The blocks are surface-2 (`.sk{background:var(--color-surface-2)}`) and
+/// only their opacity moves, so the pulse brings in no colour of its own
+/// (the kit has none for it; README rule 4).
 
-/// One sweep of the highlight across a skeleton, then a short rest.
+/// One breath of the pulse: the blocks fade from full to [_dim] and back.
 ///
 /// The kit's motion tokens (120 / 200 / 320 ms) time a change from one state
-/// to the next; a skeleton has no end state, so its loop is its own: the
-/// band crosses in 1200 ms on a sine ease in and out (an even, unhurried
-/// glide; the kit's ease-out curve would rush in and crawl out), then rests
-/// 400 ms off the blocks.
+/// to the next; a skeleton has no end state, so its loop is its own: 800 ms
+/// down and 800 ms back up on a sine ease in and out, which slows to a stop
+/// at either end and turns without a jolt (the kit's ease-out curve would
+/// snap away from full grey and creep back). There is no rest between
+/// breaths: the blocks are always moving, gently, while the data loads.
 const Duration _period = Duration(milliseconds: 1600);
 
-/// The part of [_period] the band moves in.
-const double _sweepEnd = 0.75;
+/// How far the blocks fade at the bottom of a breath: about half way, so
+/// they stay plainly grey blocks (the kit draws them at full surface-2).
+const double _dim = 0.55;
 
-/// Puts one shimmer over the [TeamSkeleton] blocks below it.
+/// Puts one pulse over the [TeamSkeleton] blocks below it.
 ///
-/// Every block paints the same band in the shimmer's own coordinates, so the
-/// highlight crosses the whole skeleton as one, wherever the blocks are
-/// (inside cards, rows or lists), and the cards and rows around them keep
-/// their own colours.
+/// Every block under it fades with the one shared animation, so the whole
+/// skeleton breathes as one, wherever the blocks are (inside cards, rows or
+/// lists); the cards, rows and borders around them keep their own colours.
+/// Each block fades in its own composited layer (a [FadeTransition]): a
+/// frame of the pulse changes the layers' opacity and repaints nothing, and
+/// a frame that would not change it (the 8-bit alpha is the same) changes
+/// nothing at all.
 ///
-/// The band stands still under reduce motion (RvmMotion.reduced: the
-/// blocks are plain grey) and while the subtree's [TickerMode] is off (a tab
+/// The blocks stand still at full grey under reduce motion
+/// (RvmMotion.reduced) and while the subtree's [TickerMode] is off (a tab
 /// kept alive out of view), so a hidden skeleton costs no frames.
-class TeamShimmer extends StatefulWidget {
-  const TeamShimmer({super.key, required this.child});
+class TeamSkeletonPulse extends StatefulWidget {
+  const TeamSkeletonPulse({super.key, required this.child});
 
   final Widget child;
 
-  /// One loop of the shimmer: the sweep and its rest.
+  /// One breath of the pulse: down and back up.
   static const Duration period = _period;
 
+  /// The blocks' opacity at the bottom of a breath.
+  static const double dim = _dim;
+
   @override
-  State<TeamShimmer> createState() => _TeamShimmerState();
+  State<TeamSkeletonPulse> createState() => _TeamSkeletonPulseState();
 }
 
-class _TeamShimmerState extends State<TeamShimmer>
+class _TeamSkeletonPulseState extends State<TeamSkeletonPulse>
     with SingleTickerProviderStateMixin {
+  // Half a breath one way; repeat(reverse) brings it back.
   late final AnimationController _loop =
-      AnimationController(vsync: this, duration: _period);
-  late final Animation<double> _sweep = CurvedAnimation(
-    parent: _loop,
-    curve: const Interval(0, _sweepEnd, curve: Curves.easeInOutSine),
-  );
+      AnimationController(vsync: this, duration: _period ~/ 2);
+  late final Animation<double> _opacity = Tween<double>(begin: 1, end: _dim)
+      .chain(CurveTween(curve: Curves.easeInOutSine))
+      .animate(_loop);
   bool _still = false;
 
   @override
@@ -78,7 +85,7 @@ class _TeamShimmerState extends State<TeamShimmer>
         ..stop()
         ..value = 0;
     } else if (!_loop.isAnimating) {
-      _loop.repeat();
+      _loop.repeat(reverse: true);
     }
   }
 
@@ -88,47 +95,34 @@ class _TeamShimmerState extends State<TeamShimmer>
     super.dispose();
   }
 
-  RenderBox? _area() {
-    final box = context.findRenderObject();
-    return box is RenderBox && box.attached && box.hasSize ? box : null;
-  }
-
   @override
-  Widget build(BuildContext context) => _ShimmerScope(
-        sweep: _still ? null : _sweep,
-        area: _area,
-        // The blocks repaint every frame of the sweep; keep that inside.
-        child: RepaintBoundary(child: widget.child),
+  Widget build(BuildContext context) => _PulseScope(
+        opacity: _still ? null : _opacity,
+        child: widget.child,
       );
 }
 
-class _ShimmerScope extends InheritedWidget {
-  const _ShimmerScope({
-    required this.sweep,
-    required this.area,
-    required super.child,
-  });
+class _PulseScope extends InheritedWidget {
+  const _PulseScope({required this.opacity, required super.child});
 
-  /// Where the band is, 0 (off the left edge) to 1 (off the right); null
-  /// when it stands still.
-  final Animation<double>? sweep;
-
-  /// The shimmer's own box: the band is laid across it.
-  final RenderBox? Function() area;
+  /// The blocks' opacity, 1 (full grey) down to [_dim]; null when they
+  /// stand still.
+  final Animation<double>? opacity;
 
   @override
-  bool updateShouldNotify(_ShimmerScope oldWidget) =>
-      oldWidget.sweep != sweep || oldWidget.area != area;
+  bool updateShouldNotify(_PulseScope oldWidget) =>
+      oldWidget.opacity != opacity;
 }
 
 /// One grey skeleton block (components.html `.sk`, `.sk.big`). Under a
-/// [TeamShimmer] it carries the sweep; alone it is plain grey.
+/// [TeamSkeletonPulse] it fades with the pulse; alone it is plain grey.
 ///
 /// A block sizes itself: a [TeamSkeleton.line] or [TeamSkeleton.card] takes
 /// its share of the width it is given (300 px, the kit's own sample width,
-/// where the width is unbounded), the rest a fixed size. It answers
-/// intrinsic sizes, so it can sit in any row, dialog or list, and has no
-/// semantics of its own (the loading state names itself).
+/// where the width is unbounded), the rest a fixed size. A block answers
+/// intrinsic sizes, so a block can sit in any row, dialog or list, and has
+/// no semantics of its own (the loading state names itself). `AppLoading`
+/// and the centred states do not answer intrinsic sizes: see their docs.
 class TeamSkeleton extends StatelessWidget {
   /// A line of text (`.sk`: 16 high, radius 8), [widthFactor] of the width.
   const TeamSkeleton.line({super.key, this.widthFactor = 1, this.height = 16})
@@ -161,26 +155,24 @@ class TeamSkeleton extends StatelessWidget {
   final double height;
   final double radius;
 
-  /// The block's colour (`.sk{background:var(--color-surface-2)}`).
+  /// The block's colour (`.sk{background:var(--color-surface-2)}`), in
+  /// either theme; the pulse only fades it.
   static Color baseOf(RvmPalette p) => p.surface2;
-
-  /// The sweep's colour: one step lighter than surface-2 in either theme.
-  static Color highlightOf(RvmPalette p) => p.isDark ? p.border : p.surface;
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    final scope = context.dependOnInheritedWidgetOfExactType<_ShimmerScope>();
-    return _SkeletonBlock(
+    final block = _SkeletonBlock(
       width: width,
       widthFactor: widthFactor,
       height: height,
       radius: radius,
-      base: baseOf(p),
-      highlight: highlightOf(p),
-      sweep: scope?.sweep,
-      area: scope?.area,
+      color: baseOf(context.palette),
     );
+    final opacity =
+        context.dependOnInheritedWidgetOfExactType<_PulseScope>()?.opacity;
+    return opacity == null
+        ? block
+        : FadeTransition(opacity: opacity, child: block);
   }
 }
 
@@ -190,20 +182,14 @@ class _SkeletonBlock extends LeafRenderObjectWidget {
     required this.widthFactor,
     required this.height,
     required this.radius,
-    required this.base,
-    required this.highlight,
-    required this.sweep,
-    required this.area,
+    required this.color,
   });
 
   final double? width;
   final double widthFactor;
   final double height;
   final double radius;
-  final Color base;
-  final Color highlight;
-  final Animation<double>? sweep;
-  final RenderBox? Function()? area;
+  final Color color;
 
   @override
   RenderObject createRenderObject(BuildContext context) => _RenderSkeleton()
@@ -211,10 +197,7 @@ class _SkeletonBlock extends LeafRenderObjectWidget {
     ..widthFactor = widthFactor
     ..height = height
     ..radius = radius
-    ..base = base
-    ..highlight = highlight
-    ..sweep = sweep
-    ..area = area;
+    ..color = color;
 
   @override
   void updateRenderObject(BuildContext context, _RenderSkeleton renderObject) {
@@ -223,10 +206,7 @@ class _SkeletonBlock extends LeafRenderObjectWidget {
       ..widthFactor = widthFactor
       ..height = height
       ..radius = radius
-      ..base = base
-      ..highlight = highlight
-      ..sweep = sweep
-      ..area = area;
+      ..color = color;
   }
 }
 
@@ -263,41 +243,11 @@ class _RenderSkeleton extends RenderBox {
     markNeedsPaint();
   }
 
-  Color _base = Colors.transparent;
-  set base(Color v) {
-    if (v == _base) return;
-    _base = v;
+  Color _color = Colors.transparent;
+  set color(Color v) {
+    if (v == _color) return;
+    _color = v;
     markNeedsPaint();
-  }
-
-  Color _highlight = Colors.transparent;
-  set highlight(Color v) {
-    if (v == _highlight) return;
-    _highlight = v;
-    markNeedsPaint();
-  }
-
-  Animation<double>? _sweep;
-  set sweep(Animation<double>? v) {
-    if (v == _sweep) return;
-    if (attached) _sweep?.removeListener(markNeedsPaint);
-    _sweep = v;
-    if (attached) _sweep?.addListener(markNeedsPaint);
-    markNeedsPaint();
-  }
-
-  RenderBox? Function()? area;
-
-  @override
-  void attach(PipelineOwner owner) {
-    super.attach(owner);
-    _sweep?.addListener(markNeedsPaint);
-  }
-
-  @override
-  void detach() {
-    _sweep?.removeListener(markNeedsPaint);
-    super.detach();
   }
 
   @override
@@ -329,37 +279,12 @@ class _RenderSkeleton extends RenderBox {
   @override
   void paint(PaintingContext context, Offset offset) {
     if (size.isEmpty) return;
-    final rrect = RRect.fromRectAndRadius(offset & size,
-        Radius.circular(math.min(_radius, size.shortestSide / 2)));
-    final paint = Paint()..color = _base;
-    final sweep = _sweep;
-    final area = this.area?.call();
-    if (sweep != null && area != null) {
-      // The band is laid across the shimmer's box: where that box starts in
-      // this paint's coordinates.
-      final origin = localToGlobal(Offset.zero, ancestor: area);
-      paint.shader = LinearGradient(
-        // A slight tilt, so the light reads as a sweep, not a wipe.
-        begin: const Alignment(-1, -0.25),
-        end: const Alignment(1, 0.25),
-        colors: [_base, _highlight, _base],
-        stops: const [0.35, 0.5, 0.65],
-        transform: _Slide(sweep.value),
-      ).createShader((offset - origin) & area.size);
-    }
-    context.canvas.drawRRect(rrect, paint);
+    context.canvas.drawRRect(
+      RRect.fromRectAndRadius(offset & size,
+          Radius.circular(math.min(_radius, size.shortestSide / 2))),
+      Paint()..color = _color,
+    );
   }
-}
-
-/// Moves the band from off the left edge (0) to off the right (1).
-class _Slide extends GradientTransform {
-  const _Slide(this.t);
-
-  final double t;
-
-  @override
-  Matrix4? transform(Rect bounds, {TextDirection? textDirection}) =>
-      Matrix4.translationValues((2 * t - 1) * bounds.width, 0, 0);
 }
 
 /// A card of list rows (components.html `list` rows-in-card: `.card.tight`,
@@ -379,7 +304,7 @@ class TeamSkeletonList extends StatelessWidget {
     final p = context.palette;
     return TeamCard(
       tight: true,
-      child: TeamShimmer(
+      child: TeamSkeletonPulse(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -436,7 +361,7 @@ class TeamSkeletonCards extends StatelessWidget {
   final double height;
 
   @override
-  Widget build(BuildContext context) => TeamShimmer(
+  Widget build(BuildContext context) => TeamSkeletonPulse(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

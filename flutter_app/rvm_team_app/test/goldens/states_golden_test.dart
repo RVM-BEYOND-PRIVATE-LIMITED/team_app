@@ -1,8 +1,9 @@
 // team_app #156, build plan step 10: the kit's state blocks (components.html
 // `state` loading, empty and error), the skeleton variants for lists and
 // cards, the blocked screen and the offline bar, in the #156 matrix
-// (golden_matrix.dart). The skeleton is drawn 500 ms into its first sweep,
-// so the band shows. Sample words are the app's real ones.
+// (golden_matrix.dart). The skeleton is drawn 500 ms into its first breath
+// (golden_matrix's fixed frames), part way down its pulse: every block at
+// the same opacity, about 0.69. Sample words are the app's real ones.
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
