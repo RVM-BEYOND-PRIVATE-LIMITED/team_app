@@ -1,4 +1,5 @@
 import 'package:domain/domain.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
@@ -25,6 +26,7 @@ import '../features/crm/crm_home_screen.dart';
 import '../features/crm/crm_lead_screen.dart';
 import '../features/crm/crm_leads_screen.dart';
 import '../features/crm/crm_quiz_screen.dart';
+import '../features/design_preview/metrics_preview_screen.dart';
 import '../domain/crm_models.dart';
 import '../features/auth/forgot_password_screen.dart';
 import '../features/auth/login_screen.dart';
@@ -166,6 +168,12 @@ GoRouter createRouter(TeamAuthBloc authBloc,
       GoRoute(
           path: '/forgot', builder: (_, __) => const ForgotPasswordScreen()),
       GoRoute(path: '/home', builder: (_, __) => const TeamShell()),
+      // #157 design preview: the metric components on real data. Debug builds
+      // only, and not sensitive (it reads no student or lead record).
+      if (!kReleaseMode)
+        GoRoute(
+            path: '/dev/metrics',
+            builder: (_, __) => const MetricsPreviewScreen()),
       // ── Stage 2/3 modules (#52–#58) ─────────────────────────────────────
       GoRoute(
           path: '/security/wait',

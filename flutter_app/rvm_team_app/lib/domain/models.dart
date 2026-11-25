@@ -8,6 +8,8 @@ import 'package:equatable/equatable.dart';
 
 int? _int(dynamic v) =>
     v == null ? null : (v is int ? v : int.tryParse(v.toString()));
+num? _num(dynamic v) =>
+    v == null ? null : (v is num ? v : num.tryParse(v.toString()));
 String? _str(dynamic v) => v?.toString();
 bool _bool(dynamic v, {bool fallback = false}) =>
     v == null ? fallback : (v is bool ? v : v.toString() == 'true');
@@ -460,13 +462,80 @@ class HodAction extends Equatable {
   List<Object?> get props => [key, label, detail, count, severity, tab];
 }
 
+/// One HOD KPI from `GET /api/hod/overview` (`kpis.<key>`).
+///
+/// Every KPI is `{value, available, reason, unit, numerator, denominator}`.
+/// A rate (`unit: pct`) has its value as 0 to 100; when the server cannot
+/// measure it (`denominator` 0) it sends `available: false`, a reason and a
+/// null value, never 0% or NaN. The app draws a ring only when [available].
+class HodKpi extends Equatable {
+  const HodKpi({
+    required this.key,
+    required this.available,
+    this.value,
+    this.unit = 'pct',
+    this.reason,
+    this.numerator = 0,
+    this.denominator = 0,
+  });
+
+  final String key;
+  final bool available;
+  final num? value;
+  final String unit;
+  final String? reason;
+  final int numerator;
+  final int denominator;
+
+  /// The value as a 0 to 1 ring fill, or null when the KPI has no value or
+  /// no total to draw. A rate uses the server's `value` (0 to 100); any
+  /// other unit uses its numerator over its denominator.
+  double? get fraction {
+    if (!available) return null;
+    final v = value;
+    if (unit == 'pct') {
+      if (v == null) return null;
+      return (v / 100).clamp(0.0, 1.0).toDouble();
+    }
+    if (denominator <= 0) return null;
+    return (numerator / denominator).clamp(0.0, 1.0).toDouble();
+  }
+
+  static HodKpi? tryParse(String key, Object? raw) {
+    if (raw is! Map) return null;
+    final j = raw.cast<String, dynamic>();
+    return HodKpi(
+      key: key,
+      available: j['available'] == true,
+      value: _num(j['value']),
+      unit: _str(j['unit']) ?? 'pct',
+      reason: _str(j['reason']),
+      numerator: _int(j['numerator']) ?? 0,
+      denominator: _int(j['denominator']) ?? 0,
+    );
+  }
+
+  @override
+  List<Object?> get props =>
+      [key, available, value, unit, reason, numerator, denominator];
+}
+
 /// `GET /api/hod/overview` — the Faculty Development to-do list for a month.
 class HodOverview extends Equatable {
-  const HodOverview({this.month, this.domain, this.actions = const []});
+  const HodOverview({
+    this.month,
+    this.domain,
+    this.actions = const [],
+    this.kpis = const {},
+  });
 
   final String? month;
   final String? domain;
   final List<HodAction> actions;
+
+  /// The month's KPIs by the server's key (`skill_matrix_completion`, …).
+  /// Empty when the server sends none.
+  final Map<String, HodKpi> kpis;
 
   factory HodOverview.fromJson(Map<String, dynamic> json) => HodOverview(
         month: _str(json['month']),
@@ -475,10 +544,16 @@ class HodOverview extends Equatable {
             .whereType<Map>()
             .map((e) => HodAction.fromJson(e.cast<String, dynamic>()))
             .toList(),
+        kpis: {
+          for (final entry
+              in ((json['kpis'] as Map?) ?? const {}).entries)
+            if (HodKpi.tryParse('${entry.key}', entry.value) case final kpi?)
+              entry.key.toString(): kpi,
+        },
       );
 
   @override
-  List<Object?> get props => [month, domain, actions];
+  List<Object?> get props => [month, domain, actions, kpis];
 }
 
 /// One HOD interview row (`GET /api/hod/interviews` — `interview_log`).

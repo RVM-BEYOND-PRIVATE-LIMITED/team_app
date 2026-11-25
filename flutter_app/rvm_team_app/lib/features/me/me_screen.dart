@@ -228,6 +228,12 @@ class _MeBody extends StatelessWidget {
             title: 'Developer',
             children: [
               TeamListRow(
+                icon: Icons.speed_rounded,
+                title: 'Metric components',
+                subtitle: 'Design preview (#157, debug only)',
+                onTap: () => context.push('/dev/metrics'),
+              ),
+              TeamListRow(
                 icon: Icons.warning_amber_rounded,
                 title: 'Send test crash',
                 subtitle: 'Fatal test report to Crashlytics',
