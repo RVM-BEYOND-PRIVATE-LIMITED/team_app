@@ -14,13 +14,13 @@ import 'package:flutter_test/flutter_test.dart';
 /// when their shell bands took `p.shell`; team_kit at the kit widgets, plan
 /// step 8; app_feedback at the toast, step 11; push_service at the brand
 /// assets, step 13, its notification tint now core_ui `RvmBrand`; the
-/// splash, restyled there, keeps to the palette). Every other file must use
+/// splash, restyled there, keeps to the palette; home_screen at the
+/// hand-drawn Home, step 14). Every other file must use
 /// `context.palette` or `ColorScheme`: no `RvmColors` (its legacy names hold
 /// light values that do not follow dark mode), no `Color(0x..)`,
 /// `Color.fromARGB/fromRGBO` or `Colors.*` other than `Colors.transparent`,
 /// and no `Theme.cardColor` (read the palette).
 const _allowList = {
-  'lib/features/home/home_screen.dart',
   'lib/features/me/profile_screen.dart',
   'lib/features/requests/approvals_screen.dart',
   'lib/features/requests/requests_screen.dart',

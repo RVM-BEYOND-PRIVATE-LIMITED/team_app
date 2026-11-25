@@ -407,12 +407,23 @@ class TeamPageHeader extends StatelessWidget {
 /// [contentHeight] is the expanded header's height below the status bar.
 /// When the header needs more (large text, a long footer) it grows to its
 /// real height from the next frame instead of clipping it.
+///
+/// [pinnedActions] are drawn once for both states (team.home C01 + C02:
+/// "one control for the collapsed and expanded header"): at rest they sit
+/// [pinnedInset] from the top right of the expanded header (below the
+/// status bar), and as the header collapses they glide into the compact
+/// bar's action slot while their summary-block ring fades out. They are
+/// never faded or hidden, so the control stays where the finger expects
+/// it. The expanded header keeps their place free (team.home's hero leaves
+/// a 48 px slot); the compact bar keeps a gap of their width.
 class TeamCollapsingHeader extends StatefulWidget {
   const TeamCollapsingHeader({
     super.key,
     required this.expanded,
     required this.title,
     this.actions = const <Widget>[],
+    this.pinnedActions = const <Widget>[],
+    this.pinnedInset = defaultPinnedInset,
     this.contentHeight = 124,
     this.showBrandMark = true,
   });
@@ -420,6 +431,18 @@ class TeamCollapsingHeader extends StatefulWidget {
   final Widget expanded;
   final String title;
   final List<Widget> actions;
+
+  /// 48 px actions (a [TeamHeaderAction]) drawn once for both states.
+  final List<Widget> pinnedActions;
+
+  /// Where [pinnedActions] sit in the expanded header: from its top (below
+  /// the status bar) and its right edge.
+  final EdgeInsets pinnedInset;
+
+  /// team.home's hero: the bell in the first row, under the hero's 16 px
+  /// top padding and inside its 20 px side.
+  static const defaultPinnedInset =
+      EdgeInsets.only(top: RvmSpacing.md, right: RvmSpacing.s5);
 
   /// Whether the compact bar shows the rvm logo before the title.
   final bool showBrandMark;
@@ -459,6 +482,8 @@ class _TeamCollapsingHeaderState extends State<TeamCollapsingHeader> {
         expanded: widget.expanded,
         title: widget.title,
         actions: widget.actions,
+        pinnedActions: widget.pinnedActions,
+        pinnedInset: widget.pinnedInset,
         showBrandMark: widget.showBrandMark,
         topPadding: top,
         maxExtent: math.max(minExtent, _grown ?? _declared),
@@ -474,6 +499,8 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
     required this.expanded,
     required this.title,
     required this.actions,
+    required this.pinnedActions,
+    required this.pinnedInset,
     required this.showBrandMark,
     required this.topPadding,
     required this.maxExtent,
@@ -484,6 +511,8 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
   final Widget expanded;
   final String title;
   final List<Widget> actions;
+  final List<Widget> pinnedActions;
+  final EdgeInsets pinnedInset;
   final bool showBrandMark;
   final double topPadding;
   final ValueChanged<double> onMeasured;
@@ -501,6 +530,22 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
     final expandedOpacity = (1 - t * 1.4).clamp(0.0, 1.0);
     final compactOpacity = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
     final p = context.palette;
+    // The pinned actions: a gap of their width in the compact bar, and the
+    // actions themselves on top, gliding from the expanded header's slot
+    // (pinnedInset) to the bar's (centred in its 56, 12 from the right).
+    final pinnedWidth = pinnedActions.isEmpty
+        ? 0.0
+        : pinnedActions.length * RvmSize.tapMin +
+            (pinnedActions.length - 1) * RvmSpacing.sm;
+    final barActions = pinnedActions.isEmpty
+        ? actions
+        : [
+            ...actions,
+            SizedBox(width: pinnedWidth, height: RvmSize.tapMin),
+          ];
+    final pinnedTop = topPadding +
+        _lerp(pinnedInset.top, (RvmSize.appBar - RvmSize.tapMin) / 2, t);
+    final pinnedRight = _lerp(pinnedInset.right, RvmSpacing.s3, t);
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light
           .copyWith(statusBarColor: Colors.transparent),
@@ -554,9 +599,25 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
                       opacity: compactOpacity,
                       child: _CompactHeaderBar(
                         title: title,
-                        actions: actions,
+                        actions: barActions,
                         showBrandMark: showBrandMark,
                         topPadding: topPadding,
+                      ),
+                    ),
+                  ),
+                ),
+              if (pinnedActions.isNotEmpty)
+                Positioned(
+                  top: pinnedTop,
+                  right: pinnedRight,
+                  height: RvmSize.tapMin,
+                  child: _HeaderRing(
+                    strength: 1 - t,
+                    child: TeamOnShell(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: RvmSpacing.sm,
+                        children: pinnedActions,
                       ),
                     ),
                   ),
@@ -568,11 +629,15 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
     );
   }
 
+  static double _lerp(double a, double b, double t) => a + (b - a) * t;
+
   @override
   bool shouldRebuild(covariant _TeamCollapsingHeaderDelegate old) =>
       old.expanded != expanded ||
       old.title != title ||
       old.actions != actions ||
+      old.pinnedActions != pinnedActions ||
+      old.pinnedInset != pinnedInset ||
       old.showBrandMark != showBrandMark ||
       old.topPadding != topPadding ||
       old.maxExtent != maxExtent ||
@@ -671,6 +736,22 @@ class _AppBarScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_AppBarScope oldWidget) => false;
+}
+
+/// How strongly a [TeamHeaderAction] below draws its summary-block ring, 1
+/// (the hero's ring) to 0 (the app bar's plain button): a pinned action of
+/// [TeamCollapsingHeader] loses its ring as the header collapses.
+class _HeaderRing extends InheritedWidget {
+  const _HeaderRing({required this.strength, required super.child});
+
+  final double strength;
+
+  static double? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_HeaderRing>()?.strength;
+
+  @override
+  bool updateShouldNotify(_HeaderRing oldWidget) =>
+      oldWidget.strength != strength;
 }
 
 // ── the title row ─────────────────────────────────────────────────────────
@@ -1028,7 +1109,9 @@ class TeamBrandMark extends StatelessWidget {
 /// (README "Minimum tap target 48") with a 22 px on-shell icon,
 /// shell-muted when disabled. In the summary block it wears team.home's
 /// 1 px shell-border ring; in the compact app bar it is plain (app-bar
-/// `.iconbtn`). [badge] adds the orange dot with a shell ring.
+/// `.iconbtn`); pinned by a [TeamCollapsingHeader] the ring fades between
+/// the two as the header collapses. [badge] adds the orange dot with a
+/// shell ring.
 class TeamHeaderAction extends StatelessWidget {
   const TeamHeaderAction({
     super.key,
@@ -1046,7 +1129,8 @@ class TeamHeaderAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final ringed = !_AppBarScope.of(context);
+    final double ring =
+        _HeaderRing.of(context) ?? (_AppBarScope.of(context) ? 0 : 1);
     return SizedBox(
       width: RvmSize.tapMin,
       height: RvmSize.tapMin,
@@ -1066,7 +1150,11 @@ class TeamHeaderAction extends StatelessWidget {
               padding: EdgeInsets.zero,
               iconSize: 22,
               shape: const CircleBorder(),
-              side: ringed ? BorderSide(color: p.shellBorder) : null,
+              side: ring <= 0
+                  ? null
+                  : BorderSide(
+                      color: p.shellBorder
+                          .withValues(alpha: p.shellBorder.a * ring)),
             ),
             icon: Icon(icon),
           ),

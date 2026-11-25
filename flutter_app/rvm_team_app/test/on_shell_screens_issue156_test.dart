@@ -198,8 +198,9 @@ void main() {
         expect(band, p.shell);
         expectReads(tester, find.text('Test Branch'),
             roles: [p.shellMuted], background: band, min: 4.5);
-        expectReads(tester, find.byIcon(Icons.location_on_outlined),
-            roles: [p.shellMuted], background: band, min: 3);
+        // The hand-drawn hero (plan step 14) writes the centre as a caption
+        // with no location pin.
+        expect(find.byIcon(Icons.location_on_outlined), findsNothing);
         expectReads(tester, find.text('Test Sales'),
             roles: [p.onShell], background: band, min: 4.5);
       });

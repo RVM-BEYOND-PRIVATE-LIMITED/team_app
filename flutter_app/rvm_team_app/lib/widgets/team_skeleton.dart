@@ -149,6 +149,13 @@ class TeamSkeleton extends StatelessWidget {
         widthFactor = 1,
         radius = RvmRadius.full;
 
+  /// A pill (`radius.full`): a kit button, [RvmSize.controlLg] high and the
+  /// full width by default, or a status pill with a [width].
+  const TeamSkeleton.pill(
+      {super.key, this.width, this.height = RvmSize.controlLg})
+      : widthFactor = 1,
+        radius = RvmRadius.full;
+
   /// A fixed width, or null to take [widthFactor] of the width given.
   final double? width;
   final double widthFactor;

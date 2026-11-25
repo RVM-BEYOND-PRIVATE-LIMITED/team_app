@@ -1392,6 +1392,130 @@ class TeamInfoRow extends StatelessWidget {
   }
 }
 
+/// A kit list row (components.html `list` rows-in-card, `.row`): at least 56
+/// high with 8 px above and below, an optional icon box ([TeamIconBadge]:
+/// 40, radius 12, surface-2, a text-coloured icon), 12 px gaps, the [title]
+/// in Inter 15/700 and an optional muted body-sm [subtitle] (or any
+/// [subtitleWidget], e.g. a skeleton line while it loads), then [trailing]:
+/// a switch, a pill, or by default the kit's muted chevron when the row
+/// opens something ([onTap]).
+///
+/// Rows go in a [TeamListCard], which draws the 1 px border between them.
+/// The title and subtitle wrap between words at large text, shrinking a
+/// word too long for the room (to its 100 % size at most) instead of
+/// breaking it. A tappable row is one button for screen readers.
+class TeamListRow extends StatelessWidget {
+  const TeamListRow({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.subtitleWidget,
+    this.icon,
+    this.trailing,
+    this.onTap,
+  });
+
+  final String title;
+  final String? subtitle;
+
+  /// Shown instead of [subtitle].
+  final Widget? subtitleWidget;
+  final IconData? icon;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  /// `.row{min-height:56px}`.
+  static const minHeight = 56.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final end = trailing ??
+        (onTap == null
+            ? null
+            // `.row .end{color:var(--color-text-muted)}`, the 18 px chevron.
+            : Icon(Icons.chevron_right_rounded, size: 18, color: p.textMuted));
+    final sub = subtitleWidget ??
+        (subtitle == null
+            ? null
+            : TeamFitText(subtitle!,
+                style: RvmType.bodySm.copyWith(color: p.textMuted)));
+    final row = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: minHeight),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: RvmSpacing.sm),
+        child: Row(
+          children: [
+            if (icon != null) ...[
+              TeamIconBadge(icon: icon!),
+              const SizedBox(width: RvmSpacing.s3),
+            ],
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TeamFitText(title,
+                      style: RvmType.body.copyWith(
+                          fontWeight: FontWeight.w700, color: p.text)),
+                  if (sub != null) sub,
+                ],
+              ),
+            ),
+            if (end != null) ...[
+              const SizedBox(width: RvmSpacing.s3),
+              end,
+            ],
+          ],
+        ),
+      ),
+    );
+    if (onTap == null) return row;
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(RvmRadius.md),
+          child: row,
+        ),
+      ),
+    );
+  }
+}
+
+/// The kit's card of list rows (components.html `list` rows-in-card: a
+/// `.card.tight`, 8 / 16 padding, each `.row` but the last with a 1 px
+/// border under it). [rows] are usually [TeamListRow]s; a widget that is
+/// several rows itself draws its own lines inside.
+class TeamListCard extends StatelessWidget {
+  const TeamListCard({super.key, required this.rows});
+
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return TeamCard(
+      tight: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < rows.length; i++)
+            i == rows.length - 1
+                ? rows[i]
+                : DecoratedBox(
+                    decoration: BoxDecoration(
+                        border: Border(bottom: BorderSide(color: p.border))),
+                    child: rows[i],
+                  ),
+        ],
+      ),
+    );
+  }
+}
+
 /// A single metric tile: large value, unit and uppercase caption.
 class TeamMetricTile extends StatelessWidget {
   const TeamMetricTile({

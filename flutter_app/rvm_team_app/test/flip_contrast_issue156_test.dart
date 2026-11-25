@@ -43,6 +43,25 @@ Color _fillAbove(WidgetTester tester, Finder finder) {
   throw StateError('no filled box above $finder');
 }
 
+/// What the Home punch button paints under its words: the fade's two stops
+/// while the fade shows, its flat fill otherwise (home_screen.dart
+/// `_PunchFill`: a flat AnimatedContainer under an AnimatedOpacity fade).
+List<Color> _punchFills(WidgetTester tester) {
+  final under = find.byType(HomePunchButton);
+  final fade =
+      find.descendant(of: under, matching: find.byType(AnimatedOpacity));
+  if (tester.widget<AnimatedOpacity>(fade).opacity == 1) {
+    final box = tester.widget<DecoratedBox>(
+        find.descendant(of: fade, matching: find.byType(DecoratedBox)));
+    return (box.decoration as BoxDecoration).gradient!.colors;
+  }
+  return [
+    for (final c in tester.widgetList<AnimatedContainer>(
+        find.descendant(of: under, matching: find.byType(AnimatedContainer))))
+      if (c.decoration case BoxDecoration(:final color?)) color,
+  ];
+}
+
 void main() {
   for (final dark in [false, true]) {
     final theme = dark ? 'dark' : 'light';
@@ -50,13 +69,23 @@ void main() {
 
     group('$theme: HomePunchButton', () {
       final now = DateTime.now();
+      // Plan step 14: punch in is the orange fade (its words are checked
+      // on both stops), on duty the dark pill, the cooldown the grey.
       final states = {
-        // label to find: (onDuty, lastPunchAt, expected fill)
-        'Punch In': (false, now.subtract(const Duration(hours: 1)), p.primary),
-        'Punch Out': (true, now.subtract(const Duration(hours: 1)), p.inverse),
-        'Punch Out in': (true, now, p.surface2),
+        // label to find: (onDuty, lastPunchAt, what is painted under it)
+        'Punch In': (
+          false,
+          now.subtract(const Duration(hours: 1)),
+          [p.primaryFrom, p.primaryTo]
+        ),
+        'Punch Out': (
+          true,
+          now.subtract(const Duration(hours: 1)),
+          [p.inverse]
+        ),
+        'Punch Out in': (true, now, [p.surface2]),
       };
-      for (final MapEntry(key: label, value: (onDuty, last, fill))
+      for (final MapEntry(key: label, value: (onDuty, last, fills))
           in states.entries) {
         testWidgets('"$label" reads on its fill', (tester) async {
           await _pump(
@@ -74,10 +103,12 @@ void main() {
           final text = find.textContaining(label);
           expect(text, findsOneWidget);
           final words = tester.widget<Text>(text).style!.color!;
-          expect(_fillAbove(tester, text), fill);
-          expect(_contrast(words, fill), greaterThanOrEqualTo(4.5));
-          // Green is WhatsApp-only (kit README "Colours").
-          expect(fill, isNot(p.whatsapp));
+          expect(_punchFills(tester), fills);
+          for (final fill in fills) {
+            expect(_contrast(words, fill), greaterThanOrEqualTo(4.5));
+            // Green is WhatsApp-only (kit README "Colours").
+            expect(fill, isNot(p.whatsapp));
+          }
         });
       }
     });
