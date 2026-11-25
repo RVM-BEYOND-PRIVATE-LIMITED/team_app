@@ -8,12 +8,18 @@ import '../../app_validators.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
-import '../../widgets/team_overlays.dart';
+import '../../widgets/team_kit.dart';
 import 'bloc/personal_bloc.dart';
 
 /// E9: date of birth, blood group, address and emergency contact. HR owns the
 /// sensitive fields; the employee may change only their blood group and
 /// emergency contact (the rest is read-only here).
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 24; kit
+/// team.personal_details): the dark app bar with Refresh (C01), the HR record
+/// as kit rows (C02), the editable fields as kit fields (C03-C06), the work
+/// experience cards with Edit (C08), Remove (C09) and Add another role (C10),
+/// and "Save changes" as the screen's one fade (C11).
 class PersonalDetailsScreen extends StatelessWidget {
   const PersonalDetailsScreen({super.key});
 
@@ -79,18 +85,16 @@ class _PersonalViewState extends State<_PersonalView> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Personal details'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: () =>
-                context.read<PersonalBloc>().add(const PersonalRefreshed()),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
+    return TeamScaffold(
+      title: 'Personal details',
+      actions: [
+        IconButton(
+          tooltip: 'Refresh',
+          onPressed: () =>
+              context.read<PersonalBloc>().add(const PersonalRefreshed()),
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
       body: BlocConsumer<PersonalBloc, PersonalState>(
         listenWhen: (a, b) =>
             a.savedNonce != b.savedNonce || a.saveFailure != b.saveFailure,
@@ -115,7 +119,7 @@ class _PersonalViewState extends State<_PersonalView> {
         builder: (context, state) {
           if (state.status == LoadStatus.initial ||
               (state.status == LoadStatus.loading && state.data == null)) {
-            return const AppLoading();
+            return const AppLoading(label: 'Loading your personal details');
           }
           switch (state.status) {
             case LoadStatus.failure:
@@ -140,39 +144,49 @@ class _PersonalViewState extends State<_PersonalView> {
 
   Widget _form(BuildContext context, PersonalState state) {
     final p = state.data;
+    final palette = context.palette;
     return ListView(
-      padding: const EdgeInsets.all(RvmSpacing.md),
+      padding: const EdgeInsets.all(RvmSpacing.s5),
       children: [
-        Text('HR record', style: Theme.of(context).textTheme.labelLarge),
+        const TeamSectionHeader(title: 'HR record'),
         const SizedBox(height: RvmSpacing.sm),
-        Card(
-          child: Column(
-            children: [
-              _ReadOnly(
-                  icon: Icons.cake_outlined,
-                  label: 'Date of birth',
-                  value: p?.dateOfBirth),
-              const Divider(height: 1),
-              _ReadOnly(
-                  icon: Icons.home_outlined,
-                  label: 'Address',
-                  value: p?.addressOneLine),
-            ],
+        TeamListCard(rows: [
+          TeamListRow(
+            icon: Icons.cake_outlined,
+            title: 'Date of birth',
+            subtitle: (p?.dateOfBirth == null || p!.dateOfBirth!.isEmpty)
+                ? 'Not recorded'
+                : p.dateOfBirth,
+            trailing:
+                Icon(Icons.lock_outline, size: 18, color: palette.textMuted),
           ),
-        ),
-        const SizedBox(height: RvmSpacing.md),
-        Text('You can change', style: Theme.of(context).textTheme.labelLarge),
+          TeamListRow(
+            icon: Icons.home_outlined,
+            title: 'Address',
+            subtitle: (p?.addressOneLine == null || p!.addressOneLine!.isEmpty)
+                ? 'Not recorded'
+                : p.addressOneLine,
+            trailing:
+                Icon(Icons.lock_outline, size: 18, color: palette.textMuted),
+          ),
+        ]),
+        const SizedBox(height: RvmSpacing.lg),
+        const TeamSectionHeader(title: 'You can change'),
         const SizedBox(height: RvmSpacing.sm),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(RvmSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DropdownButtonFormField<String>(
+        TeamCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TeamField(
+                label: 'Blood group',
+                child: DropdownButtonFormField<String>(
                   initialValue: _bloodGroup,
-                  decoration: const InputDecoration(
-                      labelText: 'Blood group', border: OutlineInputBorder()),
+                  isExpanded: true,
+                  icon: TeamField.dropdownIcon,
+                  decoration: TeamField.dropdownDecoration,
+                  style: RvmType.body.copyWith(color: palette.text),
+                  iconEnabledColor: palette.textMuted,
+                  borderRadius: BorderRadius.circular(RvmRadius.md),
                   items: [
                     const DropdownMenuItem(value: null, child: Text('Not set')),
                     for (final g in _bloodGroups)
@@ -180,22 +194,29 @@ class _PersonalViewState extends State<_PersonalView> {
                   ],
                   onChanged: (v) => setState(() => _bloodGroup = v),
                 ),
-                const SizedBox(height: RvmSpacing.md),
-                TextField(
+              ),
+              const SizedBox(height: RvmSpacing.s3),
+              TeamField(
+                label: 'Emergency contact name',
+                child: TextField(
                   controller: _emergencyName,
                   maxLength: 100,
-                  decoration: const InputDecoration(
-                      labelText: 'Emergency contact name', counterText: ''),
+                  buildCounter: TeamField.limitCounter,
                 ),
-                const SizedBox(height: RvmSpacing.sm),
-                TextField(
+              ),
+              const SizedBox(height: RvmSpacing.s3),
+              TeamField(
+                label: 'Relationship',
+                child: TextField(
                   controller: _emergencyRelation,
                   maxLength: 50,
-                  decoration: const InputDecoration(
-                      labelText: 'Relationship', counterText: ''),
+                  buildCounter: TeamField.limitCounter,
                 ),
-                const SizedBox(height: RvmSpacing.sm),
-                TextField(
+              ),
+              const SizedBox(height: RvmSpacing.s3),
+              TeamField(
+                label: 'Emergency phone',
+                child: TextField(
                   controller: _emergencyPhone,
                   keyboardType: TextInputType.phone,
                   inputFormatters: [
@@ -208,20 +229,17 @@ class _PersonalViewState extends State<_PersonalView> {
                     }
                   },
                   decoration: InputDecoration(
-                    labelText: 'Emergency phone',
                     hintText: '10-digit mobile number',
-                    counterText: '',
                     errorText: _phoneError,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
         if (state.workExperienceAvailable) ...[
-          const SizedBox(height: RvmSpacing.md),
-          Text('Work experience',
-              style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: RvmSpacing.lg),
+          const TeamSectionHeader(title: 'Work experience'),
           const SizedBox(height: RvmSpacing.sm),
           _WorkExperienceSection(
             entries: _workExperience,
@@ -241,19 +259,15 @@ class _PersonalViewState extends State<_PersonalView> {
                 if (p?.updatedAt != null)
                   'on ${MaterialLocalizations.of(context).formatMediumDate(p!.updatedAt!.toLocal())}',
               ].join(' '),
-              style: Theme.of(context).textTheme.bodySmall,
+              style: RvmType.caption.copyWith(color: palette.textMuted),
             ),
           ),
         const SizedBox(height: RvmSpacing.lg),
-        FilledButton.icon(
+        TeamPrimaryButton(
+          label: 'Save changes',
+          icon: Icons.save_outlined,
+          busy: state.saving,
           onPressed: state.saving ? null : () => _save(context),
-          icon: state.saving
-              ? const SizedBox(
-                  height: 18,
-                  width: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.save_outlined),
-          label: const Text('Save changes'),
         ),
         const SizedBox(height: RvmSpacing.lg),
       ],
@@ -296,28 +310,6 @@ class _PersonalViewState extends State<_PersonalView> {
   }
 }
 
-class _ReadOnly extends StatelessWidget {
-  const _ReadOnly(
-      {required this.icon, required this.label, required this.value});
-  final IconData icon;
-  final String label;
-  final String? value;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return ListTile(
-      leading: Icon(icon, color: scheme.onSurfaceVariant),
-      title: Text(label),
-      subtitle:
-          Text((value == null || value!.isEmpty) ? 'Not recorded' : value!),
-      trailing:
-          Icon(Icons.lock_outline, size: 18, color: scheme.onSurfaceVariant),
-      enabled: false,
-    );
-  }
-}
-
 class _WorkExperienceSection extends StatelessWidget {
   const _WorkExperienceSection({
     required this.entries,
@@ -333,25 +325,25 @@ class _WorkExperienceSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (entries.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(RvmSpacing.md),
-              child: Column(
-                children: [
-                  Text('No work experience added yet.',
-                      style: Theme.of(context).textTheme.bodySmall),
-                  const SizedBox(height: RvmSpacing.sm),
-                  OutlinedButton.icon(
-                    onPressed: onAdd,
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Add work experience'),
-                  ),
-                ],
-              ),
+          TeamCard(
+            child: Column(
+              children: [
+                Text('No work experience added yet.',
+                    textAlign: TextAlign.center,
+                    style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                const SizedBox(height: RvmSpacing.sm),
+                TeamOutlineButton(
+                  label: 'Add work experience',
+                  icon: Icons.add_rounded,
+                  block: true,
+                  onPressed: onAdd,
+                ),
+              ],
             ),
           )
         else ...[
@@ -362,10 +354,11 @@ class _WorkExperienceSection extends StatelessWidget {
                 onDelete: () => onDelete(entry)),
             const SizedBox(height: RvmSpacing.sm),
           ],
-          OutlinedButton.icon(
+          TeamOutlineButton(
+            label: 'Add another role',
+            icon: Icons.add_rounded,
+            block: true,
             onPressed: onAdd,
-            icon: const Icon(Icons.add, size: 18),
-            label: const Text('Add another role'),
           ),
         ],
       ],
@@ -392,111 +385,72 @@ class _WorkExperienceCard extends StatelessWidget {
         : entry.toDate == null
             ? _monthYear(entry.fromDate)
             : '${_monthYear(entry.fromDate)} – ${_monthYear(entry.toDate!)}';
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-            RvmSpacing.md, RvmSpacing.sm, RvmSpacing.sm, RvmSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(entry.company,
+              style: RvmType.bodySm
+                  .copyWith(fontWeight: FontWeight.w700, color: p.text)),
+          Text(entry.roleTitle, style: RvmType.bodySm.copyWith(color: p.text)),
+          Text(dates, style: RvmType.caption.copyWith(color: p.textMuted)),
+          if (entry.location != null && entry.location!.isNotEmpty) ...[
+            const SizedBox(height: 4),
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Icon(Icons.location_on_outlined, size: 14, color: p.textMuted),
+                const SizedBox(width: 3),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(entry.company,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleSmall
-                              ?.copyWith(fontWeight: FontWeight.w700)),
-                      Text(entry.roleTitle,
-                          style: Theme.of(context).textTheme.bodyMedium),
-                      Text(dates, style: Theme.of(context).textTheme.bodySmall),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Edit',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                ),
-                IconButton(
-                  tooltip: 'Remove',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: onDelete,
-                  icon: Icon(Icons.delete_outline,
-                      size: 18, color: p.danger),
-                ),
-              ],
-            ),
-            if (entry.location != null && entry.location!.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Icon(Icons.location_on_outlined,
-                      size: 13, color: p.subtle),
-                  const SizedBox(width: 3),
-                  Text(entry.location!,
-                      style: Theme.of(context).textTheme.labelSmall),
-                ],
-              ),
-            ],
-            if (entry.description != null && entry.description!.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(entry.description!,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall),
-            ],
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                if (entry.isCurrent)
-                  const _WorkPill(label: 'Current', tone: _WorkTone.success),
-                _WorkPill(
-                  label: entry.isVisible ? 'Visible to team' : 'Hidden',
-                  tone: entry.isVisible ? _WorkTone.info : _WorkTone.neutral,
+                  child: Text(entry.location!,
+                      style: RvmType.caption.copyWith(color: p.textMuted)),
                 ),
               ],
             ),
           ],
-        ),
+          if (entry.description != null && entry.description!.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(entry.description!,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: RvmType.bodySm.copyWith(color: p.text)),
+          ],
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              if (entry.isCurrent)
+                const TeamPill(
+                    label: 'Current', tone: TeamPillTone.success, dense: true),
+              TeamPill(
+                label: entry.isVisible ? 'Visible to team' : 'Hidden',
+                tone:
+                    entry.isVisible ? TeamPillTone.info : TeamPillTone.neutral,
+                dense: true,
+              ),
+            ],
+          ),
+          const SizedBox(height: RvmSpacing.sm),
+          Wrap(
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.sm,
+            children: [
+              TeamOutlineButton(
+                label: 'Edit',
+                icon: Icons.edit_outlined,
+                size: TeamButtonSize.sm,
+                onPressed: onEdit,
+              ),
+              TeamDangerOutlineButton(
+                label: 'Remove',
+                icon: Icons.delete_outline,
+                size: TeamButtonSize.sm,
+                onPressed: onDelete,
+              ),
+            ],
+          ),
+        ],
       ),
-    );
-  }
-}
-
-enum _WorkTone { neutral, info, success }
-
-class _WorkPill extends StatelessWidget {
-  const _WorkPill({required this.label, required this.tone});
-  final String label;
-  final _WorkTone tone;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final (color, background) = switch (tone) {
-      _WorkTone.info => (p.info, p.infoSoft),
-      _WorkTone.success => (p.success, p.successSoft),
-      _WorkTone.neutral => (p.muted, p.cardElevated),
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(label,
-          style: Theme.of(context)
-              .textTheme
-              .labelSmall
-              ?.copyWith(color: color, fontWeight: FontWeight.w600)),
     );
   }
 }
@@ -524,6 +478,10 @@ String _monthYear(String value) {
 String _isoDay(DateTime date) =>
     '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
+/// "Add work experience" / "Edit work experience": the sheet owns its fields'
+/// controllers and lets them go only once it is gone, never while its closing
+/// transition still draws them (build plan: the #51 disposal pattern fixed in
+/// 6dfeda0).
 class _WorkExperienceSheet extends StatefulWidget {
   const _WorkExperienceSheet({this.initial});
   final WorkExperience? initial;
@@ -630,47 +588,56 @@ class _WorkExperienceSheetState extends State<_WorkExperienceSheet> {
     final p = context.palette;
     final bottom = MediaQuery.of(context).viewInsets.bottom;
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottom),
+      padding: EdgeInsets.fromLTRB(
+          RvmSpacing.s5, 0, RvmSpacing.s5, RvmSpacing.s5 + bottom),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-                widget.initial == null
-                    ? 'Add work experience'
-                    : 'Edit work experience',
-                style: Theme.of(context).textTheme.titleLarge),
+            TeamSheetHeader(
+              title: widget.initial == null
+                  ? 'Add work experience'
+                  : 'Edit work experience',
+              icon: Icons.work_outline_rounded,
+              onClose: () => Navigator.of(context).pop(),
+            ),
             const SizedBox(height: RvmSpacing.md),
-            TextField(
-              controller: _company,
-              maxLength: 200,
-              decoration:
-                  const InputDecoration(labelText: 'Company', counterText: ''),
+            TeamField(
+              label: 'Company',
+              child: TextField(
+                controller: _company,
+                maxLength: 200,
+                buildCounter: TeamField.limitCounter,
+              ),
             ),
-            const SizedBox(height: RvmSpacing.sm),
-            TextField(
-              controller: _role,
-              maxLength: 200,
-              decoration: const InputDecoration(
-                  labelText: 'Job title', counterText: ''),
+            const SizedBox(height: RvmSpacing.s3),
+            TeamField(
+              label: 'Job title',
+              child: TextField(
+                controller: _role,
+                maxLength: 200,
+                buildCounter: TeamField.limitCounter,
+              ),
             ),
-            const SizedBox(height: RvmSpacing.sm),
+            const SizedBox(height: RvmSpacing.s3),
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton.icon(
+                  child: TeamOutlineButton(
+                    label: _from == null ? 'Start date' : _isoDay(_from!),
+                    icon: Icons.calendar_month_outlined,
+                    block: true,
                     onPressed: _pickFrom,
-                    icon: const Icon(Icons.calendar_month_outlined, size: 17),
-                    label: Text(_from == null ? 'Start date' : _isoDay(_from!)),
                   ),
                 ),
                 const SizedBox(width: RvmSpacing.sm),
                 Expanded(
-                  child: OutlinedButton.icon(
+                  child: TeamOutlineButton(
+                    label: _to == null ? 'End date' : _isoDay(_to!),
+                    icon: Icons.event_outlined,
+                    block: true,
                     onPressed: _current ? null : _pickTo,
-                    icon: const Icon(Icons.event_outlined, size: 17),
-                    label: Text(_to == null ? 'End date' : _isoDay(_to!)),
                   ),
                 ),
               ],
@@ -684,20 +651,24 @@ class _WorkExperienceSheetState extends State<_WorkExperienceSheet> {
               }),
               title: const Text('I currently work here'),
             ),
-            TextField(
-              controller: _location,
-              maxLength: 200,
-              decoration: const InputDecoration(
-                  labelText: 'Location (optional)', counterText: ''),
+            TeamField(
+              label: 'Location (optional)',
+              child: TextField(
+                controller: _location,
+                maxLength: 200,
+                buildCounter: TeamField.limitCounter,
+              ),
             ),
-            const SizedBox(height: RvmSpacing.sm),
-            TextField(
-              controller: _description,
-              maxLength: 1000,
-              minLines: 2,
-              maxLines: 4,
-              decoration: const InputDecoration(
-                  labelText: 'Description (optional)', counterText: ''),
+            const SizedBox(height: RvmSpacing.s3),
+            TeamField(
+              label: 'Description (optional)',
+              child: TextField(
+                controller: _description,
+                maxLength: 1000,
+                minLines: 2,
+                maxLines: 4,
+                buildCounter: TeamField.limitCounter,
+              ),
             ),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -711,13 +682,13 @@ class _WorkExperienceSheetState extends State<_WorkExperienceSheet> {
               Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(_error!,
-                    style: TextStyle(color: p.danger)),
+                    style: RvmType.caption.copyWith(color: p.danger)),
               ),
             const SizedBox(height: RvmSpacing.md),
-            FilledButton.icon(
+            TeamPrimaryButton(
+              label: 'Save work experience',
+              icon: Icons.save_outlined,
               onPressed: _save,
-              icon: const Icon(Icons.save_outlined, size: 18),
-              label: const Text('Save work experience'),
             ),
           ],
         ),
