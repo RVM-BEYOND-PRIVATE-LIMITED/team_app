@@ -58,6 +58,9 @@ class _RaiseSheetState extends State<_RaiseSheet> {
   }
 
   void _setFamily(String family) {
+    // The kit tabs report a tap on the current segment too; keep a filled
+    // form when the person taps the family already chosen.
+    if (family == _family) return;
     setState(() {
       _family = family;
       _type = family == 'leave' ? 'cl' : 'on_duty';

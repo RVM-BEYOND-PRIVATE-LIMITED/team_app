@@ -668,10 +668,11 @@ class _ApprovalCard extends StatelessWidget {
                             style:
                                 RvmType.bodySm.copyWith(color: p.textMuted)),
                       )
-                    : Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                            RvmSpacing.md, 0, RvmSpacing.md, RvmSpacing.md),
-                        child: TeamListCard(rows: [
+                    : SingleChildScrollView(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                              RvmSpacing.md, 0, RvmSpacing.md, RvmSpacing.md),
+                          child: TeamListCard(rows: [
                           for (final o in off)
                             TeamListRow(
                               title: o.name,
@@ -694,7 +695,8 @@ class _ApprovalCard extends StatelessWidget {
                                 ],
                               ),
                             ),
-                        ]),
+                          ]),
+                        ),
                       );
               }
               return Column(
