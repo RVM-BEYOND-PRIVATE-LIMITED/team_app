@@ -348,7 +348,7 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
                       child: TextField(
                         controller: _education,
                         maxLength: 300,
-                        buildCounter: TeamField.noCounter,
+                        buildCounter: TeamField.limitCounter,
                         onChanged: (value) => _script(),
                       ),
                     ),
@@ -358,7 +358,7 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
                       child: TextField(
                         controller: _experience,
                         maxLength: 300,
-                        buildCounter: TeamField.noCounter,
+                        buildCounter: TeamField.limitCounter,
                         onChanged: (value) => _script(),
                       ),
                     ),
@@ -368,7 +368,7 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
                       child: TextField(
                         controller: _course,
                         maxLength: 300,
-                        buildCounter: TeamField.noCounter,
+                        buildCounter: TeamField.limitCounter,
                         onChanged: (value) => _script(),
                       ),
                     ),
@@ -496,7 +496,7 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
         minLines: 3,
         maxLines: 5,
         maxLength: 2000,
-        buildCounter: TeamField.noCounter,
+        buildCounter: TeamField.limitCounter,
         onChanged: (value) =>
             context.read<CrmDispositionBloc>().add(CrmDispositionRemark(value)),
         decoration: InputDecoration(

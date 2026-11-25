@@ -1239,15 +1239,35 @@ class TeamField extends StatelessWidget {
       contentPadding: EdgeInsets.symmetric(
           horizontal: RvmSpacing.md, vertical: RvmSpacing.md));
 
-  /// A field's `buildCounter` that draws no counter: the kit's `.input`
-  /// has none. The field's `maxLength` still holds the limit.
-  static Widget? noCounter(
+  /// From this share of a field's `maxLength` on, [limitCounter] shows.
+  static const nearLimit = 0.9;
+
+  /// A field's `buildCounter`: no counter while the words are well inside
+  /// the field's `maxLength` (the kit's `.input` draws none), then, from
+  /// nine tenths of it ([nearLimit]), the kit's caption in the muted
+  /// colour under the box, "1800/2000", so a full field never stops the
+  /// typing without a word (#156 review: with the counter hidden, the
+  /// remark stopped at 2000 letters and the script answers at 300
+  /// silently). Screen readers hear what is left, "200 characters
+  /// remaining" (Material's words), read out as it changes while the field
+  /// has the focus. The limit itself is the field's, as before.
+  static Widget? limitCounter(
     BuildContext context, {
     required int currentLength,
     required int? maxLength,
     required bool isFocused,
-  }) =>
-      null;
+  }) {
+    final max = maxLength;
+    if (max == null || max <= 0 || currentLength < (max * nearLimit).ceil()) {
+      return null;
+    }
+    return Text(
+      '$currentLength/$max',
+      semanticsLabel: MaterialLocalizations.of(context)
+          .remainingTextFieldCharacterCount(max - currentLength),
+      style: RvmType.caption.copyWith(color: context.palette.textMuted),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {

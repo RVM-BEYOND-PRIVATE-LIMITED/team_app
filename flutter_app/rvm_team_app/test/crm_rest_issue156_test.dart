@@ -16,8 +16,11 @@
 //   real_fonts/crm_leads_fit_issue156_test: the test font is too wide.)
 // - Add a lead: the labels above the 56 px boxes; "Add and call" as the one
 //   fade; the checks before sending; the lead created and its form opened;
-//   "Saving…"; a number on file in the sheet; the loading blocks under the
-//   app bar.
+//   "Saving…"; a number on file in the sheet, its three rows pressed (Log
+//   my call to the dialer and the form, Transfer to me and its refusal,
+//   Open the lead), the sheet at 320 x 568 and text x3, keyboard up or
+//   down; a number box's limit shown only near it (and to screen readers);
+//   the loading blocks under the app bar.
 // - Follow-ups: the Day / Week tabs, each day's heading and count over its
 //   rows, overdue in crimson with its own icon, "Refresh" after the list;
 //   Day; a row opening the lead; the empty week with Refresh; never "No
@@ -27,9 +30,14 @@
 // - Call form: "Call form" with the timer at its end, the lead's name
 //   first, "Save and finish" as the one fade and off until answered; the
 //   connected form (labels above, the script answers folded, the follow-up
-//   button); the not-connected form sent to the server; the microphone its
-//   own button for screen readers; the loading blocks under the app bar.
-// - Each at 320 x 568 at text x3 with the keyboard up, light and dark.
+//   button); the not-connected form sent to the server; the connected form
+//   filled in and sent (the Tag chosen, the script answers, the follow-up
+//   through the date and time pickers); a final Stage dropping the
+//   follow-up; Pick a time through the pickers; Speak the remark; the
+//   remark's limit shown only near it; the microphone its own button for
+//   screen readers; the loading blocks under the app bar.
+// - Each at 320 x 568 at text x3 with the keyboard up, light and dark (the
+//   call form's two branches opened for real: the chip in full view).
 
 import 'dart:async';
 
@@ -47,6 +55,7 @@ import 'package:rvm_team_app/features/crm/crm_call_screen.dart';
 import 'package:rvm_team_app/features/crm/crm_disposition_screen.dart';
 import 'package:rvm_team_app/features/crm/crm_leads_screen.dart';
 import 'package:rvm_team_app/features/crm/crm_shared.dart';
+import 'package:rvm_team_app/features/crm/voice_remarks.dart';
 import 'package:rvm_team_app/injection.dart';
 import 'package:rvm_team_app/platform/call_launcher.dart';
 import 'package:rvm_team_app/widgets/states.dart';
@@ -88,13 +97,17 @@ CrmLeadPage _page(CrmBucket bucket) => CrmLeadPage(
       next: null,
     );
 
-CrmLeadDetail _detail({int id = 501, String stageKind = 'open'}) =>
+CrmLeadDetail _detail(
+        {int id = 501,
+        String stageKind = 'open',
+        int stageId = 1,
+        String stageName = 'Open'}) =>
     CrmLeadDetail.tryParse({
       'id': id,
       'name': 'Test Lead',
       'phone_masked': '90XXXXXX01',
       'campaign': {'id': 1, 'name': 'Enquiries'},
-      'stage': {'id': 1, 'name': 'Open', 'kind': stageKind},
+      'stage': {'id': stageId, 'name': stageName, 'kind': stageKind},
       'attempts': 0,
       'open_call_id': 9001,
     })!;
@@ -810,6 +823,159 @@ void main() {
       expect(find.byKey(const ValueKey('/crm/lead/501')), findsOneWidget);
     });
 
+    /// A number already on file: the form sent, the sheet open.
+    Future<void> openOnFile(WidgetTester tester,
+        {Size size = const Size(390, 1400),
+        double text = 1,
+        double keyboard = 0}) async {
+      when(() => crm.addLead(
+                name: any(named: 'name'),
+                phone: any(named: 'phone'),
+                source: any(named: 'source'),
+                campaignId: any(named: 'campaignId'),
+                altPhone: any(named: 'altPhone'),
+                idempotencyKey: any(named: 'idempotencyKey'),
+              ))
+          .thenAnswer((_) async => CrmAddLeadResult(
+              lead: _detail(),
+              existed: true,
+              ownerName: 'Owner One',
+              callId: null));
+      await pumpRouted(tester,
+          initial: '/crm/add',
+          path: '/crm/add',
+          screen: (_) => const CrmAddLeadScreen(),
+          size: size,
+          text: text,
+          keyboard: keyboard);
+      Finder box(String label) => find.descendant(
+          of: find.widgetWithText(TeamField, label),
+          matching: find.byType(TextField));
+      await tester.enterText(box('Name'), 'Test Person');
+      await tester.enterText(box('Phone number'), '0000000000');
+      await tester.scrollUntilVisible(find.text('Add and call'), 100,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add and call'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Already on file · Owner One'), findsOneWidget);
+    }
+
+    testWidgets(
+        'a number on file: Log my call starts a manual call, the dialer, '
+        'then its form', (tester) async {
+      final dialled = <Uri>[];
+      registerDialer(dialled);
+      when(() => crm.startCall(501, origin: 'manual')).thenAnswer((_) async =>
+          const CrmStartedCall(
+              callId: 88,
+              leadId: 501,
+              startedAt: null,
+              mode: 'dial',
+              phone: '0000000000'));
+      await openOnFile(tester);
+      await tester.tap(find.text('Log my call'));
+      await tester.pumpAndSettle();
+      expect(find.text('Already on file · Owner One'), findsNothing);
+      verify(() => crm.startCall(501, origin: 'manual')).called(1);
+      expect(dialled, [Uri(scheme: 'tel', path: '0000000000')]);
+      expect(
+          find.byKey(
+              const ValueKey('/crm/lead/501/dispose?callId=88&origin=manual')),
+          findsOneWidget);
+    });
+
+    testWidgets(
+        'a number on file: Transfer to me moves the lead and opens it; a '
+        'refusal is said', (tester) async {
+      when(() => crm.transferToMe(501,
+              idempotencyKey: any(named: 'idempotencyKey')))
+          .thenAnswer((_) async {});
+      await openOnFile(tester);
+      await tester.tap(find.text('Transfer to me'));
+      await tester.pumpAndSettle();
+      verify(() => crm.transferToMe(501,
+          idempotencyKey: any(named: 'idempotencyKey'))).called(1);
+      expect(find.byKey(const ValueKey('/crm/lead/501')), findsOneWidget);
+
+      // Refused: the server's words, and the form stays.
+      await tester.pumpWidget(const SizedBox());
+      when(() => crm.transferToMe(501,
+              idempotencyKey: any(named: 'idempotencyKey')))
+          .thenThrow(const ServerFailure('This lead is not yours to take.'));
+      await openOnFile(tester);
+      await tester.tap(find.text('Transfer to me'));
+      await tester.pumpAndSettle();
+      expect(find.text('This lead is not yours to take.'), findsOneWidget);
+      expect(find.text('Add and call'), findsOneWidget);
+    });
+
+    testWidgets(
+        'a number on file at 320 x 568, text x3, the keyboard up or down: '
+        'the sheet scrolls without overflow and its rows answer',
+        (tester) async {
+      for (final keyboard in [300.0, 0.0]) {
+        await openOnFile(tester,
+            size: const Size(320, 568), text: 3, keyboard: keyboard);
+        final sheet = find.descendant(
+            of: find.byType(BottomSheet),
+            matching: find.byType(SingleChildScrollView));
+        expect(sheet, findsOneWidget);
+        for (var i = 0; i < 6; i++) {
+          await tester.drag(sheet, const Offset(0, -150));
+          await tester.pump();
+          expect(tester.takeException(), isNull, reason: 'keyboard $keyboard');
+        }
+        await tester.ensureVisible(find.text('Open the lead'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open the lead'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: 'keyboard $keyboard');
+        expect(find.byKey(const ValueKey('/crm/lead/501')), findsOneWidget,
+            reason: 'keyboard $keyboard');
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets(
+        'the number boxes show their limit only near it, for screen readers '
+        'too (#156 review)', (tester) async {
+      final handle = tester.ensureSemantics();
+      final p = RvmPalette.light;
+      await pump(tester, const CrmAddLeadScreen());
+      final alt = find.descendant(
+          of: find.widgetWithText(TeamField, 'Alternate number (optional)'),
+          matching: find.byType(TextField));
+      // Well inside the 16: no counter, as the kit draws the box.
+      await tester.enterText(alt, '1' * 14);
+      await tester.pump();
+      expect(find.text('14/16'), findsNothing);
+      // From nine tenths: the kit's caption under the box, muted.
+      await tester.enterText(alt, '1' * 15);
+      await tester.pump();
+      final counter = find.text('15/16');
+      expect(counter, findsOneWidget);
+      expect(drawnColor(tester, counter), p.textMuted);
+      expect(tester.widget<Text>(counter).style!.fontSize,
+          RvmType.caption.fontSize);
+      // Under the box (below the typed line), at its end.
+      final typed =
+          find.descendant(of: alt, matching: find.byType(EditableText));
+      expect(tester.getTopLeft(counter).dy,
+          greaterThan(tester.getBottomLeft(typed).dy));
+      expect(tester.getTopRight(counter).dx,
+          greaterThan(tester.getCenter(alt).dx));
+      expect(find.bySemanticsLabel('1 character remaining'), findsOneWidget);
+      // The limit holds: the 17th digit is not taken.
+      await tester.enterText(alt, '1' * 17);
+      await tester.pump();
+      expect(find.text('16/16'), findsOneWidget);
+      expect(find.bySemanticsLabel('No characters remaining'), findsOneWidget);
+      expect(tester.widget<TextField>(alt).controller!.text, '1' * 16);
+      handle.dispose();
+    });
+
     testWidgets('loading: the app bar over the grey blocks', (tester) async {
       final reply = Completer<CrmSetup>();
       when(() => crm.setup()).thenAnswer((_) => reply.future);
@@ -1188,6 +1354,248 @@ void main() {
       expect(find.byKey(const ValueKey('/crm')), findsOneWidget);
     });
 
+    /// The form under a router (Save goes on to the CRM home), the server
+    /// taking the form.
+    Future<void> openRouted(WidgetTester tester) async {
+      when(() => crm.dispose(9001, any(),
+              autoDial: any(named: 'autoDial'),
+              idempotencyKey: any(named: 'idempotencyKey')))
+          .thenAnswer((_) async => const CrmDisposeResult(
+              lead: null,
+              callId: 9001,
+              formSeconds: 30,
+              closedBySystem: false));
+      await pumpRouted(tester,
+          initial: '/crm/lead/501/dispose?callId=9001',
+          path: '/crm/lead/:id/dispose',
+          screen: (s) => CrmDispositionScreen(
+              leadId: int.parse(s.pathParameters['id']!),
+              callId: int.parse(s.uri.queryParameters['callId']!)),
+          size: const Size(390, 1600),
+          settle: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    /// Picks [label] in the dropdown of the field labelled [field].
+    Future<void> choose(WidgetTester tester, String field, String label) async {
+      await tester.tap(find.descendant(
+          of: find.widgetWithText(TeamField, field),
+          matching: find.byWidgetPredicate((w) => w is DropdownButton)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text(label).last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    /// "Set next follow-up" or "Pick date and time": OK in the date picker,
+    /// then OK in the time picker.
+    Future<void> pickFollowup(WidgetTester tester, String button) async {
+      await tester.tap(find.text(button));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(DatePickerDialog), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(TimePickerDialog), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(TimePickerDialog), findsNothing);
+    }
+
+    CrmDispositionDraft sent() => verify(() => crm.dispose(9001, captureAny(),
+            autoDial: false, idempotencyKey: any(named: 'idempotencyKey')))
+        .captured
+        .single as CrmDispositionDraft;
+
+    testWidgets(
+        'connected, filled in: the tag, the remark, the script answers and '
+        'the follow-up picked in the date and time pickers reach the server',
+        (tester) async {
+      await openRouted(tester);
+      await tester.tap(find.text('Connected'));
+      await tester.pump();
+      // Tag (C04): the stage's own tag.
+      await choose(tester, 'Tag', 'Diploma lead');
+      Finder box(String label) => find.descendant(
+          of: find.widgetWithText(TeamField, label),
+          matching: find.byType(TextField));
+      await tester.enterText(box('Remark (required)'), 'Wants the diploma');
+      // The script answers (C06 to C08).
+      await tester.tap(find.text('Script answers (optional)'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.enterText(box('Education'), 'ITI');
+      await tester.enterText(box('Work experience'), 'Two years');
+      await tester.enterText(box('Course package'), 'Diploma');
+      // C09: the date picker, then the time picker; the button then says
+      // when.
+      final before = DateTime.now();
+      await pickFollowup(tester, 'Set next follow-up (required)');
+      expect(find.text('Set next follow-up (required)'), findsNothing);
+      expect(
+          find.descendant(
+              of: find.byType(TeamOutlineButton),
+              matching: find.textContaining('Next follow-up: ')),
+          findsOneWidget);
+
+      await tester.tap(find.text('Save and finish'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull);
+      final draft = sent();
+      expect(draft.connected, isTrue);
+      expect(draft.stageId, 1);
+      expect(draft.tagId, 11);
+      expect(draft.remark, 'Wants the diploma');
+      expect(draft.toJson()['script'], {
+        'education': 'ITI',
+        'work_experience': 'Two years',
+        'course_package': 'Diploma',
+      });
+      // About an hour on, to the minute (the pickers' first answer).
+      expect(draft.nextFollowupAt, isNotNull);
+      expect(
+          draft.nextFollowupAt!
+              .isAfter(before.add(const Duration(minutes: 58))),
+          isTrue);
+      expect(find.byKey(const ValueKey('/crm')), findsOneWidget);
+    });
+
+    testWidgets(
+        'connected, a final stage: the follow-up gives way to its note, one '
+        'already picked is dropped, and the form goes without it',
+        (tester) async {
+      when(() => crm.lead(501)).thenAnswer((_) async => _detail(
+          stageId: 3, stageName: 'In progress', stageKind: 'in_progress'));
+      await openRouted(tester);
+      await tester.tap(find.text('Connected'));
+      await tester.pump();
+      expect(find.text('In progress'), findsOneWidget);
+      await pickFollowup(tester, 'Set next follow-up (required)');
+      expect(find.textContaining('Next follow-up: '), findsOneWidget);
+
+      // Stage (C03): Converted.
+      await choose(tester, 'Stage', 'Converted');
+      expect(find.byType(TeamOutlineButton), findsNothing);
+      expect(find.text('A converted or lost lead needs no follow-up.'),
+          findsOneWidget);
+      await tester.enterText(
+          find.descendant(
+              of: find.widgetWithText(TeamField, 'Remark (required)'),
+              matching: find.byType(TextField)),
+          'Paid the fee');
+      await tester.tap(find.text('Save and finish'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final draft = sent();
+      expect(draft.stageId, 4);
+      expect(draft.stageIsFinal, isTrue);
+      expect(draft.nextFollowupAt, isNull);
+      expect(draft.toJson().containsKey('next_followup_at'), isFalse);
+      expect(find.byKey(const ValueKey('/crm')), findsOneWidget);
+    });
+
+    testWidgets(
+        'not connected, Pick a time: the pickers set the try-again time and '
+        'the form carries it', (tester) async {
+      await openRouted(tester);
+      await tester.tap(find.text('Not connected'));
+      await tester.pump();
+      await choose(tester, 'Why not?', 'Busy');
+      await tester.tap(find.text('Pick a time'));
+      await tester.pump();
+      await pickFollowup(tester, 'Pick date and time');
+      expect(find.text('Pick date and time'), findsNothing);
+      await tester.tap(find.text('Save and finish'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final draft = sent();
+      expect(draft.reason, 'busy');
+      expect(draft.nextTry, 'pick');
+      expect(draft.toJson()['next_followup_at'], isNotNull);
+    });
+
+    testWidgets(
+        'Speak the remark: the words heard are added to the remark and sent',
+        (tester) async {
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(VoiceRemarks.channel, (call) async {
+        expect(call.method, 'recognize');
+        return 'call back after lunch';
+      });
+      addTearDown(
+          () => messenger.setMockMethodCallHandler(VoiceRemarks.channel, null));
+      await openRouted(tester);
+      await tester.tap(find.text('Not connected'));
+      await tester.pump();
+      await choose(tester, 'Why not?', 'Busy');
+      await tester.tap(find.text('1 hour'));
+      await tester.pump();
+      final remark = find.descendant(
+          of: find.widgetWithText(TeamField, 'Remark'),
+          matching: find.byType(TextField));
+      await tester.enterText(remark, 'Busy.');
+      await tester.tap(find.byTooltip('Speak the remark'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.widget<TextField>(remark).controller!.text,
+          'Busy. call back after lunch');
+      await tester.tap(find.text('Save and finish'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(sent().remark, 'Busy. call back after lunch');
+    });
+
+    testWidgets(
+        'the remark shows its 2000 limit only near it (#156 review: it '
+        'stopped the typing silently)', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Connected'));
+      await tester.pump();
+      final remark = find.descendant(
+          of: find.widgetWithText(TeamField, 'Remark (required)'),
+          matching: find.byType(TextField));
+      await tester.enterText(remark, 'a' * 1799);
+      await tester.pump();
+      expect(find.textContaining('/2000'), findsNothing);
+      await tester.enterText(remark, 'a' * 1800);
+      await tester.pump();
+      expect(find.text('1800/2000'), findsOneWidget);
+      await tester.enterText(remark, 'a' * 2100);
+      await tester.pump();
+      expect(find.text('2000/2000'), findsOneWidget);
+      expect(tester.widget<TextField>(remark).controller!.text.length, 2000);
+      await close(tester);
+
+      // On a 320 x 568 phone at text x3 with the keyboard up, the caption
+      // fits under the box.
+      await open(tester, size: const Size(320, 568), text: 3, keyboard: 300);
+      final list = find.byType(Scrollable).first;
+      final chip = find.widgetWithText(ChoiceChip, 'Connected');
+      await tester.scrollUntilVisible(find.text('Connected'), 100,
+          scrollable: list);
+      await tester.ensureVisible(chip);
+      await tester.pump();
+      await tester.tap(chip);
+      await tester.pump();
+      final small = find.descendant(
+          of: find.widgetWithText(TeamField, 'Remark (required)'),
+          matching: find.byType(TextField));
+      await tester.scrollUntilVisible(small, 100, scrollable: list);
+      await tester.enterText(small, 'a' * 1900);
+      await tester.pump();
+      await tester.ensureVisible(find.text('1900/2000'));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('1900/2000'), findsOneWidget);
+      await scrollThrough(tester);
+      await close(tester);
+    });
+
     testWidgets(
         'screen readers: the remark box is named; the microphone is '
         'its own button', (tester) async {
@@ -1233,20 +1641,32 @@ void main() {
           await open(tester,
               dark: dark, size: const Size(320, 568), text: 3, keyboard: 300);
           expect(tester.takeException(), isNull);
-          // The list builds lazily: scroll the chip into view.
+          // The list builds lazily: scroll the chip into view, the whole
+          // chip (the keyboard leaves about 200 px; tapping a chip half
+          // under it missed, and the branch never opened: #156 review).
           final list = find.byType(Scrollable).first;
           await tester.scrollUntilVisible(find.text(branch), 100,
               scrollable: list);
-          await tester.tap(find.text(branch));
+          final chip = find.widgetWithText(ChoiceChip, branch);
+          await tester.ensureVisible(chip);
+          await tester.pump();
+          await tester.tap(chip);
           await tester.pump();
           expect(tester.takeException(), isNull);
+          expect(tester.widget<ChoiceChip>(chip).selected, isTrue);
+          expect(
+              find.widgetWithText(
+                  TeamField, branch == 'Connected' ? 'Stage' : 'Why not?'),
+              findsOneWidget);
           if (branch == 'Connected') {
-            await tester.scrollUntilVisible(
-                find.text('Script answers (optional)'), 100,
-                scrollable: list);
-            await tester.tap(find.text('Script answers (optional)'));
+            final tile = find.text('Script answers (optional)');
+            await tester.scrollUntilVisible(tile, 100, scrollable: list);
+            await tester.ensureVisible(tile);
+            await tester.pump();
+            await tester.tap(tile);
             await tester.pump();
             await tester.pump(const Duration(milliseconds: 300));
+            expect(find.widgetWithText(TeamField, 'Education'), findsOneWidget);
           }
           await scrollThrough(tester);
           expect(find.text('Save and finish'), findsOneWidget);

@@ -300,7 +300,7 @@ class _LookupDialogState extends State<_LookupDialog> {
             autofocus: true,
             keyboardType: TextInputType.phone,
             maxLength: 16,
-            buildCounter: TeamField.noCounter,
+            buildCounter: TeamField.limitCounter,
             decoration: const InputDecoration(hintText: '10 digits'),
           ),
         ),
