@@ -22,7 +22,6 @@ import 'package:flutter_test/flutter_test.dart';
 /// and no `Theme.cardColor` (read the palette).
 const _allowList = {
   'lib/features/me/profile_screen.dart',
-  'lib/features/requests/requests_screen.dart',
   'lib/main.dart',
   'lib/widgets/badge_kit.dart',
   'lib/widgets/env_ribbon.dart',

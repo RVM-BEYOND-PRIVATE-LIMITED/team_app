@@ -9,6 +9,7 @@ import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
+import '../../widgets/team_refresh.dart';
 import 'bloc/requests_bloc.dart';
 import 'raise_request_sheet.dart';
 
@@ -34,12 +35,15 @@ class RequestsScreen extends StatelessWidget {
   }
 }
 
+/// team.requests as a template pass (kit team.requests): the dark app bar
+/// with Refresh, then the subtitle, the My Requests / Team Approvals switch,
+/// the one fade (New Request), the month's balances, the History link and
+/// each request as a kit card. Withdrawing stays on the card.
 class _RequestsView extends StatelessWidget {
   const _RequestsView();
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
     final caps = context.watch<CapabilitiesBloc>().state.data;
     // Leave approvers come from HR's approver mapping too (#43).
     final leaveApprover = context
@@ -47,32 +51,18 @@ class _RequestsView extends StatelessWidget {
     final canApprove = caps?.approvalsOwnReports == true ||
         caps?.approvalsAnyRequest == true ||
         leaveApprover;
-    return Scaffold(
-      backgroundColor: p.canvas,
+    return TeamScaffold(
+      title: 'Time & Leave',
+      actions: [
+        TeamHeaderAction(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Refresh',
+          onPressed: () =>
+              context.read<RequestsBloc>().add(const RequestsRefreshed()),
+        ),
+      ],
       body: Column(
         children: [
-          TeamPageHeader(
-            title: 'Time & Leave',
-            subtitle: const Text('Attendance fixes, leaves & duty records'),
-            actions: [
-              TeamHeaderAction(
-                icon: Icons.refresh_rounded,
-                tooltip: 'Refresh',
-                onPressed: () =>
-                    context.read<RequestsBloc>().add(const RequestsRefreshed()),
-              ),
-            ],
-            footer: TeamSegmentedTabs(
-              labels: canApprove
-                  ? const ['My Requests', 'Team Approvals']
-                  : const ['My Requests'],
-              selectedIndex: 0,
-              onDark: true,
-              onChanged: (i) {
-                if (i == 1 && canApprove) context.push('/approvals');
-              },
-            ),
-          ),
           Expanded(
             // Two listeners, not one: clearing a failure while retrying must
             // not look like a success (the old single listener did that when
@@ -97,32 +87,24 @@ class _RequestsView extends StatelessWidget {
                         content: Text('Request sent to your approver.')));
                 },
                 child: BlocBuilder<RequestsBloc, RequestsState>(
-                  builder: (context, state) => _body(context, state),
+                  builder: (context, state) =>
+                      _body(context, state, canApprove),
                 ),
               ),
             ),
           ),
         ],
       ),
-      floatingActionButton: Builder(
-        builder: (context) => FloatingActionButton.extended(
-          backgroundColor: p.primary,
-          foregroundColor: p.onPrimary,
-          onPressed: () => showRaiseRequestSheet(context),
-          icon: const Icon(Icons.add_rounded, size: 19),
-          label: const Text('New Request',
-              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-        ),
-      ),
     );
   }
 
-  Widget _body(BuildContext context, RequestsState state) {
+  Widget _body(
+      BuildContext context, RequestsState state, bool canApprove) {
     final p = context.palette;
     final hasContent = state.requests.isNotEmpty || state.balances != null;
     if (state.status == LoadStatus.initial ||
         (state.status == LoadStatus.loading && !hasContent)) {
-      return const AppLoading();
+      return const AppLoading(label: 'Loading your requests');
     }
     if (state.status == LoadStatus.failure && !hasContent) {
       return AppError(
@@ -132,78 +114,87 @@ class _RequestsView extends StatelessWidget {
       );
     }
     final active = state.requests.where((r) => r.isPending).length;
+    final bloc = context.read<RequestsBloc>();
     return RefreshIndicator(
-      color: p.primary,
-      onRefresh: () async =>
-          context.read<RequestsBloc>().add(const RequestsRefreshed()),
+      onRefresh: () => teamRefresh(bloc,
+          reload: () => bloc.add(const RequestsRefreshed()),
+          answered: (s) => s.status != LoadStatus.loading),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-            RvmSpacing.md, RvmSpacing.md, RvmSpacing.md, 96),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(RvmSpacing.s5),
         children: [
+          Text('Attendance fixes, leaves & duty records',
+              style: RvmType.bodySm.copyWith(color: p.textMuted)),
+          const SizedBox(height: RvmSpacing.s3),
+          TeamSegmentedTabs(
+            labels: canApprove
+                ? const ['My Requests', 'Team Approvals']
+                : const ['My Requests'],
+            selectedIndex: 0,
+            onChanged: (i) {
+              if (i == 1 && canApprove) context.push('/approvals');
+            },
+          ),
           // One host down shows what the other returned, with the reason.
           if (state.leaveFailure != null) ...[
+            const SizedBox(height: RvmSpacing.s3),
             TeamNotice(
               icon: Icons.cloud_off_rounded,
               tone: TeamPillTone.danger,
               text: 'Leave could not load: ${state.leaveFailure!.message}',
             ),
-            const SizedBox(height: RvmSpacing.sm),
           ],
           if (state.essFailure != null) ...[
+            const SizedBox(height: RvmSpacing.s3),
             TeamNotice(
               icon: Icons.cloud_off_rounded,
               tone: TeamPillTone.danger,
               text:
                   'Attendance requests could not load: ${state.essFailure!.message}',
             ),
-            const SizedBox(height: RvmSpacing.sm),
           ],
+          const SizedBox(height: RvmSpacing.md),
+          // The screen's one main action.
+          TeamFadeButton(
+            label: 'New Request',
+            icon: Icons.add_rounded,
+            block: true,
+            onPressed: () => showRaiseRequestSheet(context),
+          ),
+          const SizedBox(height: RvmSpacing.lg),
           if (state.balances != null) _QuotaCard(balances: state.balances!),
           const SizedBox(height: RvmSpacing.lg),
           TeamSectionHeader(
             title: 'My Requests',
             count: active > 0 ? '$active Active' : null,
-            trailing: TextButton(
+            trailing: TeamTextButton(
+              label: 'History',
+              size: TeamButtonSize.sm,
               onPressed: () => _history(context, state.requests),
-              style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 28), padding: EdgeInsets.zero),
-              child: Row(
-                children: [
-                  Text('History',
-                      style: TextStyle(
-                          fontSize: 11.5,
-                          color: p.text,
-                          fontWeight: FontWeight.w600)),
-                  const SizedBox(width: 2),
-                  Icon(Icons.arrow_forward_rounded,
-                      size: 12, color: p.primary),
-                ],
-              ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: RvmSpacing.sm),
           if (state.requests.isEmpty)
             TeamCard(
               child: Column(
                 children: [
-                  Icon(Icons.event_note_outlined,
-                      size: 30, color: p.subtle),
-                  const SizedBox(height: 8),
+                  TeamIconBadge(
+                      icon: Icons.event_note_outlined,
+                      color: p.textMuted),
+                  const SizedBox(height: RvmSpacing.sm),
                   Text('No requests yet.',
-                      style: Theme.of(context).textTheme.bodySmall),
+                      style: RvmType.label.copyWith(color: p.text)),
                   const SizedBox(height: 2),
                   Text('Raise a request and it will appear here.',
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(fontSize: 10, color: p.subtle)),
+                      textAlign: TextAlign.center,
+                      style: RvmType.bodySm.copyWith(color: p.textMuted)),
                 ],
               ),
             )
           else
             for (final r in state.requests) ...[
               _RequestCard(request: r),
-              const SizedBox(height: RvmSpacing.sm),
+              const SizedBox(height: RvmSpacing.s3),
             ],
         ],
       ),
@@ -262,64 +253,63 @@ class _QuotaCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                    color: p.success, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 7),
               Text('Monthly Quota',
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleSmall
-                      ?.copyWith(fontSize: 13, fontWeight: FontWeight.w700)),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text('• $month',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(fontSize: 9.5, color: p.subtle)),
-              ),
-              const Spacer(),
+                  style: RvmType.h3.copyWith(color: p.text)),
+              Text(month,
+                  style: RvmType.bodySm.copyWith(color: p.textMuted)),
               const TeamPill(
                   label: 'Auto-renews next month',
                   tone: TeamPillTone.neutral,
                   dense: true),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: RvmSpacing.md),
           if (offered.isEmpty)
             Text('No request types are available to your login.',
-                style: Theme.of(context).textTheme.bodySmall)
+                style: RvmType.bodySm.copyWith(color: p.textMuted))
           else ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            LayoutBuilder(builder: (context, box) {
+              // The two quota tiles sit side by side while each keeps its
+              // words; at large text (or a narrow card) they stack.
+              final pair = box.maxWidth >= 300 &&
+                  MediaQuery.textScalerOf(context).scale(1) <= 1.4;
+              final tiles = [
+                _quotaTile(context, cl, 'Casual Leave'),
+                _quotaTile(context, fix, 'Fix a Day', available: true),
+              ];
+              if (!pair) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < tiles.length; i++) ...[
+                      if (i > 0) const SizedBox(height: RvmSpacing.s3),
+                      tiles[i],
+                    ],
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: tiles[0]),
+                  const SizedBox(width: RvmSpacing.sm),
+                  Expanded(child: tiles[1]),
+                ],
+              );
+            }),
+            const SizedBox(height: RvmSpacing.md),
+            Wrap(
+              spacing: RvmSpacing.md,
+              runSpacing: RvmSpacing.sm,
               children: [
-                Expanded(
-                    child: _quotaTile(
-                        context, cl, 'Casual Leave', p.primary)),
-                const SizedBox(width: 8),
-                Expanded(
-                    child: _quotaTile(context, fix, 'Fix a Day', p.primary,
-                        available: true)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _secondaryUsage(context, 'On Duty', onDuty?.used ?? 0),
-                ),
-                Container(width: 1, height: 16, color: p.line),
-                Expanded(
-                    child: _secondaryUsage(
-                        context, 'Without Pay', lwp?.used ?? 0)),
+                _secondaryUsage(context, 'On Duty', onDuty?.used ?? 0),
+                _secondaryUsage(
+                    context, 'Without Pay', lwp?.used ?? 0),
               ],
             ),
           ],
@@ -338,8 +328,7 @@ class _QuotaCard extends StatelessWidget {
   Widget _quotaTile(
     BuildContext context,
     LeaveBalanceType? t,
-    String title,
-    Color accent, {
+    String title, {
     bool available = false,
   }) {
     final p = context.palette;
@@ -354,60 +343,42 @@ class _QuotaCard extends StatelessWidget {
         ? '/ ${_n(allowed)} available'
         : '/ ${_n(allowed)} ${allowed == 1 ? 'day' : 'days'} left';
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      padding: const EdgeInsets.all(RvmSpacing.s3),
       decoration: BoxDecoration(
-        color: p.cardElevated,
-        borderRadius: BorderRadius.circular(RvmRadii.md),
-        border: Border.all(color: p.sand),
+        color: p.surface2,
+        borderRadius: BorderRadius.circular(RvmRadius.lg),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: RvmSpacing.xs,
+            runSpacing: RvmSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Expanded(
-                child: Text(title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontSize: 11.5)),
-              ),
+              Text(title,
+                  style: RvmType.bodySm
+                      .copyWith(color: p.text, fontWeight: FontWeight.w700)),
               if (available)
                 Text('/ ${allowed ?? '—'}',
-                    style: Theme.of(context)
-                        .textTheme
-                        .labelSmall
-                        ?.copyWith(fontSize: 9, color: p.subtle)),
+                    style: RvmType.caption.copyWith(color: p.textMuted)),
             ],
           ),
-          const SizedBox(height: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
+          const SizedBox(height: RvmSpacing.sm),
+          Wrap(
+            spacing: RvmSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.end,
             children: [
               Text(value,
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontSize: 19,
-                        color: used > 0 && remaining == 0
-                            ? p.danger
-                            : p.ink,
-                      )),
-              const SizedBox(width: 3),
-              Flexible(
-                child: Text(suffix,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(fontSize: 8.5, color: p.muted)),
-              ),
+                  style: RvmType.h3.copyWith(
+                    color: used > 0 && remaining == 0 ? p.danger : p.text,
+                  )),
+              Text(suffix,
+                  style: RvmType.caption.copyWith(color: p.textMuted)),
             ],
           ),
-          const SizedBox(height: 8),
-          TeamProgressBar(value: progress, color: accent),
+          const SizedBox(height: RvmSpacing.sm),
+          TeamProgressBar(value: progress),
         ],
       ),
     );
@@ -415,28 +386,17 @@ class _QuotaCard extends StatelessWidget {
 
   Widget _secondaryUsage(BuildContext context, String label, num used) {
     final p = context.palette;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Container(
-          width: 5,
-          height: 5,
-          decoration: BoxDecoration(
-              color: p.subtle, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 5),
-        Text('$label: ',
-            style: Theme.of(context)
-                .textTheme
-                .labelSmall
-                ?.copyWith(fontSize: 9.5, color: p.subtle)),
-        Text('${_n(used)} used',
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                fontSize: 9.5,
-                color: p.muted,
-                fontWeight: FontWeight.w600)),
-      ],
-    );
+    // One Text.rich, so the pair wraps between words at large text instead of
+    // a Row of two unbending Texts overflowing the card.
+    return Text.rich(TextSpan(children: [
+      TextSpan(
+          text: '$label: ',
+          style: RvmType.caption.copyWith(color: p.textMuted)),
+      TextSpan(
+          text: '${_n(used)} used',
+          style: RvmType.caption
+              .copyWith(color: p.text, fontWeight: FontWeight.w700)),
+    ]));
   }
 
   String _prettyMonth(String value) {
@@ -477,7 +437,6 @@ class _RequestCard extends StatelessWidget {
       'cancelled' => ('Cancelled', TeamPillTone.neutral),
       _ => ('Pending Review', TeamPillTone.warning),
     };
-    final (icon, color, soft) = _typeStyle(context, request.type);
     final submitted = request.createdAt == null
         ? null
         : 'Submitted ${_monthDay(request.createdAt!)}';
@@ -489,61 +448,47 @@ class _RequestCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               TeamIconBadge(
-                  icon: icon,
-                  color: color,
-                  background: soft,
-                  size: 36,
-                  iconSize: 17,
-                  radius: 11),
-              const SizedBox(width: 10),
+                  icon: _typeIcon(request.type), size: 36, iconSize: 17),
+              const SizedBox(width: RvmSpacing.s3),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(request.typeLabel,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontSize: 12.5, fontWeight: FontWeight.w700)),
+                        style: RvmType.body
+                            .copyWith(fontWeight: FontWeight.w700, color: p.text)),
                     const SizedBox(height: 1),
-                    Text(_typeSubtitle(request),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(fontSize: 9.5)),
+                    TeamFitText(_typeSubtitle(request),
+                        style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                    const SizedBox(height: RvmSpacing.xs),
+                    TeamPill(label: label, tone: tone, dense: true),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              TeamPill(label: label, tone: tone, dense: true),
             ],
           ),
           if (!compact && request.reason.trim().isNotEmpty) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: RvmSpacing.sm),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(RvmSpacing.s3),
               decoration: BoxDecoration(
-                color: p.cardElevated,
-                borderRadius: BorderRadius.circular(RvmRadii.sm),
+                color: p.surface2,
+                borderRadius: BorderRadius.circular(RvmRadius.md),
               ),
               child: Text('“${request.reason.trim()}”',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontSize: 10.5,
-                        fontStyle: FontStyle.italic,
-                        height: 1.45,
-                        color: p.muted,
-                      )),
+                  style: RvmType.bodySm.copyWith(
+                      fontStyle: FontStyle.italic, color: p.textMuted)),
             ),
           ],
           if (!compact &&
               (request.waitingSummary != null ||
                   request.isRecordedByHr ||
                   request.writtenAsLabel != null)) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: RvmSpacing.sm),
             Wrap(
-              spacing: 6,
-              runSpacing: 6,
+              spacing: RvmSpacing.xs,
+              runSpacing: RvmSpacing.xs,
               children: [
                 // Who it waits on now, from HR's approver mapping (#43).
                 if (request.waitingSummary != null)
@@ -565,96 +510,60 @@ class _RequestCard extends StatelessWidget {
             ),
           ],
           if (!compact && request.routingNoteLabel != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              request.routingNoteLabel!,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    fontSize: 10.5,
-                    height: 1.45,
-                    color: p.muted,
-                  ),
-            ),
+            const SizedBox(height: RvmSpacing.sm),
+            Text(request.routingNoteLabel!,
+                style: RvmType.bodySm.copyWith(color: p.textMuted)),
           ],
           if (!compact &&
               request.managerRemark != null &&
               request.managerRemark!.trim().isNotEmpty) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: RvmSpacing.sm),
             Text(
               'Approver’s remark: ${request.managerRemark!.trim()}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    fontSize: 10.5,
-                    height: 1.45,
-                    color: p.text,
-                    fontWeight: FontWeight.w600,
-                  ),
+              style: RvmType.bodySm.copyWith(
+                  color: p.text, fontWeight: FontWeight.w600),
             ),
           ],
           if (!compact && request.coverageLabel != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: RvmSpacing.sm),
             Text(
               'Coverage: ${request.coverageLabel}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    fontSize: 10.5,
-                    height: 1.45,
-                    color: p.muted,
-                    fontWeight: FontWeight.w600,
-                  ),
+              style: RvmType.bodySm.copyWith(
+                  color: p.textMuted, fontWeight: FontWeight.w600),
             ),
           ],
           if (!compact &&
               request.decisionNote != null &&
               request.decisionNote!.trim().isNotEmpty) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: RvmSpacing.sm),
             Text(
               'Final remark: ${request.decisionNote!.trim()}',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    fontSize: 10.5,
-                    height: 1.45,
-                    color: p.text,
-                    fontWeight: FontWeight.w600,
-                  ),
+              style: RvmType.bodySm.copyWith(
+                  color: p.text, fontWeight: FontWeight.w600),
             ),
           ],
-          const SizedBox(height: 10),
-          Row(
+          const SizedBox(height: RvmSpacing.sm),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.xs,
             children: [
-              if (submitted != null) ...[
-                Icon(Icons.schedule_rounded,
-                    size: 11, color: p.subtle),
-                const SizedBox(width: 4),
+              if (submitted != null)
                 Text(submitted,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(fontSize: 9, color: p.subtle)),
-              ],
-              const Spacer(),
+                    style: RvmType.caption.copyWith(color: p.textMuted)),
               if (request.isPending)
-                GestureDetector(
-                  onTap: () => context.read<RequestsBloc>().add(
+                TeamTextButton(
+                  label: 'Withdraw',
+                  icon: Icons.undo_rounded,
+                  size: TeamButtonSize.sm,
+                  onPressed: () => context.read<RequestsBloc>().add(
                       RequestWithdrawRequested(
                           family: request.family, id: request.id)),
-                  child: Row(
-                    children: [
-                      Icon(Icons.undo_rounded,
-                          size: 12, color: p.muted),
-                      const SizedBox(width: 4),
-                      Text('Withdraw',
-                          style:
-                              Theme.of(context).textTheme.labelMedium?.copyWith(
-                                    fontSize: 10.5,
-                                    color: p.muted,
-                                    fontWeight: FontWeight.w600,
-                                  )),
-                    ],
-                  ),
                 )
               else
                 Text(_decisionText(request),
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(fontSize: 9, color: p.subtle)),
+                    style: RvmType.caption.copyWith(color: p.textMuted)),
             ],
           ),
         ],
@@ -662,37 +571,14 @@ class _RequestCard extends StatelessWidget {
     );
   }
 
-  (IconData, Color, Color) _typeStyle(BuildContext context, String type) {
-    final p = context.palette;
-    return switch (type) {
-        'cl' || 'leave_cl' => (
-            Icons.calendar_today_rounded,
-            p.warning,
-            p.warningSoft
-          ),
-        'lwp' || 'leave_lwp' => (
-            Icons.event_busy_rounded,
-            p.muted,
-            p.cardElevated
-          ),
-        'excuse_late' => (
-            Icons.access_time_rounded,
-            p.secondary,
-            const Color(0xFFFCEBE2)
-          ),
-        'fix_a_day' => (
-            Icons.build_circle_outlined,
-            p.info,
-            p.infoSoft
-          ),
-        'on_duty' => (
-            Icons.work_outline_rounded,
-            p.success,
-            p.successSoft
-          ),
-        _ => (Icons.event_note_outlined, p.primary, p.cardElevated),
+  IconData _typeIcon(String type) => switch (type) {
+        'cl' || 'leave_cl' => Icons.calendar_today_rounded,
+        'lwp' || 'leave_lwp' => Icons.event_busy_rounded,
+        'excuse_late' => Icons.access_time_rounded,
+        'fix_a_day' => Icons.build_circle_outlined,
+        'on_duty' => Icons.work_outline_rounded,
+        _ => Icons.event_note_outlined,
       };
-  }
 
   String _typeSubtitle(EssRequest r) {
     final parts = <String>[];
