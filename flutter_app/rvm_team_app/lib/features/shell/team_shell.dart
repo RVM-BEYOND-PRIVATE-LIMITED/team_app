@@ -14,6 +14,7 @@ import '../../domain/ess_models.dart';
 import '../../domain/team_stage2_models.dart';
 import '../../injection.dart';
 import '../../widgets/secure_scope.dart';
+import '../../widgets/team_status_bar.dart';
 import '../feedback/feedback_visibility.dart';
 import '../security/sensitive_gate.dart';
 import '../../router/module_routes.dart';
@@ -135,16 +136,21 @@ class _TeamShellState extends State<TeamShell> {
   Widget build(BuildContext context) {
     final p = context.palette;
     if (_loading) {
-      return Scaffold(
-        backgroundColor: p.canvas,
-        body: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 12),
-              Text('Checking your access…', style: TextStyle(fontSize: 12)),
-            ],
+      // The access check, the error and the device gate below have no app
+      // bar or header: each asks for the work area's status bar icons, or
+      // the splash's light ones stay on (#156 review).
+      return TeamWorkAreaStatusBar(
+        child: Scaffold(
+          backgroundColor: p.canvas,
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CircularProgressIndicator(),
+                SizedBox(height: 12),
+                Text('Checking your access…', style: TextStyle(fontSize: 12)),
+              ],
+            ),
           ),
         ),
       );
@@ -248,7 +254,8 @@ class _GlobalAccessGate extends StatelessWidget {
             !access.sessionSuperseded) {
           return child;
         }
-        return Scaffold(
+        return TeamWorkAreaStatusBar(
+            child: Scaffold(
           body: Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
@@ -278,7 +285,7 @@ class _GlobalAccessGate extends StatelessWidget {
               ),
             ),
           ),
-        );
+        ));
       },
     );
   }
@@ -304,7 +311,8 @@ class _AccessError extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final text = Theme.of(context).textTheme;
-    return Scaffold(
+    return TeamWorkAreaStatusBar(
+        child: Scaffold(
       backgroundColor: p.canvas,
       body: SafeArea(
         child: Center(
@@ -355,7 +363,7 @@ class _AccessError extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 }
 

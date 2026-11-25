@@ -7,6 +7,7 @@ import '../../data/repositories/ess_repository.dart';
 import '../../injection.dart';
 import '../feedback/feedback_visibility.dart';
 import '../../widgets/blocked_state.dart';
+import '../../widgets/team_status_bar.dart';
 
 /// Advisory version gate (task K2). The ESS `/health` reports the minimum and
 /// latest app versions; below the minimum, an update is forced (a phone that is
@@ -61,13 +62,17 @@ class _VersionGateState extends State<VersionGate> {
 
     if (!_mustUpdate) return widget.child;
     // The shared blocked screen (#50, item 12), with the version to reach.
-    return BlockedState(
-      reason: BlockedReason.updateRequired,
-      message:
-          'This version of Team RVM is no longer supported. Please update to '
-          'continue (v$_minVersion or newer).',
-      actionLabel: 'Check again',
-      onAction: _checking ? null : _check,
+    // It stands in for the whole app, app bar and all, so it asks for the
+    // work area's status bar icons itself (#156 review).
+    return TeamWorkAreaStatusBar(
+      child: BlockedState(
+        reason: BlockedReason.updateRequired,
+        message:
+            'This version of Team RVM is no longer supported. Please update to '
+            'continue (v$_minVersion or newer).',
+        actionLabel: 'Check again',
+        onAction: _checking ? null : _check,
+      ),
     );
   }
 

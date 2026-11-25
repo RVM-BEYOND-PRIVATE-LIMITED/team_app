@@ -10,6 +10,7 @@ import '../../bloc/team_auth_bloc.dart';
 import '../../domain/models.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
+import '../../widgets/team_status_bar.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -51,43 +52,47 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Scaffold(
-      body: Column(
-        children: [
-          const OfflineBanner(),
-          Expanded(
-            child: SafeArea(
-              child: BlocBuilder<TeamAuthBloc, TeamAuthState>(
-                builder: (context, state) => SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 460),
-                      child: TeamCard(
-                        padding: const EdgeInsets.all(20),
-                        child: _content(context, state),
+    // No app bar: the status bar over the work area asks for its own icons,
+    // or it keeps the splash's light ones on this white screen.
+    return TeamWorkAreaStatusBar(
+      child: Scaffold(
+        body: Column(
+          children: [
+            const OfflineBanner(),
+            Expanded(
+              child: SafeArea(
+                child: BlocBuilder<TeamAuthBloc, TeamAuthState>(
+                  builder: (context, state) => SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 460),
+                        child: TeamCard(
+                          padding: const EdgeInsets.all(20),
+                          child: _content(context, state),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                'RVM Beyond Pvt Ltd',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: p.subtle,
-                      fontSize: 11,
-                      letterSpacing: 0.3,
-                    ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  'RVM Beyond Pvt Ltd',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: p.subtle,
+                        fontSize: 11,
+                        letterSpacing: 0.3,
+                      ),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -427,8 +432,7 @@ class _ErrorNote extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline_rounded,
-              size: 18, color: p.danger),
+          Icon(Icons.error_outline_rounded, size: 18, color: p.danger),
           const SizedBox(width: RvmSpacing.sm),
           Expanded(
             child: Text(message,
