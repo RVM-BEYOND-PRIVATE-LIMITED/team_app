@@ -6,11 +6,21 @@ import '../../data/repositories/ess_repository.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
-import '../../widgets/team_header.dart';
-import '../../widgets/team_overlays.dart';
+import '../../widgets/team_kit.dart';
 
 /// E3/E5: HR's queue of profile-change requests. Deciding records the answer only; HR applies the
 /// change in the Scheduler. Backend: `GET /api/ess/hr/change-requests`, `POST .../decide`.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 29; kit
+/// team.hr_change_requests): the shell app bar "Profile changes" with its
+/// back arrow, the muted "HR review queue" line, each request as a kit card
+/// (the field as the h3, the status as a pill, From and To as info rows, the
+/// reason, then Approve and Reject while it is pending; C03 and C04), and
+/// "Refresh" as a row at the end (C01). There is no single main action on a
+/// list, so Approve is the dark pill rather than a second orange fade
+/// (README rule 1) and Reject the crimson outline. A failed first load is the
+/// kit's error state (C02); none yet, the empty state. The decision dialog
+/// owns its field (the #6dfeda0 pattern).
 class HrChangeRequestsScreen extends StatefulWidget {
   const HrChangeRequestsScreen({super.key});
 
@@ -51,28 +61,9 @@ class _HrChangeRequestsScreenState extends State<HrChangeRequestsScreen> {
   }
 
   Future<void> _decide(ChangeRequest r, bool approve) async {
-    final controller = TextEditingController();
     final note = await showTeamDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(approve ? 'Approve change' : 'Reject change'),
-        content: TextField(
-          controller: controller,
-          minLines: 2,
-          maxLines: 4,
-          decoration: InputDecoration(
-              hintText: approve ? 'Note (optional)' : 'Reason (required)'),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, controller.text.trim()),
-              child: Text(approve ? 'Approve' : 'Reject')),
-        ],
-      ),
+      builder: (_) => _DecisionDialog(approve: approve),
     );
     if (note == null || !mounted) return;
     if (!approve && note.length < 3) {
@@ -97,27 +88,19 @@ class _HrChangeRequestsScreenState extends State<HrChangeRequestsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Scaffold(
-      body: Column(
-        children: [
-          TeamPageHeader(
-            title: 'Profile changes',
-            subtitle: const Text('HR review queue'),
-            actions: [
-              TeamHeaderAction(
-                  icon: Icons.refresh_rounded,
-                  tooltip: 'Refresh',
-                  onPressed: _load)
-            ],
-          ),
-          Expanded(child: _body()),
-        ],
-      ),
+      backgroundColor: p.bg,
+      appBar: AppBar(title: const Text('Profile changes')),
+      body: _body(),
     );
   }
 
   Widget _body() {
-    if (_loading && _requests.isEmpty) return const AppLoading();
+    final p = context.palette;
+    if (_loading && _requests.isEmpty) {
+      return const AppLoading(label: 'Loading profile changes…');
+    }
     if (_failure != null && _requests.isEmpty) {
       return AppError(message: _failure!.message, onRetry: _load);
     }
@@ -127,57 +110,140 @@ class _HrChangeRequestsScreenState extends State<HrChangeRequestsScreen> {
     }
     return RefreshIndicator(
       onRefresh: _load,
-      child: ListView.separated(
-        padding: const EdgeInsets.all(RvmSpacing.md),
-        itemCount: _requests.length,
-        separatorBuilder: (_, __) => const SizedBox(height: RvmSpacing.md),
-        itemBuilder: (context, i) {
-          final r = _requests[i];
-          return Card(
-            child: Padding(
-              padding: const EdgeInsets.all(RvmSpacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                          child: Text(r.fieldLabel,
-                              style: Theme.of(context).textTheme.titleMedium)),
-                      Text(r.status,
-                          style: Theme.of(context).textTheme.labelMedium),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  if (r.oldValue != null) Text('From: ${r.oldValue}'),
-                  Text('To: ${r.newValue}'),
-                  Text(r.reason, style: Theme.of(context).textTheme.bodySmall),
-                  if (r.status == 'pending') ...[
-                    const SizedBox(height: RvmSpacing.sm),
-                    Row(
-                      children: [
-                        Expanded(
-                            child: FilledButton(
-                                onPressed: () => _decide(r, true),
-                                child: const Text('Approve'))),
-                        const SizedBox(width: RvmSpacing.sm),
-                        Expanded(
-                            child: OutlinedButton(
-                                onPressed: () => _decide(r, false),
-                                child: const Text('Reject'))),
-                      ],
-                    ),
-                  ],
-                  if (r.decisionNote != null)
-                    Text(
-                        'HR: ${r.decisionNote}${r.decidedByName != null ? ' — ${r.decidedByName}' : ''}',
-                        style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ),
+      child: ListView(
+        padding: const EdgeInsets.all(RvmSpacing.s5),
+        children: [
+          Text(
+            'HR review queue',
+            style: RvmType.bodySm.copyWith(color: p.textMuted),
+          ),
+          const SizedBox(height: RvmSpacing.md),
+          for (var i = 0; i < _requests.length; i++) ...[
+            if (i > 0) const SizedBox(height: RvmSpacing.s3),
+            _RequestCard(request: _requests[i], onDecide: _decide),
+          ],
+          const SizedBox(height: RvmSpacing.md),
+          TeamListCard(rows: [
+            TeamListRow(
+              icon: Icons.refresh_rounded,
+              title: 'Refresh',
+              onTap: _load,
             ),
-          );
-        },
+          ]),
+        ],
       ),
+    );
+  }
+}
+
+class _RequestCard extends StatelessWidget {
+  const _RequestCard({required this.request, required this.onDecide});
+
+  final ChangeRequest request;
+  final Future<void> Function(ChangeRequest, bool) onDecide;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final r = request;
+    final tone = switch (r.status) {
+      'approved' => TeamPillTone.success,
+      'rejected' => TeamPillTone.danger,
+      _ => TeamPillTone.warning,
+    };
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TeamFitText(r.fieldLabel, style: RvmType.h3.copyWith(color: p.text)),
+          const SizedBox(height: RvmSpacing.xs),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TeamPill(label: r.status, tone: tone),
+          ),
+          const SizedBox(height: RvmSpacing.sm),
+          if (r.oldValue != null)
+            TeamInfoRow(label: 'From', value: r.oldValue!),
+          TeamInfoRow(label: 'To', value: r.newValue),
+          const SizedBox(height: RvmSpacing.xs),
+          Text(r.reason, style: RvmType.bodySm.copyWith(color: p.textMuted)),
+          if (r.status == 'pending') ...[
+            const SizedBox(height: RvmSpacing.md),
+            // C03 / C04: the dark pill and the crimson outline.
+            TeamButtonPair(
+              labels: const [
+                (label: 'Approve', icon: null),
+                (label: 'Reject', icon: null),
+              ],
+              builder: (paired) => [
+                TeamDarkButton(
+                  label: 'Approve',
+                  block: true,
+                  horizontalPadding:
+                      paired ? teamButtonPairedPadding : null,
+                  onPressed: () => onDecide(r, true),
+                ),
+                TeamDangerOutlineButton(
+                  label: 'Reject',
+                  block: true,
+                  onPressed: () => onDecide(r, false),
+                ),
+              ],
+            ),
+          ],
+          if (r.decisionNote != null) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            Text(
+              'HR: ${r.decisionNote}'
+              '${r.decidedByName != null ? ' — ${r.decidedByName}' : ''}',
+              style: RvmType.bodySm.copyWith(color: p.textMuted),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// The approval / rejection note. Its field lives here, in its own
+/// StatefulWidget, so the closing dialog's transition never draws a disposed
+/// controller (team_app #156 review of 6dfeda0). It gives back the trimmed
+/// note, or nothing on Cancel.
+class _DecisionDialog extends StatefulWidget {
+  const _DecisionDialog({required this.approve});
+  final bool approve;
+
+  @override
+  State<_DecisionDialog> createState() => _DecisionDialogState();
+}
+
+class _DecisionDialogState extends State<_DecisionDialog> {
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.approve ? 'Approve change' : 'Reject change'),
+      content: TextField(
+        controller: _note,
+        minLines: 2,
+        maxLines: 4,
+        decoration: InputDecoration(
+            hintText: widget.approve ? 'Note (optional)' : 'Reason (required)'),
+      ),
+      actions: [
+        TeamDialogActions(
+          confirmLabel: widget.approve ? 'Approve' : 'Reject',
+          destructive: !widget.approve,
+          onConfirm: () => Navigator.pop(context, _note.text.trim()),
+        ),
+      ],
     );
   }
 }
