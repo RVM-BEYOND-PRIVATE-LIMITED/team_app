@@ -7,7 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// with a 24 px status bar), at text [scale], light or [dark], cut to the
 /// phone, `images/<name>_<light|dark>_x<scale>.png`.
 ///
-/// [wrap] puts the screen's blocs around the app. The frames are fixed
+/// [wrap] puts the screen's blocs around the app; [before] acts on the
+/// screen (a tap) before the image is taken. The frames are fixed
 /// (500 ms twice, past every kit animation), not pumpAndSettle: a loading
 /// pulse or a ticking clock never settles. The shadows are drawn blurred,
 /// as on a phone (golden_matrix.dart says why).
@@ -19,6 +20,7 @@ Future<void> expectScreenGolden(
   Size size = const Size(320, 568),
   double scale = 1,
   Widget Function(Widget app)? wrap,
+  Future<void> Function(WidgetTester tester)? before,
 }) async {
   debugDisableShadows = false;
   try {
@@ -41,6 +43,7 @@ Future<void> expectScreenGolden(
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
+    if (before != null) await before(tester);
     expect(tester.takeException(), isNull);
     final theme = dark ? 'dark' : 'light';
     await expectLater(find.byKey(key),

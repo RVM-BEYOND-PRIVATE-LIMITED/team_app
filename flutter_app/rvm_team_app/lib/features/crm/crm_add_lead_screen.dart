@@ -6,13 +6,20 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/crm_models.dart';
 import '../../widgets/states.dart';
-import '../../widgets/team_overlays.dart';
+import '../../widgets/team_kit.dart';
 import 'bloc/crm_blocs.dart';
 import 'crm_shared.dart';
 
 /// `/crm/add` — a walk-in or an enquiry (team_app #51, item 12). New number:
 /// the lead is created and the form opens at once. A number already on file
 /// shows its owner, with Log my call and Transfer to me.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 18; kit
+/// team.crm_add_lead): the app bar "Add a lead" (also over the loading
+/// blocks and the error), then the form stack: Name, Phone number, Alternate
+/// number, Source and Campaign as kit fields with their labels above (C01
+/// to C05), the server's message, "Add and call" as the screen's one fade
+/// (C06) and the one-lead-per-number note.
 class CrmAddLeadScreen extends StatefulWidget {
   const CrmAddLeadScreen({super.key});
 
@@ -56,22 +63,26 @@ class _CrmAddLeadScreenState extends State<CrmAddLeadScreen> {
   Widget build(BuildContext context) {
     final p = context.palette;
     if (_loading) {
-      return const Scaffold(body: AppLoading(label: 'Loading the form…'));
+      // The kit's loading state: the app bar over grey blocks.
+      return Scaffold(
+        backgroundColor: p.bg,
+        appBar: AppBar(title: const Text('Add a lead')),
+        body: const AppLoading(label: 'Loading the form…'),
+      );
     }
     if (_failure != null || _setup == null) {
       return Scaffold(
-        backgroundColor: p.canvas,
+        backgroundColor: p.bg,
         appBar: AppBar(title: const Text('Add a lead')),
         body: crmFailure(_failure, onRetry: _load),
       );
     }
     return BlocProvider(
-      create: (_) =>
-          CrmAddLeadBloc(crmRepository(), _setup!)..add(
-        CrmAddLeadCampaign(_setup!.campaigns.isEmpty
-            ? 0
-            : _setup!.campaigns.first.id),
-      ),
+      create: (_) => CrmAddLeadBloc(crmRepository(), _setup!)
+        ..add(
+          CrmAddLeadCampaign(
+              _setup!.campaigns.isEmpty ? 0 : _setup!.campaigns.first.id),
+        ),
       child: _AddLeadForm(setup: _setup!),
     );
   }
@@ -114,101 +125,113 @@ class _AddLeadFormState extends State<_AddLeadForm> {
       builder: (context, state) {
         final campaigns = widget.setup.campaigns;
         return Scaffold(
-          backgroundColor: p.canvas,
+          backgroundColor: p.bg,
           appBar: AppBar(title: const Text('Add a lead')),
           body: ListView(
-            padding: const EdgeInsets.all(RvmSpacing.md),
+            // `.body{padding:var(--space-5);gap:var(--space-4)}`.
+            padding: const EdgeInsets.all(RvmSpacing.s5),
             children: [
-              TextField(
-                controller: _name,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Name'),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _phone,
-                keyboardType: TextInputType.phone,
-                maxLength: 16,
-                decoration: const InputDecoration(
-                  labelText: 'Phone number',
-                  hintText: '10 digits',
+              // The form stack (`.stack{gap:var(--space-3)}`).
+              TeamField(
+                label: 'Name',
+                child: TextField(
+                  controller: _name,
+                  textCapitalization: TextCapitalization.words,
                 ),
               ),
-              const SizedBox(height: 4),
-              TextField(
-                controller: _alt,
-                keyboardType: TextInputType.phone,
-                maxLength: 16,
-                decoration: const InputDecoration(
-                    labelText: 'Alternate number (optional)'),
+              const SizedBox(height: RvmSpacing.s3),
+              TeamField(
+                label: 'Phone number',
+                child: TextField(
+                  controller: _phone,
+                  keyboardType: TextInputType.phone,
+                  maxLength: 16,
+                  buildCounter: TeamField.noCounter,
+                  decoration: const InputDecoration(hintText: '10 digits'),
+                ),
               ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: state.source,
-                decoration: const InputDecoration(labelText: 'Source'),
-                items: const [
-                  DropdownMenuItem(value: 'manual', child: Text('Walk-in')),
-                  DropdownMenuItem(value: 'ivr', child: Text('Inbound call')),
-                  DropdownMenuItem(value: 'referral', child: Text('Referral')),
-                ],
-                onChanged: (source) {
-                  if (source != null) {
-                    context
-                        .read<CrmAddLeadBloc>()
-                        .add(CrmAddLeadSource(source));
-                  }
-                },
+              const SizedBox(height: RvmSpacing.s3),
+              TeamField(
+                label: 'Alternate number (optional)',
+                child: TextField(
+                  controller: _alt,
+                  keyboardType: TextInputType.phone,
+                  maxLength: 16,
+                  buildCounter: TeamField.noCounter,
+                ),
               ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<int>(
-                initialValue: state.campaignId,
-                decoration: const InputDecoration(labelText: 'Campaign'),
-                items: [
-                  for (final campaign in campaigns)
+              const SizedBox(height: RvmSpacing.s3),
+              TeamField(
+                label: 'Source',
+                child: DropdownButtonFormField<String>(
+                  initialValue: state.source,
+                  isExpanded: true,
+                  icon: TeamField.dropdownIcon,
+                  decoration: TeamField.dropdownDecoration,
+                  style: RvmType.body.copyWith(color: p.text),
+                  iconEnabledColor: p.textMuted,
+                  borderRadius: BorderRadius.circular(RvmRadius.md),
+                  items: const [
+                    DropdownMenuItem(value: 'manual', child: Text('Walk-in')),
+                    DropdownMenuItem(value: 'ivr', child: Text('Inbound call')),
                     DropdownMenuItem(
-                        value: campaign.id,
-                        child: Text(campaign.name,
-                            overflow: TextOverflow.ellipsis)),
-                ],
-                onChanged: (id) {
-                  if (id != null) {
-                    context
-                        .read<CrmAddLeadBloc>()
-                        .add(CrmAddLeadCampaign(id));
-                  }
-                },
+                        value: 'referral', child: Text('Referral')),
+                  ],
+                  onChanged: (source) {
+                    if (source != null) {
+                      context
+                          .read<CrmAddLeadBloc>()
+                          .add(CrmAddLeadSource(source));
+                    }
+                  },
+                ),
+              ),
+              const SizedBox(height: RvmSpacing.s3),
+              TeamField(
+                label: 'Campaign',
+                child: DropdownButtonFormField<int>(
+                  initialValue: state.campaignId,
+                  isExpanded: true,
+                  icon: TeamField.dropdownIcon,
+                  decoration: TeamField.dropdownDecoration,
+                  style: RvmType.body.copyWith(color: p.text),
+                  iconEnabledColor: p.textMuted,
+                  borderRadius: BorderRadius.circular(RvmRadius.md),
+                  items: [
+                    for (final campaign in campaigns)
+                      DropdownMenuItem(
+                          value: campaign.id,
+                          child: Text(campaign.name,
+                              overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: (id) {
+                    if (id != null) {
+                      context
+                          .read<CrmAddLeadBloc>()
+                          .add(CrmAddLeadCampaign(id));
+                    }
+                  },
+                ),
               ),
               if (state.failure != null) ...[
                 const SizedBox(height: RvmSpacing.md),
+                // The server's message (`.cap`), in crimson: it is an error.
                 Text(state.failure!.message,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: p.danger)),
+                    style: RvmType.caption.copyWith(color: p.danger)),
               ],
-              const SizedBox(height: RvmSpacing.lg),
-              FilledButton.icon(
-                onPressed: state.submitting
-                    ? null
-                    : () => _submit(context),
-                style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(52)),
-                icon: state.submitting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.person_add_alt_outlined),
-                label: Text(state.submitting ? 'Saving…' : 'Add and call'),
+              const SizedBox(height: RvmSpacing.md),
+              // C06: the screen's one fade, primary-lg, full width.
+              TeamFadeButton(
+                label: state.submitting ? 'Saving…' : 'Add and call',
+                icon: state.submitting ? null : Icons.add_rounded,
+                block: true,
+                onPressed: state.submitting ? null : () => _submit(context),
               ),
               const SizedBox(height: RvmSpacing.md),
               Text(
                 'One lead per number. If the number is already on file, you '
                 'will see its owner instead of a second lead.',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: p.subtle, fontSize: 11),
+                style: RvmType.caption.copyWith(color: p.textMuted),
               ),
             ],
           ),
@@ -250,54 +273,64 @@ class _AddLeadFormState extends State<_AddLeadForm> {
           '&origin=manual${result.existed ? '' : ''}');
       return;
     }
+    // A number already on file (no kit drawing of the sheet: its header
+    // and rows are the kit's, "needs design").
     await showTeamSheet<void>(
       context: context,
       builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: Text(lead.summary.name),
-              subtitle: Text(
-                  'Already on file${result.ownerName == null ? '' : ' · ${result.ownerName}'}'),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.call_outlined),
-              title: const Text('Log my call'),
-              onTap: () {
-                Navigator.of(sheet).pop();
-                startCrmCall(context, leadId: lead.id, origin: 'manual');
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.swap_horiz),
-              title: const Text('Transfer to me'),
-              onTap: () async {
-                Navigator.of(sheet).pop();
-                try {
-                  await crmRepository().transferToMe(lead.id,
-                      idempotencyKey:
-                          IdempotencyInterceptor.newKey());
-                  if (context.mounted) context.push('/crm/lead/${lead.id}');
-                } on Failure catch (failure) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(failure.message)));
-                  }
-                }
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.open_in_new),
-              title: const Text('Open the lead'),
-              onTap: () {
-                Navigator.of(sheet).pop();
-                context.push('/crm/lead/${lead.id}');
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+              RvmSpacing.s5, 0, RvmSpacing.s5, RvmSpacing.md),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TeamSheetHeader(title: lead.summary.name),
+              const SizedBox(height: RvmSpacing.xs),
+              Text(
+                'Already on file${result.ownerName == null ? '' : ' · ${result.ownerName}'}',
+                style: RvmType.bodySm.copyWith(color: sheet.palette.textMuted),
+              ),
+              const SizedBox(height: RvmSpacing.md),
+              TeamListCard(rows: [
+                TeamListRow(
+                  icon: Icons.call_outlined,
+                  title: 'Log my call',
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    startCrmCall(context, leadId: lead.id, origin: 'manual');
+                  },
+                ),
+                TeamListRow(
+                  icon: Icons.swap_horiz,
+                  title: 'Transfer to me',
+                  onTap: () async {
+                    Navigator.of(sheet).pop();
+                    try {
+                      await crmRepository().transferToMe(lead.id,
+                          idempotencyKey: IdempotencyInterceptor.newKey());
+                      if (context.mounted) {
+                        context.push('/crm/lead/${lead.id}');
+                      }
+                    } on Failure catch (failure) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(failure.message)));
+                      }
+                    }
+                  },
+                ),
+                TeamListRow(
+                  icon: Icons.open_in_new,
+                  title: 'Open the lead',
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    context.push('/crm/lead/${lead.id}');
+                  },
+                ),
+              ]),
+            ],
+          ),
         ),
       ),
     );

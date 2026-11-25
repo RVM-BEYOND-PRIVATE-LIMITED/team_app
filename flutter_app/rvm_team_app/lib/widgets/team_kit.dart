@@ -1208,6 +1208,65 @@ class TeamFieldLabel extends StatelessWidget {
   }
 }
 
+/// A kit field (components.html `field`: text, dropdown, date, text-area):
+/// the [label] above the box in Inter 13/16 700, the text colour, 6 px over
+/// it (`.field{gap:6px}`, `.field>span`), and [child] under it, the
+/// TextField or dropdown the theme draws as the kit's `.input` (56 high,
+/// radius 16, the soft grey with a 1 px border). [child] has no label of its
+/// own: [label] names it for screen readers too, on the field's own node,
+/// so a button inside the field (the remark's microphone) keeps its own
+/// node. A hint, a helper or an error line stays on the child's decoration.
+///
+/// The label wraps between words at large text, shrinking a word too long
+/// for the width (to its 100 % size at most) instead of breaking it.
+class TeamField extends StatelessWidget {
+  const TeamField({super.key, required this.label, required this.child});
+
+  final String label;
+  final Widget child;
+
+  /// `.field{gap:6px}`: between the label and the box.
+  static const labelGap = 6.0;
+
+  /// The kit's chevron in a dropdown box (`.input` svg "M5 9l7 7 7-7", 18
+  /// px).
+  static const dropdownIcon = Icon(Icons.expand_more_rounded, size: 18);
+
+  /// A dropdown's decoration: the theme's box with 16 above and below
+  /// instead of 17, so it is 56 high like the text boxes (Material's dense
+  /// dropdown button is 24 high where a line of body text is 22).
+  static const dropdownDecoration = InputDecoration(
+      contentPadding: EdgeInsets.symmetric(
+          horizontal: RvmSpacing.md, vertical: RvmSpacing.md));
+
+  /// A field's `buildCounter` that draws no counter: the kit's `.input`
+  /// has none. The field's `maxLength` still holds the limit.
+  static Widget? noCounter(
+    BuildContext context, {
+    required int currentLength,
+    required int? maxLength,
+    required bool isFocused,
+  }) =>
+      null;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ExcludeSemantics(
+          child:
+              TeamFitText(label, style: RvmType.label.copyWith(color: p.text)),
+        ),
+        const SizedBox(height: labelGap),
+        Semantics(label: label, child: child),
+      ],
+    );
+  }
+}
+
 /// A thin progress bar: a text-coloured fill on the surface-2 track, fully
 /// rounded. A new [value] slides the fill there in 200 ms on the kit easing
 /// (at once under reduce motion); the first build shows the value as it is
@@ -1411,6 +1470,7 @@ class TeamListRow extends StatelessWidget {
     this.subtitle,
     this.subtitleWidget,
     this.icon,
+    this.leading,
     this.trailing,
     this.onTap,
   });
@@ -1421,6 +1481,10 @@ class TeamListRow extends StatelessWidget {
   /// Shown instead of [subtitle].
   final Widget? subtitleWidget;
   final IconData? icon;
+
+  /// Shown in the icon box's place instead of [icon]: an icon box of its
+  /// own (a [TeamIconBadge] in another colour), an avatar.
+  final Widget? leading;
   final Widget? trailing;
   final VoidCallback? onTap;
 
@@ -1446,8 +1510,8 @@ class TeamListRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: RvmSpacing.sm),
         child: Row(
           children: [
-            if (icon != null) ...[
-              TeamIconBadge(icon: icon!),
+            if (leading != null || icon != null) ...[
+              leading ?? TeamIconBadge(icon: icon!),
               const SizedBox(width: RvmSpacing.s3),
             ],
             Expanded(

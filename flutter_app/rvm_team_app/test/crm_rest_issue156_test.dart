@@ -1,0 +1,1182 @@
+// team_app #156, build plan step 18: the CRM screens that are template
+// passes (kit team.crm_leads, team.crm_add_lead, team.crm_calendar,
+// team.crm_call and team.crm_disposition).
+//
+// What these pin, screen by screen, with the real strings and handlers:
+// - My Leads: the kit's order (the bucket chips, "Start calling · [bucket]"
+//   as the outline button, the leads as rows in one card, then "Find by
+//   number" and "Refresh", which the kit moves out of the app bar); no fade;
+//   an overdue follow-up in crimson; only masked numbers; the row and its
+//   Call kept apart; a bucket chip; the lookup dialog (Cancel, too short,
+//   Find) whose field lives through its closing fade; Refresh and a pull
+//   that waits; the loading blocks before the answer; the error.
+// - Add a lead: the labels above the 56 px boxes; "Add and call" as the one
+//   fade; the checks before sending; the lead created and its form opened;
+//   "Saving…"; a number on file in the sheet; the loading blocks under the
+//   app bar.
+// - Follow-ups: the Day / Week tabs, each day's heading and count over its
+//   rows, overdue in crimson with its own icon, "Refresh" after the list;
+//   Day; a row opening the lead; the empty week with Refresh; never "No
+//   follow-ups" before the answer; a pull that waits.
+// - Call: the app bar over the loading blocks, no spinner, then the dialer
+//   and the form.
+// - Call form: "Call form" with the timer at its end, the lead's name
+//   first, "Save and finish" as the one fade and off until answered; the
+//   connected form (labels above, the script answers folded, the follow-up
+//   button); the not-connected form sent to the server; the microphone its
+//   own button for screen readers; the loading blocks under the app bar.
+// - Each at 320 x 568 at text x3 with the keyboard up, light and dark.
+
+import 'dart:async';
+
+import 'package:core_network/core_network.dart';
+import 'package:core_ui/core_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:rvm_team_app/data/repositories/crm_repository.dart';
+import 'package:rvm_team_app/domain/crm_models.dart';
+import 'package:rvm_team_app/features/crm/crm_add_lead_screen.dart';
+import 'package:rvm_team_app/features/crm/crm_calendar_screen.dart';
+import 'package:rvm_team_app/features/crm/crm_call_screen.dart';
+import 'package:rvm_team_app/features/crm/crm_disposition_screen.dart';
+import 'package:rvm_team_app/features/crm/crm_leads_screen.dart';
+import 'package:rvm_team_app/features/crm/crm_shared.dart';
+import 'package:rvm_team_app/injection.dart';
+import 'package:rvm_team_app/platform/call_launcher.dart';
+import 'package:rvm_team_app/widgets/states.dart';
+import 'package:rvm_team_app/widgets/team_kit.dart';
+
+import 'support/on_shell.dart';
+
+class _MockCrmRepository extends Mock implements CrmRepository {}
+
+class _FakeDraft extends Fake implements CrmDispositionDraft {}
+
+CrmLeadSummary _summary(int id, String name,
+        {String? followup, String stage = 'In progress'}) =>
+    CrmLeadSummary.tryParse({
+      'id': id,
+      'name': name,
+      'phone_masked': '98XXXXXX4$id',
+      'campaign': {'id': 1, 'name': 'Enquiries'},
+      'stage': {'id': 3, 'name': stage, 'kind': 'in_progress'},
+      'status': 'follow_up',
+      'next_followup_at': followup,
+      'attempts': 1,
+    })!;
+
+/// Lead 1 is overdue (a day long gone, local time), lead 2 is due in a far
+/// year, lead 3 has no follow-up.
+final _all = [
+  _summary(1, 'Lead One', followup: '2026-11-20T11:30:00'),
+  _summary(2, 'Lead Two', followup: '2099-01-05T10:00:00'),
+  _summary(3, 'Lead Three', stage: 'New'),
+];
+
+CrmLeadPage _page(CrmBucket bucket) => CrmLeadPage(
+      leads: switch (bucket) {
+        CrmBucket.all => _all,
+        CrmBucket.followUp => [_all.first],
+        _ => const [],
+      },
+      next: null,
+    );
+
+CrmLeadDetail _detail({int id = 501, String stageKind = 'open'}) =>
+    CrmLeadDetail.tryParse({
+      'id': id,
+      'name': 'Test Lead',
+      'phone_masked': '90XXXXXX01',
+      'campaign': {'id': 1, 'name': 'Enquiries'},
+      'stage': {'id': 1, 'name': 'Open', 'kind': stageKind},
+      'attempts': 0,
+      'open_call_id': 9001,
+    })!;
+
+final _setup = CrmSetup.fromJson({
+  'pipeline': {'id': 1, 'name': 'Sales'},
+  'stages': [
+    {
+      'id': 1,
+      'name': 'Open',
+      'kind': 'open',
+      'position': 1,
+      'tags': [
+        {'id': 11, 'name': 'Diploma lead'}
+      ],
+    },
+    {'id': 3, 'name': 'In progress', 'kind': 'in_progress', 'position': 2},
+    {'id': 4, 'name': 'Converted', 'kind': 'converted', 'position': 3},
+  ],
+  'moves': [
+    {'from_stage_id': 1, 'to_stage_id': 3},
+    {'from_stage_id': 3, 'to_stage_id': 4},
+  ],
+  'campaigns': [
+    {'id': 1, 'name': 'Enquiries', 'priority': 1, 'paused': false},
+    {'id': 2, 'name': 'Walk-ins', 'priority': 2, 'paused': false},
+  ],
+  'not_connected_reasons': [
+    {'code': 'busy', 'label': 'Busy', 'retries': 3, 'gap_minutes': 60},
+    {
+      'code': 'invalid_number',
+      'label': 'Invalid number',
+      'retries': 0,
+      'closes_at_once': true,
+    },
+  ],
+  'followup_presets': [
+    {'code': '1h', 'minutes': 60},
+    {'code': '6h', 'minutes': 360},
+    {'code': '1d', 'minutes': 1440},
+  ],
+});
+
+DateTime _today(int hour) {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, now.day, hour);
+}
+
+/// Today 9:00 (overdue), today 18:00 and tomorrow 10:00, local time.
+List<CrmFollowup> _followups() => [
+      CrmFollowup(
+          leadId: 1,
+          name: 'Lead One',
+          phoneMasked: '98XXXXXX41',
+          at: _today(9),
+          overdue: true,
+          stage: 'In progress',
+          tag: null),
+      CrmFollowup(
+          leadId: 2,
+          name: 'Lead Two',
+          phoneMasked: '98XXXXXX42',
+          at: _today(18),
+          overdue: false,
+          stage: 'New',
+          tag: null),
+      CrmFollowup(
+          leadId: 3,
+          name: 'Lead Three',
+          phoneMasked: '98XXXXXX43',
+          at: _today(10).add(const Duration(days: 1)),
+          overdue: false,
+          stage: 'In progress',
+          tag: null),
+    ];
+
+const _weekdays = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday'
+];
+
+String _dayTitle(DateTime day) =>
+    '${_weekdays[day.weekday - 1]} · ${crmDay(day)}';
+
+void main() {
+  late _MockCrmRepository crm;
+
+  setUpAll(() {
+    registerFallbackValue(CrmBucket.all);
+    registerFallbackValue(_FakeDraft());
+  });
+
+  setUp(() async {
+    await getIt.reset();
+    crm = _MockCrmRepository();
+    when(() => crm.myLeads(any())).thenAnswer(
+        (i) async => _page(i.positionalArguments.first as CrmBucket));
+    when(() => crm.setup()).thenAnswer((_) async => _setup);
+    when(() => crm.lead(501)).thenAnswer((_) async => _detail());
+    when(() => crm.followups(from: any(named: 'from'), to: any(named: 'to')))
+        .thenAnswer((_) async => _followups());
+    getIt.registerSingleton<CrmRepository>(crm);
+  });
+
+  tearDown(() => getIt.reset());
+
+  Future<void> pump(
+    WidgetTester tester,
+    Widget screen, {
+    bool dark = false,
+    Size size = const Size(390, 1400),
+    double text = 1,
+    double keyboard = 0,
+    bool settle = true,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+    tester.platformDispatcher.textScaleFactorTestValue = text;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(MaterialApp(
+      theme: dark ? RvmTheme.dark() : RvmTheme.light(),
+      home: screen,
+    ));
+    if (settle) await tester.pumpAndSettle();
+  }
+
+  /// [initial] under a router whose other CRM routes are stub pages keyed
+  /// by their whole location; [screen] builds the route under test.
+  Future<void> pumpRouted(WidgetTester tester,
+      {required String initial,
+      required String path,
+      required Widget Function(GoRouterState state) screen,
+      bool settle = true}) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Widget stub(GoRouterState s) =>
+        Text('at ${s.uri}', key: ValueKey(s.uri.toString()));
+    final router = GoRouter(initialLocation: initial, routes: [
+      GoRoute(path: path, builder: (_, s) => screen(s)),
+      for (final other in [
+        '/crm',
+        '/crm/lead/:id',
+        '/crm/lead/:id/dispose',
+      ])
+        if (other != path) GoRoute(path: other, builder: (_, s) => stub(s)),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+        MaterialApp.router(theme: RvmTheme.light(), routerConfig: router));
+    if (settle) await tester.pumpAndSettle();
+  }
+
+  /// Scrolls the screen's list to its end, checking for an exception (an
+  /// overflow) at every step.
+  Future<void> scrollThrough(WidgetTester tester) async {
+    for (var i = 0; i < 40; i++) {
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -150),
+          warnIfMissed: false);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    }
+  }
+
+  void registerDialer(List<Uri> dialled) =>
+      getIt.registerSingleton<CallLauncher>(CallLauncher(launch: (uri) async {
+        dialled.add(uri);
+        return true;
+      }));
+
+  // ── My Leads ──────────────────────────────────────────────────────────
+
+  group('My Leads', () {
+    for (final dark in [false, true]) {
+      final p = dark ? RvmPalette.dark : RvmPalette.light;
+      final name = dark ? 'dark' : 'light';
+
+      testWidgets('$name: the kit order, no fade, nothing on the app bar',
+          (tester) async {
+        await pump(tester, const CrmLeadsScreen(), dark: dark);
+        expect(tester.takeException(), isNull);
+        expect(find.text('My Leads'), findsOneWidget);
+        // C01 and C02 left the app bar.
+        expect(
+            find.descendant(
+                of: find.byType(AppBar), matching: find.byType(IconButton)),
+            findsNothing);
+        // C03: the five buckets with their counts, as chips.
+        for (final label in [
+          'All (3)',
+          'Not called (0)',
+          'In progress (0)',
+          'Follow-ups (1)',
+          'Not connected (0)',
+        ]) {
+          expect(find.widgetWithText(ChoiceChip, label), findsOneWidget,
+              reason: label);
+        }
+        expect(
+            tester.widget<ChoiceChip>(find.byType(ChoiceChip).first).selected,
+            isTrue);
+        // Every chip is a 48 px target.
+        for (final chip in tester.widgetList(find.byType(ChoiceChip))) {
+          expect(tester.getSize(find.byWidget(chip)).height,
+              greaterThanOrEqualTo(48));
+        }
+        // C04, C05 (the rows in one card), C01, C02, in the kit's order.
+        expect(find.widgetWithText(TeamOutlineButton, 'Start calling · All'),
+            findsOneWidget);
+        expect(find.byType(TeamListCard), findsOneWidget);
+        expect(
+            find.descendant(
+                of: find.byType(TeamListCard),
+                matching: find.byType(CrmLeadTile)),
+            findsNWidgets(3));
+        expect(find.widgetWithText(TeamOutlineButton, 'Find by number'),
+            findsOneWidget);
+        expect(
+            find.widgetWithText(TeamOutlineButton, 'Refresh'), findsOneWidget);
+        double top(String text) => tester.getTopLeft(find.text(text)).dy;
+        expect(top('All (3)'), lessThan(top('Start calling · All')));
+        expect(top('Start calling · All'), lessThan(top('Lead One')));
+        expect(top('Lead Three'), lessThan(top('Find by number')));
+        expect(top('Find by number'), lessThanOrEqualTo(top('Refresh')));
+        // No orange fade on this screen.
+        expect(find.byType(TeamFadeButton), findsNothing);
+      });
+
+      testWidgets('$name: the follow-ups, overdue in crimson; masked only',
+          (tester) async {
+        await pump(tester, const CrmLeadsScreen(), dark: dark);
+        final overdue = find.text('Follow-up 20/11 11:30 AM');
+        expect(drawnColor(tester, overdue), p.danger);
+        expect(tester.widget<Text>(overdue).style!.fontWeight, FontWeight.w700);
+        expect(drawnColor(tester, find.text('Follow-up 5/1 10:00 AM')),
+            p.textMuted);
+        expect(drawnColor(tester, find.text('98XXXXXX41 · In progress')),
+            p.textMuted);
+        expect(drawnColor(tester, find.text('Lead One')), p.text);
+        // No real number anywhere.
+        expect(find.textContaining(RegExp(r'\d{10}')), findsNothing);
+        // Call is drawn in the text colour, never the orange.
+        expect(
+            drawnColor(tester, find.byIcon(Icons.call_outlined).first), p.text);
+      });
+    }
+
+    testWidgets('a bucket chip shows its leads and names Start calling',
+        (tester) async {
+      await pump(tester, const CrmLeadsScreen());
+      await tester.tap(find.text('Follow-ups (1)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Start calling · Follow-ups'), findsOneWidget);
+      expect(find.text('Lead One'), findsOneWidget);
+      expect(find.text('Lead Two'), findsNothing);
+
+      // An empty bucket: its message where the list was; the chips and the
+      // buttons stay.
+      await tester.tap(find.text('Not called (0)'));
+      await tester.pumpAndSettle();
+      expect(find.text('No leads in not called.'), findsOneWidget);
+      expect(find.byType(ChoiceChip), findsNWidgets(5));
+      expect(find.text('Find by number'), findsOneWidget);
+      expect(find.text('Refresh'), findsOneWidget);
+    });
+
+    testWidgets('Start calling asks for the bucket\'s next lead',
+        (tester) async {
+      when(() => crm.next(bucket: CrmBucket.all)).thenAnswer(
+          (_) async => const CrmNextLead(lead: null, reason: 'empty'));
+      await pump(tester, const CrmLeadsScreen());
+      await tester.tap(find.text('Start calling · All'));
+      await tester.pumpAndSettle();
+      verify(() => crm.next(bucket: CrmBucket.all)).called(1);
+      expect(find.text('No lead is waiting in All.'), findsOneWidget);
+    });
+
+    testWidgets('a row opens the lead; its Call starts the call',
+        (tester) async {
+      final dialled = <Uri>[];
+      registerDialer(dialled);
+      when(() => crm.startCall(1, origin: 'dialer')).thenAnswer((_) async =>
+          const CrmStartedCall(
+              callId: 88,
+              leadId: 1,
+              startedAt: null,
+              mode: 'dial',
+              phone: '0000000000'));
+      await pumpRouted(tester,
+          initial: '/crm/leads',
+          path: '/crm/leads',
+          screen: (_) => const CrmLeadsScreen());
+
+      await tester.tap(find.text('Lead Two'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('/crm/lead/2')), findsOneWidget);
+      verifyNever(() => crm.startCall(any(), origin: any(named: 'origin')));
+
+      // Back on the list, the first row's Call.
+      GoRouter.of(tester.element(find.byKey(const ValueKey('/crm/lead/2'))))
+          .pop();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Call').first);
+      await tester.pumpAndSettle();
+      verify(() => crm.startCall(1, origin: 'dialer')).called(1);
+      expect(dialled, [Uri(scheme: 'tel', path: '0000000000')]);
+      expect(
+          find.byKey(
+              const ValueKey('/crm/lead/1/dispose?callId=88&origin=dialer')),
+          findsOneWidget);
+    });
+
+    testWidgets('screen readers: the row is one button, Call another',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester, const CrmLeadsScreen());
+      final call = tester.getSemantics(find.byTooltip('Call').first);
+      expect(call, containsSemantics(tooltip: 'Call', isButton: true));
+      final row = tester.getSemantics(find.text('Lead One'));
+      expect(row, containsSemantics(isButton: true));
+      expect(row.label, contains('Lead One'));
+      expect(row.label, contains('98XXXXXX41 · In progress'));
+      expect(row.tooltip, isNot('Call'));
+      handle.dispose();
+    });
+
+    testWidgets(
+        'Find by number: Cancel and a short number send nothing; Find opens '
+        'the lead; the field lives through the closing fade', (tester) async {
+      when(() => crm.lookup('0000000000',
+              idempotencyKey: any(named: 'idempotencyKey')))
+          .thenAnswer((_) async => CrmLookupResult(
+              lead: _detail(), ownerName: null, grantedUntil: null));
+      await pumpRouted(tester,
+          initial: '/crm/leads',
+          path: '/crm/leads',
+          screen: (_) => const CrmLeadsScreen());
+
+      await tester.tap(find.text('Find by number'));
+      await tester.pumpAndSettle();
+      expect(find.text('Find by exact number'), findsOneWidget);
+      // The kit field: its label above the box, the hint inside.
+      final field = find.widgetWithText(TeamField, 'Full phone number');
+      expect(field, findsOneWidget);
+      expect(find.widgetWithText(TextField, '10 digits'), findsOneWidget);
+      expect(
+          tester.getBottomLeft(find.text('Full phone number')).dy,
+          lessThanOrEqualTo(tester
+              .getTopLeft(find.descendant(
+                  of: field, matching: find.byType(InputDecorator)))
+              .dy));
+      expect(find.widgetWithText(TeamDarkButton, 'Find'), findsOneWidget);
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Find by exact number'), findsNothing);
+
+      await tester.tap(find.text('Find by number'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '12345');
+      await tester.tap(find.text('Find'));
+      await tester.pumpAndSettle();
+      expect(find.text('Find by exact number'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), ' 0000000000 ');
+      await tester.tap(find.text('Find'));
+      // Through the dialog's closing fade, frame by frame: its field is
+      // still drawn and its controller must still be alive.
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+        expect(tester.takeException(), isNull);
+      }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      verify(() => crm.lookup('0000000000',
+          idempotencyKey: any(named: 'idempotencyKey'))).called(1);
+      expect(find.byKey(const ValueKey('/crm/lead/501')), findsOneWidget);
+    });
+
+    testWidgets('Refresh reloads; a pull waits for the leads', (tester) async {
+      await pump(tester, const CrmLeadsScreen());
+      verify(() => crm.myLeads(any())).called(5);
+      await tester.tap(find.text('Refresh'));
+      await tester.pumpAndSettle();
+      verify(() => crm.myLeads(any())).called(5);
+
+      final reply = Completer<CrmLeadPage>();
+      when(() => crm.myLeads(any())).thenAnswer((_) => reply.future);
+      await tester.fling(find.byType(ListView), const Offset(0, 800), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+      reply.complete(_page(CrmBucket.all));
+      await tester.pumpAndSettle();
+      expect(find.byType(RefreshProgressIndicator), findsNothing);
+    });
+
+    testWidgets('loading: the grey blocks, never "No leads" before the answer',
+        (tester) async {
+      final reply = Completer<CrmLeadPage>();
+      when(() => crm.myLeads(any())).thenAnswer((_) => reply.future);
+      await pump(tester, const CrmLeadsScreen(), settle: false);
+      // The very first frame, before the load has started.
+      expect(find.byType(AppLoading), findsOneWidget);
+      expect(find.textContaining('No leads'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(AppLoading), findsOneWidget);
+      expect(find.text('My Leads'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      reply.complete(_page(CrmBucket.all));
+      await tester.pumpAndSettle();
+      expect(find.text('Lead One'), findsOneWidget);
+    });
+
+    testWidgets('a failed load: the error under the app bar', (tester) async {
+      when(() => crm.myLeads(any()))
+          .thenThrow(const ServerFailure('The leads could not be loaded.'));
+      await pump(tester, const CrmLeadsScreen());
+      expect(find.text('My Leads'), findsOneWidget);
+      expect(find.byType(AppError), findsOneWidget);
+    });
+
+    for (final dark in [false, true]) {
+      testWidgets(
+          '${dark ? 'dark' : 'light'}: 320 x 568 at text x3 with the '
+          'keyboard up', (tester) async {
+        await pump(tester, const CrmLeadsScreen(),
+            dark: dark, size: const Size(320, 568), text: 3, keyboard: 300);
+        expect(tester.takeException(), isNull);
+        await scrollThrough(tester);
+        expect(find.text('Refresh'), findsOneWidget);
+      });
+    }
+  });
+
+  // ── Add a lead ────────────────────────────────────────────────────────
+
+  group('Add a lead', () {
+    setUp(() {
+      when(() => crm.addLead(
+                name: any(named: 'name'),
+                phone: any(named: 'phone'),
+                source: any(named: 'source'),
+                campaignId: any(named: 'campaignId'),
+                altPhone: any(named: 'altPhone'),
+                idempotencyKey: any(named: 'idempotencyKey'),
+              ))
+          .thenAnswer((_) async => CrmAddLeadResult(
+              lead: _detail(), existed: false, ownerName: null, callId: 77));
+    });
+
+    for (final dark in [false, true]) {
+      final p = dark ? RvmPalette.dark : RvmPalette.light;
+      testWidgets(
+          '${dark ? 'dark' : 'light'}: the labels above the boxes; Add and '
+          'call is the one fade', (tester) async {
+        await pump(tester, const CrmAddLeadScreen(), dark: dark);
+        expect(tester.takeException(), isNull);
+        expect(find.text('Add a lead'), findsOneWidget);
+        double? last;
+        for (final label in [
+          'Name',
+          'Phone number',
+          'Alternate number (optional)',
+          'Source',
+          'Campaign',
+        ]) {
+          final field = find.widgetWithText(TeamField, label);
+          expect(field, findsOneWidget, reason: label);
+          final box =
+              find.descendant(of: field, matching: find.byType(InputDecorator));
+          // The label above its box, 13 px 700 in the text colour.
+          expect(tester.getBottomLeft(find.text(label)).dy,
+              lessThanOrEqualTo(tester.getTopLeft(box).dy),
+              reason: label);
+          final style = tester.widget<Text>(find.text(label)).style!;
+          expect(style.fontSize, 13, reason: label);
+          expect(style.fontWeight, FontWeight.w700, reason: label);
+          expect(drawnColor(tester, find.text(label)), p.text, reason: label);
+          // The kit's 56 px box, the dropdowns too.
+          expect(tester.getSize(box).height, 56, reason: label);
+          // In the kit's order.
+          final y = tester.getTopLeft(field).dy;
+          if (last != null) expect(y, greaterThan(last), reason: label);
+          last = y;
+        }
+        expect(find.widgetWithText(TextField, '10 digits'), findsOneWidget);
+        expect(find.text('Walk-in'), findsOneWidget);
+        expect(find.text('Enquiries'), findsOneWidget);
+        expect(find.byType(TeamFadeButton), findsOneWidget);
+        expect(find.widgetWithText(TeamFadeButton, 'Add and call'),
+            findsOneWidget);
+        expect(find.textContaining('One lead per number.'), findsOneWidget);
+      });
+    }
+
+    testWidgets('screen readers: each box is named by its label',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester, const CrmAddLeadScreen());
+      final name = tester.getSemantics(find.byType(TextField).first);
+      expect(name, containsSemantics(isTextField: true));
+      expect(name.label, contains('Name'));
+      handle.dispose();
+    });
+
+    testWidgets('the checks before sending', (tester) async {
+      await pump(tester, const CrmAddLeadScreen());
+      await tester.tap(find.text('Add and call'));
+      await tester.pump();
+      expect(find.text('Enter a name.'), findsOneWidget);
+      // Messages queue: let the first one in, its four seconds pass, and
+      // it go.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+
+      await tester.enterText(
+          find.descendant(
+              of: find.widgetWithText(TeamField, 'Name'),
+              matching: find.byType(TextField)),
+          'Test Person');
+      await tester.enterText(
+          find.descendant(
+              of: find.widgetWithText(TeamField, 'Phone number'),
+              matching: find.byType(TextField)),
+          '12345');
+      await tester.tap(find.text('Add and call'));
+      await tester.pump();
+      expect(find.text('Enter the full ten-digit number.'), findsOneWidget);
+      verifyNever(() => crm.addLead(
+            name: any(named: 'name'),
+            phone: any(named: 'phone'),
+            source: any(named: 'source'),
+            campaignId: any(named: 'campaignId'),
+            altPhone: any(named: 'altPhone'),
+            idempotencyKey: any(named: 'idempotencyKey'),
+          ));
+    });
+
+    testWidgets('a new lead: sent as typed and chosen, then its form opens',
+        (tester) async {
+      final reply = Completer<CrmAddLeadResult>();
+      when(() => crm.addLead(
+            name: any(named: 'name'),
+            phone: any(named: 'phone'),
+            source: any(named: 'source'),
+            campaignId: any(named: 'campaignId'),
+            altPhone: any(named: 'altPhone'),
+            idempotencyKey: any(named: 'idempotencyKey'),
+          )).thenAnswer((_) => reply.future);
+      await pumpRouted(tester,
+          initial: '/crm/add',
+          path: '/crm/add',
+          screen: (_) => const CrmAddLeadScreen());
+      Finder box(String label) => find.descendant(
+          of: find.widgetWithText(TeamField, label),
+          matching: find.byType(TextField));
+      await tester.enterText(box('Name'), '  Test Person ');
+      await tester.enterText(box('Phone number'), '0000000000');
+      // Source: Referral; Campaign: Walk-ins.
+      await tester.tap(find.text('Walk-in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Referral').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Enquiries'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Walk-ins').last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Add and call'));
+      await tester.pump();
+      // While it saves: "Saving…", and the button is off.
+      expect(find.text('Saving…'), findsOneWidget);
+      final saving = tester.widget<FilledButton>(find.descendant(
+          of: find.widgetWithText(TeamFadeButton, 'Saving…'),
+          matching: find.byType(FilledButton)));
+      expect(saving.onPressed, isNull);
+
+      reply.complete(CrmAddLeadResult(
+          lead: _detail(), existed: false, ownerName: null, callId: 77));
+      await tester.pumpAndSettle();
+      verify(() => crm.addLead(
+            name: 'Test Person',
+            phone: '0000000000',
+            source: 'referral',
+            campaignId: 2,
+            altPhone: null,
+            idempotencyKey: any(named: 'idempotencyKey'),
+          )).called(1);
+      expect(
+          find.byKey(
+              const ValueKey('/crm/lead/501/dispose?callId=77&origin=manual')),
+          findsOneWidget);
+    });
+
+    testWidgets('a number on file: its owner and three rows in the sheet',
+        (tester) async {
+      when(() => crm.addLead(
+                name: any(named: 'name'),
+                phone: any(named: 'phone'),
+                source: any(named: 'source'),
+                campaignId: any(named: 'campaignId'),
+                altPhone: any(named: 'altPhone'),
+                idempotencyKey: any(named: 'idempotencyKey'),
+              ))
+          .thenAnswer((_) async => CrmAddLeadResult(
+              lead: _detail(),
+              existed: true,
+              ownerName: 'Owner One',
+              callId: null));
+      await pumpRouted(tester,
+          initial: '/crm/add',
+          path: '/crm/add',
+          screen: (_) => const CrmAddLeadScreen());
+      Finder box(String label) => find.descendant(
+          of: find.widgetWithText(TeamField, label),
+          matching: find.byType(TextField));
+      await tester.enterText(box('Name'), 'Test Person');
+      await tester.enterText(box('Phone number'), '0000000000');
+      await tester.tap(find.text('Add and call'));
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(TeamSheetHeader, 'Test Lead'), findsOneWidget);
+      expect(find.text('Already on file · Owner One'), findsOneWidget);
+      for (final row in ['Log my call', 'Transfer to me', 'Open the lead']) {
+        expect(find.widgetWithText(TeamListRow, row), findsOneWidget,
+            reason: row);
+      }
+      await tester.tap(find.text('Open the lead'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('/crm/lead/501')), findsOneWidget);
+    });
+
+    testWidgets('loading: the app bar over the grey blocks', (tester) async {
+      final reply = Completer<CrmSetup>();
+      when(() => crm.setup()).thenAnswer((_) => reply.future);
+      await pump(tester, const CrmAddLeadScreen(), settle: false);
+      expect(find.text('Add a lead'), findsOneWidget);
+      expect(find.byType(AppLoading), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      reply.complete(_setup);
+      await tester.pumpAndSettle();
+      expect(find.text('Add and call'), findsOneWidget);
+    });
+
+    for (final dark in [false, true]) {
+      testWidgets(
+          '${dark ? 'dark' : 'light'}: 320 x 568 at text x3 with the '
+          'keyboard up', (tester) async {
+        await pump(tester, const CrmAddLeadScreen(),
+            dark: dark, size: const Size(320, 568), text: 3, keyboard: 300);
+        expect(tester.takeException(), isNull);
+        await scrollThrough(tester);
+        expect(find.textContaining('One lead per number.'), findsOneWidget);
+      });
+    }
+  });
+
+  // ── Follow-ups ────────────────────────────────────────────────────────
+
+  group('Follow-ups', () {
+    for (final dark in [false, true]) {
+      final p = dark ? RvmPalette.dark : RvmPalette.light;
+      testWidgets(
+          '${dark ? 'dark' : 'light'}: the tabs, each day over its rows, '
+          'overdue in crimson, Refresh after them', (tester) async {
+        await pump(tester, const CrmCalendarScreen(), dark: dark);
+        expect(tester.takeException(), isNull);
+        expect(find.text('Follow-ups'), findsOneWidget);
+        expect(
+            find.descendant(
+                of: find.byType(AppBar), matching: find.byType(IconButton)),
+            findsNothing);
+        final tabs =
+            tester.widget<TeamSegmentedTabs>(find.byType(TeamSegmentedTabs));
+        expect(tabs.labels, ['Day', 'Week']);
+        expect(tabs.selectedIndex, 1);
+
+        final today = _today(0);
+        final tomorrow = today.add(const Duration(days: 1));
+        // Each day: the h3 with its count pill.
+        String count(DateTime day) => tester
+            .widget<TeamPill>(find.descendant(
+                of: find
+                    .ancestor(
+                        of: find.text(_dayTitle(day)),
+                        matching: find.byType(Row))
+                    .first,
+                matching: find.byType(TeamPill)))
+            .label;
+        expect(count(today), '2');
+        expect(count(tomorrow), '1');
+        final heading = tester.widget<Text>(find.text(_dayTitle(today)));
+        expect(heading.style!.fontFamily, RvmType.h3.fontFamily);
+        expect(heading.style!.fontSize, RvmType.h3.fontSize);
+        expect(find.byType(TeamListCard), findsNWidgets(2));
+
+        // The overdue one: crimson words and the alert icon; the others
+        // muted with the clock in the text colour.
+        final late = find.text('9:00 AM · 98XXXXXX41 · In progress');
+        expect(drawnColor(tester, late), p.danger);
+        expect(drawnColor(tester, find.byIcon(Icons.error_outline)), p.danger);
+        expect(drawnColor(tester, find.text('6:00 PM · 98XXXXXX42 · New')),
+            p.textMuted);
+        expect(drawnColor(tester, find.byIcon(Icons.schedule).first), p.text);
+
+        // C01 after the list.
+        expect(
+            find.widgetWithText(TeamOutlineButton, 'Refresh'), findsOneWidget);
+        expect(tester.getTopLeft(find.text('Refresh')).dy,
+            greaterThan(tester.getTopLeft(find.text('Lead Three')).dy));
+        expect(find.byType(TeamFadeButton), findsNothing);
+      });
+    }
+
+    testWidgets('Day shows today only; a row opens its lead', (tester) async {
+      await pumpRouted(tester,
+          initial: '/crm/calendar',
+          path: '/crm/calendar',
+          screen: (_) => const CrmCalendarScreen());
+      await tester.tap(find.text('Day'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lead One'), findsOneWidget);
+      expect(find.text('Lead Three'), findsNothing);
+      await tester.tap(find.text('Week'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lead Three'), findsOneWidget);
+
+      await tester.tap(find.text('Lead Two'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('/crm/lead/2')), findsOneWidget);
+    });
+
+    testWidgets('an empty week: its message, and Refresh asks again',
+        (tester) async {
+      when(() => crm.followups(from: any(named: 'from'), to: any(named: 'to')))
+          .thenAnswer((_) async => const []);
+      await pump(tester, const CrmCalendarScreen());
+      expect(find.text('No follow-ups this week.'), findsOneWidget);
+      await tester.tap(find.text('Refresh'));
+      await tester.pumpAndSettle();
+      verify(() =>
+              crm.followups(from: any(named: 'from'), to: any(named: 'to')))
+          .called(2);
+    });
+
+    testWidgets(
+        'loading: the grey blocks, never "No follow-ups" before the answer',
+        (tester) async {
+      final reply = Completer<List<CrmFollowup>>();
+      when(() => crm.followups(from: any(named: 'from'), to: any(named: 'to')))
+          .thenAnswer((_) => reply.future);
+      await pump(tester, const CrmCalendarScreen(), settle: false);
+      // The very first frame, before the load has started.
+      expect(find.byType(AppLoading), findsOneWidget);
+      expect(find.text('No follow-ups this week.'), findsNothing);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(AppLoading), findsOneWidget);
+      reply.complete(const []);
+      await tester.pumpAndSettle();
+      expect(find.text('No follow-ups this week.'), findsOneWidget);
+    });
+
+    testWidgets('a pull waits for the follow-ups; a failure shows the error',
+        (tester) async {
+      await pump(tester, const CrmCalendarScreen());
+      final reply = Completer<List<CrmFollowup>>();
+      when(() => crm.followups(from: any(named: 'from'), to: any(named: 'to')))
+          .thenAnswer((_) => reply.future);
+      await tester.fling(find.byType(ListView), const Offset(0, 800), 1000);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+      reply.complete(_followups());
+      await tester.pumpAndSettle();
+      expect(find.byType(RefreshProgressIndicator), findsNothing);
+    });
+
+    testWidgets('a failed load: the error under the app bar', (tester) async {
+      when(() => crm.followups(from: any(named: 'from'), to: any(named: 'to')))
+          .thenThrow(
+              const ServerFailure('The follow-ups could not be loaded.'));
+      await pump(tester, const CrmCalendarScreen());
+      expect(find.text('Follow-ups'), findsOneWidget);
+      expect(find.byType(AppError), findsOneWidget);
+    });
+
+    for (final dark in [false, true]) {
+      testWidgets(
+          '${dark ? 'dark' : 'light'}: 320 x 568 at text x3 with the '
+          'keyboard up', (tester) async {
+        await pump(tester, const CrmCalendarScreen(),
+            dark: dark, size: const Size(320, 568), text: 3, keyboard: 300);
+        expect(tester.takeException(), isNull);
+        // The day and date wrap between words, never cut to one line.
+        final heading = tester.widget<Text>(find.text(_dayTitle(_today(0))));
+        expect(heading.maxLines, isNull);
+        expect(heading.overflow, isNot(TextOverflow.ellipsis));
+        await scrollThrough(tester);
+        expect(find.text('Refresh'), findsOneWidget);
+      });
+    }
+  });
+
+  // ── Call ──────────────────────────────────────────────────────────────
+
+  group('Call', () {
+    testWidgets(
+        'the app bar over the grey blocks, no spinner; then the dialer and '
+        'the form', (tester) async {
+      final dialled = <Uri>[];
+      registerDialer(dialled);
+      final number = Completer<String>();
+      when(() => crm.dial(9001)).thenAnswer((_) => number.future);
+      await pumpRouted(tester,
+          initial: '/crm/call/9001?leadId=501',
+          path: '/crm/call/:callId',
+          screen: (s) => CrmCallScreen(
+              callId: int.parse(s.pathParameters['callId']!),
+              leadId: int.parse(s.uri.queryParameters['leadId']!)),
+          settle: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Call'), findsOneWidget);
+      expect(find.byType(AppLoading), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      verify(() => crm.dial(9001)).called(1);
+
+      number.complete('0000000000');
+      await tester.pumpAndSettle();
+      expect(dialled, [Uri(scheme: 'tel', path: '0000000000')]);
+      expect(
+          find.byKey(const ValueKey(
+              '/crm/lead/501/dispose?callId=9001&origin=callback')),
+          findsOneWidget);
+    });
+  });
+
+  // ── Call form ─────────────────────────────────────────────────────────
+
+  group('Call form', () {
+    /// The form's one-second timer never lets the frames settle: fixed
+    /// frames instead.
+    Future<void> open(WidgetTester tester,
+        {bool dark = false,
+        Size size = const Size(390, 1600),
+        double text = 1,
+        double keyboard = 0}) async {
+      await pump(tester, const CrmDispositionScreen(leadId: 501, callId: 9001),
+          dark: dark,
+          size: size,
+          text: text,
+          keyboard: keyboard,
+          settle: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    Future<void> close(WidgetTester tester) =>
+        tester.pumpWidget(const SizedBox());
+
+    for (final dark in [false, true]) {
+      final p = dark ? RvmPalette.dark : RvmPalette.light;
+      testWidgets(
+          '${dark ? 'dark' : 'light'}: Call form with its timer; the name '
+          'first; Save the one fade, off until answered', (tester) async {
+        await open(tester, dark: dark);
+        expect(tester.takeException(), isNull);
+        final bar = find.byType(AppBar);
+        expect(find.descendant(of: bar, matching: find.text('Call form')),
+            findsOneWidget);
+        final timer =
+            find.descendant(of: bar, matching: find.textContaining('Form 00:'));
+        expect(timer, findsOneWidget);
+        expect(tester.widget<Text>(timer).style!.fontFeatures,
+            contains(const FontFeature.tabularFigures()));
+        expectReads(tester, timer,
+            roles: [p.shellMuted], background: p.shell, min: 4.5);
+        // The lead's name, then the question, then the two chips.
+        double top(String text) => tester.getTopLeft(find.text(text)).dy;
+        expect(top('Test Lead'), lessThan(top('Did the call connect?')));
+        expect(top('Did the call connect?'), lessThan(top('Connected')));
+        expect(drawnColor(tester, find.text('Test Lead')), p.textMuted);
+        expect(find.widgetWithText(ChoiceChip, 'Connected'), findsOneWidget);
+        expect(
+            find.widgetWithText(ChoiceChip, 'Not connected'), findsOneWidget);
+        // C14: the one fade, off until the call is answered.
+        expect(find.byType(TeamFadeButton), findsOneWidget);
+        final save = tester.widget<FilledButton>(find.descendant(
+            of: find.widgetWithText(TeamFadeButton, 'Save and finish'),
+            matching: find.byType(FilledButton)));
+        expect(save.onPressed, isNull);
+
+        // The timer keeps its words, and after ten minutes it is crimson
+        // on the shell and bolder.
+        await tester.pump(const Duration(minutes: 10, seconds: 1));
+        final late =
+            find.descendant(of: bar, matching: find.textContaining('Form 10:'));
+        expectReads(tester, late,
+            roles: [p.dangerOnShell], background: p.shell, min: 4.5);
+        expect(tester.widget<Text>(late).style!.fontWeight, FontWeight.w800);
+        await close(tester);
+      });
+    }
+
+    testWidgets(
+        'connected: the labels above, the script answers folded, the '
+        'follow-up button; a missing remark is said in crimson',
+        (tester) async {
+      await open(tester);
+      final p = RvmPalette.light;
+      await tester.tap(find.text('Connected'));
+      await tester.pump();
+      for (final label in ['Stage', 'Tag', 'Remark (required)']) {
+        expect(find.widgetWithText(TeamField, label), findsOneWidget,
+            reason: label);
+      }
+      expect(find.text('Open'), findsOneWidget);
+      // Folded as before; opened, the three fields in the kit's stack.
+      expect(find.text('Script answers (optional)'), findsOneWidget);
+      expect(find.text('Education'), findsNothing);
+      await tester.tap(find.text('Script answers (optional)'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      for (final label in ['Education', 'Work experience', 'Course package']) {
+        expect(find.widgetWithText(TeamField, label), findsOneWidget,
+            reason: label);
+      }
+      expect(
+          find.widgetWithText(
+              TeamOutlineButton, 'Set next follow-up (required)'),
+          findsOneWidget);
+
+      await tester.tap(find.text('Save and finish'));
+      await tester.pump();
+      final message =
+          find.text('A remark is required when the call connected.');
+      expect(message, findsOneWidget);
+      expect(drawnColor(tester, message), p.danger);
+      verifyNever(() => crm.dispose(any(), any(),
+          autoDial: any(named: 'autoDial'),
+          idempotencyKey: any(named: 'idempotencyKey')));
+      await close(tester);
+    });
+
+    testWidgets(
+        'not connected: why, the try-again chips, Pick a time; the form '
+        'reaches the server, then the CRM home', (tester) async {
+      when(() => crm.dispose(9001, any(),
+              autoDial: any(named: 'autoDial'),
+              idempotencyKey: any(named: 'idempotencyKey')))
+          .thenAnswer((_) async => const CrmDisposeResult(
+              lead: null,
+              callId: 9001,
+              formSeconds: 30,
+              closedBySystem: false));
+      await pumpRouted(tester,
+          initial: '/crm/lead/501/dispose?callId=9001',
+          path: '/crm/lead/:id/dispose',
+          screen: (s) => CrmDispositionScreen(
+              leadId: int.parse(s.pathParameters['id']!),
+              callId: int.parse(s.uri.queryParameters['callId']!)),
+          settle: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      await tester.tap(find.text('Not connected'));
+      await tester.pump();
+      expect(find.widgetWithText(TeamField, 'Why not?'), findsOneWidget);
+      expect(find.widgetWithText(TeamField, 'Remark'), findsOneWidget);
+      for (final chip in ['1 hour', '6 hours', '1 day', 'Pick a time']) {
+        expect(find.widgetWithText(ChoiceChip, chip), findsOneWidget,
+            reason: chip);
+      }
+      // Pick a time shows its button.
+      expect(find.text('Pick date and time'), findsNothing);
+      await tester.tap(find.text('Pick a time'));
+      await tester.pump();
+      expect(find.widgetWithText(TeamOutlineButton, 'Pick date and time'),
+          findsOneWidget);
+
+      // Why: Busy; try again in 6 hours; a remark.
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text('Busy').last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.text('6 hours'));
+      await tester.pump();
+      await tester.enterText(
+          find.descendant(
+              of: find.widgetWithText(TeamField, 'Remark'),
+              matching: find.byType(TextField)),
+          'Busy, call later');
+      await tester.pump();
+
+      await tester.tap(find.text('Save and finish'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      final draft = verify(() => crm.dispose(9001, captureAny(),
+              autoDial: false, idempotencyKey: any(named: 'idempotencyKey')))
+          .captured
+          .single as CrmDispositionDraft;
+      expect(draft.connected, isFalse);
+      expect(draft.reason, 'busy');
+      expect(draft.nextTry, '6h');
+      expect(draft.remark, 'Busy, call later');
+      expect(find.byKey(const ValueKey('/crm')), findsOneWidget);
+    });
+
+    testWidgets(
+        'screen readers: the remark box is named; the microphone is '
+        'its own button', (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      await tester.tap(find.text('Connected'));
+      await tester.pump();
+      final remark = find.descendant(
+          of: find.widgetWithText(TeamField, 'Remark (required)'),
+          matching: find.byType(TextField));
+      final box = tester.getSemantics(remark);
+      expect(box, containsSemantics(isTextField: true));
+      expect(box.label, contains('Remark (required)'));
+      final mic = tester.getSemantics(find.byTooltip('Speak the remark'));
+      expect(
+          mic, containsSemantics(tooltip: 'Speak the remark', isButton: true));
+      expect(identical(mic, box), isFalse);
+      handle.dispose();
+      await close(tester);
+    });
+
+    testWidgets('loading: Call form over the grey blocks', (tester) async {
+      final reply = Completer<CrmLeadDetail>();
+      when(() => crm.lead(501)).thenAnswer((_) => reply.future);
+      await pump(tester, const CrmDispositionScreen(leadId: 501, callId: 9001),
+          settle: false);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Call form'), findsOneWidget);
+      expect(find.byType(AppLoading), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      reply.complete(_detail());
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Did the call connect?'), findsOneWidget);
+      await close(tester);
+    });
+
+    for (final dark in [false, true]) {
+      for (final branch in ['Connected', 'Not connected']) {
+        testWidgets(
+            '${dark ? 'dark' : 'light'}, $branch: 320 x 568 at text x3 with '
+            'the keyboard up', (tester) async {
+          await open(tester,
+              dark: dark, size: const Size(320, 568), text: 3, keyboard: 300);
+          expect(tester.takeException(), isNull);
+          // The list builds lazily: scroll the chip into view.
+          final list = find.byType(Scrollable).first;
+          await tester.scrollUntilVisible(find.text(branch), 100,
+              scrollable: list);
+          await tester.tap(find.text(branch));
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          if (branch == 'Connected') {
+            await tester.scrollUntilVisible(
+                find.text('Script answers (optional)'), 100,
+                scrollable: list);
+            await tester.tap(find.text('Script answers (optional)'));
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 300));
+          }
+          await scrollThrough(tester);
+          expect(find.text('Save and finish'), findsOneWidget);
+          await close(tester);
+        });
+      }
+    }
+  });
+}

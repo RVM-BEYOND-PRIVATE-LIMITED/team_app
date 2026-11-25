@@ -558,14 +558,21 @@ class CrmCalendarState extends Equatable {
     this.loading = false,
     this.followups = const [],
     this.failure,
+    this.answered = false,
   });
 
   final bool loading;
   final List<CrmFollowup> followups;
   final Failure? failure;
 
+  /// Whether the server has answered at least once (follow-ups, none, or a
+  /// failure). Until then the screen shows its loading blocks, never "No
+  /// follow-ups this week." (team_app #156: the first frame, before the
+  /// load starts, has no follow-ups either).
+  final bool answered;
+
   @override
-  List<Object?> get props => [loading, followups, failure];
+  List<Object?> get props => [loading, followups, failure, answered];
 }
 
 class CrmCalendarBloc extends Bloc<CrmCalendarEvent, CrmCalendarState> {
@@ -577,17 +584,22 @@ class CrmCalendarBloc extends Bloc<CrmCalendarEvent, CrmCalendarState> {
   final CrmRepository _repository;
 
   Future<void> _load(Emitter<CrmCalendarState> emit) async {
-    emit(CrmCalendarState(loading: true, followups: state.followups));
+    emit(CrmCalendarState(
+        loading: true, followups: state.followups, answered: state.answered));
     final now = DateTime.now();
     final start = DateTime(now.year, now.month, now.day)
         .subtract(Duration(days: now.weekday - DateTime.monday));
     final end = start.add(const Duration(days: 6));
     try {
       final followups = await _repository.followups(from: start, to: end);
-      emit(CrmCalendarState(loading: false, followups: followups));
+      emit(CrmCalendarState(
+          loading: false, followups: followups, answered: true));
     } on Failure catch (failure) {
       emit(CrmCalendarState(
-          loading: false, followups: state.followups, failure: failure));
+          loading: false,
+          followups: state.followups,
+          failure: failure,
+          answered: true));
     }
   }
 }

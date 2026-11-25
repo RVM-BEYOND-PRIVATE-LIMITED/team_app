@@ -162,7 +162,17 @@ class CrmNoteCard extends StatelessWidget {
   }
 }
 
-/// One lead row: masked number only, with its stage and next follow-up.
+/// One lead (rvm-ds@1, team_app #156 step 18; kit team.crm_leads C05): a kit
+/// list row (components.html `.row`) for a [TeamListCard], drawn as the kit
+/// draws it, without an icon box: the name in Inter 15/700, the masked
+/// number and stage, then the next follow-up, both in body-sm muted (`.row
+/// .s`); an overdue follow-up is crimson and 700 (kit `.bad`). Only the
+/// masked number is ever shown.
+///
+/// The row opens the lead ([onTap]); [onCall] is its own 48 px icon button
+/// at the end, in the text colour (the orange is 2.5:1 on the card, under
+/// the 3:1 an icon needs). The two stay apart for screen readers: the row
+/// is one button with its words, Call another.
 class CrmLeadTile extends StatelessWidget {
   const CrmLeadTile({
     super.key,
@@ -179,54 +189,58 @@ class CrmLeadTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final overdue = lead.overdue;
-    return TeamCard(
-      onTap: onTap,
-      child: Row(
-        children: [
-          TeamAvatar(name: lead.name, size: 40),
-          const SizedBox(width: RvmSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(lead.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 2),
-                Text('${lead.phoneMasked} · ${lead.stageName}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: p.muted, fontSize: 11.5)),
-                if (lead.nextFollowupAt != null) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    'Follow-up ${crmWhen(lead.nextFollowupAt!)}',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          fontSize: 10.5,
-                          color: overdue ? p.danger : p.subtle,
-                          fontWeight:
-                              overdue ? FontWeight.w700 : FontWeight.w500,
-                        ),
-                  ),
-                ],
-              ],
-            ),
+    final sub = RvmType.bodySm.copyWith(color: p.textMuted);
+    final words = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TeamFitText(lead.name,
+            style: RvmType.body
+                .copyWith(fontWeight: FontWeight.w700, color: p.text)),
+        TeamFitText('${lead.phoneMasked} · ${lead.stageName}', style: sub),
+        if (lead.nextFollowupAt != null)
+          TeamFitText(
+            'Follow-up ${crmWhen(lead.nextFollowupAt!)}',
+            style: overdue
+                ? sub.copyWith(color: p.danger, fontWeight: FontWeight.w700)
+                : sub,
           ),
-          if (onCall != null)
-            IconButton(
-              tooltip: 'Call',
-              onPressed: onCall,
-              icon: Icon(Icons.call_outlined, color: p.primary),
-            ),
-        ],
+      ],
+    );
+    final row = ConstrainedBox(
+      // `.row{min-height:56px;padding:var(--space-2) 0}`.
+      constraints: const BoxConstraints(minHeight: TeamListRow.minHeight),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: RvmSpacing.sm),
+        child: words,
       ),
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: onTap == null
+              ? row
+              : MergeSemantics(
+                  child: Semantics(
+                    button: true,
+                    child: InkWell(
+                      onTap: onTap,
+                      borderRadius: BorderRadius.circular(RvmRadius.md),
+                      child: row,
+                    ),
+                  ),
+                ),
+        ),
+        if (onCall != null) ...[
+          // `.row{gap:var(--space-3)}`.
+          const SizedBox(width: RvmSpacing.s3),
+          IconButton(
+            tooltip: 'Call',
+            onPressed: onCall,
+            icon: const Icon(Icons.call_outlined, size: 22),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -249,8 +263,7 @@ String crmTime(DateTime value) {
   return '$h:$m ${value.hour < 12 ? 'AM' : 'PM'}';
 }
 
-String crmDay(DateTime value) =>
-    '${value.day.toString().padLeft(2, '0')}/'
+String crmDay(DateTime value) => '${value.day.toString().padLeft(2, '0')}/'
     '${value.month.toString().padLeft(2, '0')}/${value.year}';
 
 Future<DateTime?> pickCrmDateTime(
