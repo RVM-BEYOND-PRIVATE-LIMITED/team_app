@@ -146,7 +146,7 @@ class _PlacementHomeScreenState extends State<PlacementHomeScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(result.message)));
-      final outcome = await showModalBottomSheet<Map<String, dynamic>>(
+      final outcome = await showTeamSheet<Map<String, dynamic>>(
         context: context,
         isScrollControlled: true,
         builder: (_) => _CompanyOutcomeSheet(entryId: f.entryId),

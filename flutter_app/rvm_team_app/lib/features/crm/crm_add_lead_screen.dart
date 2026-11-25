@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/crm_models.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_overlays.dart';
 import 'bloc/crm_blocs.dart';
 import 'crm_shared.dart';
 
@@ -249,7 +250,7 @@ class _AddLeadFormState extends State<_AddLeadForm> {
           '&origin=manual${result.existed ? '' : ''}');
       return;
     }
-    await showModalBottomSheet<void>(
+    await showTeamSheet<void>(
       context: context,
       builder: (sheet) => SafeArea(
         child: Column(

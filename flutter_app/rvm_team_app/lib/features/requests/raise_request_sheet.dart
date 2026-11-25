@@ -12,7 +12,7 @@ import 'bloc/requests_bloc.dart';
 /// Opens the raise-request form as a bottom sheet, keeping the requests bloc.
 Future<void> showRaiseRequestSheet(BuildContext context) {
   final bloc = context.read<RequestsBloc>();
-  return showModalBottomSheet<void>(
+  return showTeamSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

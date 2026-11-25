@@ -11,6 +11,7 @@ import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
+import '../../widgets/team_overlays.dart';
 
 /// Phase 2C, E4: my documents — upload by type, and HR's verification status.
 class DocumentsScreen extends StatefulWidget {
@@ -145,7 +146,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
   Future<void> _pickType() async {
     final types = _page?.types ?? const <DocumentType>[];
     if (types.isEmpty) return;
-    final type = await showModalBottomSheet<DocumentType>(
+    final type = await showTeamSheet<DocumentType>(
       context: context,
       showDragHandle: true,
       builder: (_) => ListView(

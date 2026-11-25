@@ -7,6 +7,7 @@ import 'package:rvm_team_app/features/shell/team_shell.dart';
 import 'package:rvm_team_app/features/shell/tab_registry.dart';
 import 'package:rvm_team_app/platform/secure_window.dart';
 import 'package:rvm_team_app/widgets/secure_scope.dart';
+import 'package:rvm_team_app/widgets/team_overlays.dart';
 
 /// team_app #52, item 1: the screenshot block. MainActivity sets and clears
 /// FLAG_SECURE on the `team_rvm/secure_window` channel; [SecureWindow] counts
@@ -49,7 +50,7 @@ class _Screen extends StatelessWidget {
               ),
             if (sheet)
               TextButton(
-                onPressed: () => showModalBottomSheet<void>(
+                onPressed: () => showTeamSheet<void>(
                     context: context,
                     builder: (_) => const SizedBox(
                         height: 120, child: Text('Absent reason'))),

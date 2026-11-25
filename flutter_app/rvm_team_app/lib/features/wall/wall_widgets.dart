@@ -31,7 +31,7 @@ const wallReactionLabels = <String, String>{
 /// Facebook-style reaction picker: long-press Like opens this sheet with big
 /// emojis. Returns the picked key, or null when dismissed.
 Future<String?> showFbReactionPicker(BuildContext context, {String? current}) {
-  return showModalBottomSheet<String>(
+  return showTeamSheet<String>(
     context: context,
     showDragHandle: true,
     builder: (_) => SafeArea(
@@ -518,7 +518,7 @@ class CelebrationsCard extends StatelessWidget {
   void _openCelebration(BuildContext context, _CelebrationItem item) {
     final p = context.palette;
     final card = item.card;
-    showModalBottomSheet<void>(
+    showTeamSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => Padding(

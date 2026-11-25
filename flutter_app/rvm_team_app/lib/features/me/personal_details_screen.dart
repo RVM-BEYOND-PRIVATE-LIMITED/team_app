@@ -8,6 +8,7 @@ import '../../app_validators.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_overlays.dart';
 import 'bloc/personal_bloc.dart';
 
 /// E9: date of birth, blood group, address and emergency contact. HR owns the
@@ -276,7 +277,7 @@ class _PersonalViewState extends State<_PersonalView> {
   }
 
   Future<void> _editWork(BuildContext context, WorkExperience? current) async {
-    final saved = await showModalBottomSheet<WorkExperience>(
+    final saved = await showTeamSheet<WorkExperience>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

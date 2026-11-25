@@ -7,6 +7,7 @@ import '../../app_feedback.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_overlays.dart';
 import 'bloc/data_requests_bloc.dart';
 
 /// A8: the employee's own requests to correct or delete their data, with HR's
@@ -118,7 +119,7 @@ class _DataRequestsView extends StatelessWidget {
 
   Future<void> _openSheet(BuildContext context) async {
     final bloc = context.read<DataRequestsBloc>();
-    await showModalBottomSheet<void>(
+    await showTeamSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

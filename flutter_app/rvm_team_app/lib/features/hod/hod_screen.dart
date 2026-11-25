@@ -9,6 +9,7 @@ import '../../auth/team_permissions.dart';
 import '../../bloc/team_auth_bloc.dart';
 import '../../domain/models.dart';
 import '../../injection.dart';
+import '../../widgets/team_overlays.dart';
 import 'bloc/hod_write_bloc.dart';
 
 /// The HOD / Faculty Development work area: the to-do list, pending interview
@@ -71,7 +72,7 @@ class HodScreen extends StatelessWidget {
   }
 
   void _openRiskLog(BuildContext context) {
-    showModalBottomSheet<void>(
+    showTeamSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -80,7 +81,7 @@ class HodScreen extends StatelessWidget {
   }
 
   void _openComment(BuildContext context) {
-    showModalBottomSheet<void>(
+    showTeamSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -89,7 +90,7 @@ class HodScreen extends StatelessWidget {
   }
 
   void _openVerdict(BuildContext context, HodInterview interview) {
-    showModalBottomSheet<void>(
+    showTeamSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

@@ -788,7 +788,7 @@ class _ApprovalCard extends StatelessWidget {
   /// approver team (`/leave/whos-off`, #43).
   Future<void> _showWhosOff(BuildContext context) {
     final p = context.palette;
-    return showModalBottomSheet<void>(
+    return showTeamSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

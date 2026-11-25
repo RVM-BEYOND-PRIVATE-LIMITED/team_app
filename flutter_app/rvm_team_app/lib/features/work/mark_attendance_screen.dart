@@ -280,7 +280,7 @@ class _Roster extends StatelessWidget {
 
   Future<void> _openRemark(BuildContext context, ClassRosterStudent s) async {
     final bloc = context.read<MarkAttendanceBloc>();
-    final saved = await showModalBottomSheet<bool>(
+    final saved = await showTeamSheet<bool>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

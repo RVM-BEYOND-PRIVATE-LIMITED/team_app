@@ -357,7 +357,7 @@ class _AboutBodyState extends State<_AboutBody> {
   }
 
   Future<void> _edit() async {
-    final saved = await showModalBottomSheet<SocialProfile>(
+    final saved = await showTeamSheet<SocialProfile>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

@@ -7,6 +7,7 @@ import '../../app_feedback.dart';
 import '../../domain/models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_overlays.dart';
 import 'bloc/interview_action_bloc.dart';
 
 /// The interviewer's calendar (`GET /api/interviews`): the rounds they sit on,
@@ -156,7 +157,7 @@ class _RoundTile extends StatelessWidget {
     // the bloc from inside the sheet.
     void refresh() =>
         context.read<InterviewsListBloc>().add(const LoadRefreshed());
-    showModalBottomSheet<void>(
+    showTeamSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -169,7 +170,7 @@ class _RoundTile extends StatelessWidget {
   void _openPostpone(BuildContext context, InterviewRound round) {
     void refresh() =>
         context.read<InterviewsListBloc>().add(const LoadRefreshed());
-    showModalBottomSheet<void>(
+    showTeamSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

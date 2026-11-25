@@ -9,7 +9,7 @@ import '../../widgets/badge_kit.dart';
 import '../../widgets/team_kit.dart';
 
 Future<void> showColleagueProfile(BuildContext context, OrgCard person) {
-  return showModalBottomSheet<void>(
+  return showTeamSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

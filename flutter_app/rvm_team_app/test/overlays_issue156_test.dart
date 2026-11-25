@@ -3,7 +3,10 @@
 // where they did; the toast slides and fades in 200 ms and still sits above
 // sheets; dialogs fade in 200 ms with their actions in kit buttons; the
 // sheet header, the Feedback tab (still draggable) and the Appearance sheet
-// in the kit look. Reduce motion turns the motion off.
+// in the kit look. Reduce motion turns the motion off. Step 12: every sheet
+// in the app opens through showTeamSheet.
+
+import 'dart:io';
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:core_ui/core_ui.dart';
@@ -102,6 +105,31 @@ Offset _toastSlide(WidgetTester tester, String text) => tester
 
 void main() {
   group('showTeamSheet', () {
+    // Build plan step 12: the app's 37 sheets moved to showTeamSheet with
+    // the same arguments. A sheet opened with showModalBottomSheet directly
+    // would open in Flutter's 250 ms and ignore reduce motion.
+    test('every sheet in the app opens through it', () {
+      final direct = RegExp(r'\bshowModalBottomSheet\s*[<(]');
+      final offenders = <String>[];
+      for (final entity in Directory('lib').listSync(recursive: true)) {
+        if (entity is! File ||
+            !entity.path.endsWith('.dart') ||
+            entity.path.endsWith('team_overlays.dart')) {
+          continue;
+        }
+        final lines = entity.readAsLinesSync();
+        for (var i = 0; i < lines.length; i++) {
+          if (lines[i].trimLeft().startsWith('//')) continue;
+          if (direct.hasMatch(lines[i])) {
+            offenders.add('${entity.path}:${i + 1}');
+          }
+        }
+      }
+      expect(offenders, isEmpty,
+          reason:
+              'open sheets with showTeamSheet (widgets/team_overlays.dart)');
+    });
+
     testWidgets('opens and closes in 320 ms', (tester) async {
       await _pumpApp(tester,
           open: (context) => showTeamSheet<void>(

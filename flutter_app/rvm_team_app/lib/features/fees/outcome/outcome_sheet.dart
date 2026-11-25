@@ -18,7 +18,7 @@ Future<FollowupOutcomeDraft?> showFollowupOutcomeSheet(
   BuildContext context, {
   DateTime Function()? clock,
 }) =>
-    showModalBottomSheet<FollowupOutcomeDraft>(
+    showTeamSheet<FollowupOutcomeDraft>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

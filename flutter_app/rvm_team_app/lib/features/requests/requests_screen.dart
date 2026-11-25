@@ -211,7 +211,7 @@ class _RequestsView extends StatelessWidget {
   }
 
   void _history(BuildContext context, List<EssRequest> requests) {
-    showModalBottomSheet<void>(
+    showTeamSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (_) => DraggableScrollableSheet(

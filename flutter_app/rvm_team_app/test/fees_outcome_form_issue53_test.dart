@@ -78,7 +78,7 @@ Future<_Opened> _open(
           child: TextButton(
             onPressed: () async {
               if (onSave != null) {
-                await showModalBottomSheet<void>(
+                await showTeamSheet<void>(
                   context: context,
                   isScrollControlled: true,
                   builder: (_) =>

@@ -19,7 +19,7 @@ import 'bloc/wall_bloc.dart';
 
 Future<void> showPraiseSheet(BuildContext context, {String? initialBadge}) {
   final bloc = context.read<WallBloc>();
-  return showModalBottomSheet<void>(
+  return showTeamSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

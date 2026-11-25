@@ -186,7 +186,7 @@ class _WfhAllowancesViewState extends State<_WfhAllowancesView> {
   }
 
   Future<void> _addEmployee(BuildContext context) async {
-    final picked = await showModalBottomSheet<OrgCard>(
+    final picked = await showTeamSheet<OrgCard>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -304,7 +304,7 @@ Future<({bool enabled, int days, String? note})?> showWfhAllowanceEditor(
   required int days,
   required String note,
 }) {
-  return showModalBottomSheet<({bool enabled, int days, String? note})>(
+  return showTeamSheet<({bool enabled, int days, String? note})>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

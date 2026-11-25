@@ -6,11 +6,12 @@ import '../../app_feedback.dart';
 import '../../data/repositories/ess_repository.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
+import '../../widgets/team_overlays.dart';
 
 /// The Home card's work-from-home flow (KP, 22 Oct 2026): HR enables selected
 /// employees with a fixed monthly limit; the employee sees what is left and files
 /// a whole day through the normal leave request and approval chain.
-Future<void> showWfhSheet(BuildContext context) => showModalBottomSheet<void>(
+Future<void> showWfhSheet(BuildContext context) => showTeamSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,

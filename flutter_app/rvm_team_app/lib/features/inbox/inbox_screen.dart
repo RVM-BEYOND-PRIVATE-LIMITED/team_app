@@ -244,7 +244,7 @@ class _TaskTile extends StatelessWidget {
     // ancestor — capture the refresh up front instead of reading the bloc
     // from inside the sheet.
     void refresh() => context.read<InboxBloc>().add(const LoadRefreshed());
-    showModalBottomSheet<void>(
+    showTeamSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

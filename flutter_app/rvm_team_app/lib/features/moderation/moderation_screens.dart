@@ -36,7 +36,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
         actions: [
           IconButton(
               tooltip: 'Moderation log',
-              onPressed: () => showModalBottomSheet<void>(
+              onPressed: () => showTeamSheet<void>(
                     context: context,
                     builder: (_) => ListView(
                       padding: const EdgeInsets.all(20),

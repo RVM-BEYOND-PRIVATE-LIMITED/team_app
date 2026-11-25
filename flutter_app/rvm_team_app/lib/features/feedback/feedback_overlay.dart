@@ -104,7 +104,7 @@ class _FeedbackOverlayState extends State<FeedbackOverlay> {
     // theme.
     final navigator = widget.router.routerDelegate.navigatorKey.currentContext;
     if (navigator == null) return;
-    await showModalBottomSheet<void>(
+    await showTeamSheet<void>(
       context: navigator,
       isScrollControlled: true,
       useSafeArea: true,

@@ -7,12 +7,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../app_feedback.dart';
 import '../../widgets/image_crop_screen.dart';
+import '../../widgets/team_overlays.dart';
 import 'bloc/wall_bloc.dart';
 import 'mention_picker.dart';
 
 Future<void> showCreatePostSheet(BuildContext context) {
   final bloc = context.read<WallBloc>();
-  return showModalBottomSheet<void>(
+  return showTeamSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

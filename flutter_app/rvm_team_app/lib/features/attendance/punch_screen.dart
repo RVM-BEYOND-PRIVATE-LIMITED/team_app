@@ -229,7 +229,7 @@ class _PunchView extends StatelessWidget {
   Future<void> _reportGps(BuildContext context, MyAttendance data) async {
     final bloc = context.read<PunchBloc>();
     final controller = TextEditingController();
-    final submitted = await showModalBottomSheet<bool>(
+    final submitted = await showTeamSheet<bool>(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => _GpsIssueSheet(
@@ -722,7 +722,7 @@ class _MonthOverview extends StatelessWidget {
   }
 
   void _showMonthLog(BuildContext context, List<AttendanceMonthDay> days) {
-    showModalBottomSheet<void>(
+    showTeamSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (_) => DraggableScrollableSheet(

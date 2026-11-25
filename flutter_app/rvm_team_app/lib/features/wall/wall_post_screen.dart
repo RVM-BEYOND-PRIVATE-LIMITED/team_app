@@ -198,7 +198,7 @@ class _WallPostScreenState extends State<WallPostScreen> {
     }
   }
 
-  void _whoReactedComment(WallComment comment) => showModalBottomSheet<void>(
+  void _whoReactedComment(WallComment comment) => showTeamSheet<void>(
         context: context,
         showDragHandle: true,
         builder: (_) => ReactionBreakdownSheet(commentId: comment.id),
@@ -289,7 +289,7 @@ class _WallPostScreenState extends State<WallPostScreen> {
           onReact: (reaction) => _react(reaction),
           onOpen: () {},
           onWhoReacted: (detail.post.reactions?.total ?? 0) > 0
-              ? () => showModalBottomSheet<void>(
+              ? () => showTeamSheet<void>(
                     context: context,
                     showDragHandle: true,
                     builder: (_) =>

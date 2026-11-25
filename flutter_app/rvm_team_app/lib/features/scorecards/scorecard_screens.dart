@@ -209,7 +209,7 @@ class _NumberRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return InkWell(
-      onTap: () => showModalBottomSheet<void>(
+      onTap: () => showTeamSheet<void>(
         context: context,
         builder: (_) => Padding(
           padding: const EdgeInsets.all(20),

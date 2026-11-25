@@ -4,11 +4,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../app_feedback.dart';
 import '../../domain/ess_models.dart';
+import '../../widgets/team_overlays.dart';
 import 'bloc/helpdesk_bloc.dart';
 
 Future<void> showRaiseTicketSheet(BuildContext context) {
   final bloc = context.read<HelpdeskBloc>();
-  return showModalBottomSheet<void>(
+  return showTeamSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

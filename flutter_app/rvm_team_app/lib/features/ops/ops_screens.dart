@@ -555,7 +555,7 @@ class _FeeDetailScreenState extends State<FeeDetailScreen> {
   }
 
   Future<void> _outcome() async {
-    final draft = await showModalBottomSheet<FeeOutcomeDraft>(
+    final draft = await showTeamSheet<FeeOutcomeDraft>(
       context: context,
       isScrollControlled: true,
       builder: (_) => const _FeeOutcomeSheet(),

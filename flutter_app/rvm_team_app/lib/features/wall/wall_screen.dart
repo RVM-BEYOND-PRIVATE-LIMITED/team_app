@@ -65,7 +65,7 @@ class _WallView extends StatelessWidget {
                 builder: (context) => TeamHeaderAction(
                   icon: Icons.tune_rounded,
                   tooltip: 'Settings',
-                  onPressed: () => showModalBottomSheet<void>(
+                  onPressed: () => showTeamSheet<void>(
                     context: context,
                     showDragHandle: true,
                     builder: (_) => const _WallSettingsSheet(),
@@ -297,8 +297,7 @@ void _snack(BuildContext context, String message) =>
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
 
-void _whoReacted(BuildContext context, String postId) =>
-    showModalBottomSheet<void>(
+void _whoReacted(BuildContext context, String postId) => showTeamSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (_) => ReactionBreakdownSheet(postId: postId),
