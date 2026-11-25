@@ -4,12 +4,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../theme/theme_cubit.dart';
 import '../../theme/theme_preference.dart';
+import '../../widgets/team_kit.dart';
 
 /// RVM's dialog rule: a sheet closes only with its own control, never by
 /// tapping outside or dragging.
 Future<void> showAppearanceSheet(BuildContext context) {
   final cubit = context.read<ThemeCubit>();
-  return showModalBottomSheet<void>(
+  return showTeamSheet<void>(
     context: context,
     isScrollControlled: true,
     isDismissible: false,
@@ -21,6 +22,12 @@ Future<void> showAppearanceSheet(BuildContext context) {
   );
 }
 
+/// The Appearance sheet (rvm-ds@1, team_app #156; no kit drawing, "needs
+/// design"): the sheet header with its close button, the three choices as
+/// the kit's check rows in a tight card (components.html `list` check-rows:
+/// the words on the left, the round check on the right, 1 px border between
+/// rows), the notes in muted body-sm, and "Done" as the dark pill. It
+/// scrolls when it does not fit (a small phone, large text).
 class AppearanceSheet extends StatelessWidget {
   const AppearanceSheet({super.key});
 
@@ -28,78 +35,79 @@ class AppearanceSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<ThemeCubit>().state;
     final p = context.palette;
+    final note =
+        Theme.of(context).textTheme.bodyMedium?.copyWith(color: p.textMuted);
     return PopScope(
       canPop: false,
       child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(
+              RvmSpacing.s5, RvmSpacing.md, RvmSpacing.s5, RvmSpacing.s5),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Appearance',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close',
-                    icon: const Icon(Icons.close_rounded),
-                    onPressed: () => Navigator.of(context).pop(),
-                  ),
-                ],
+              TeamSheetHeader(
+                title: 'Appearance',
+                onClose: () => Navigator.of(context).pop(),
               ),
-              const SizedBox(height: RvmSpacing.sm),
-              RadioGroup<ThemeChoice>(
-                groupValue: state.open ? state.choice : ThemeChoice.light,
-                onChanged: (choice) {
-                  if (choice != null) {
-                    context.read<ThemeCubit>().select(choice);
-                  }
-                },
-                child: Column(
-                  children: [
-                    for (final choice in ThemeChoice.values)
-                      RadioListTile<ThemeChoice>(
-                        value: choice,
-                        contentPadding: EdgeInsets.zero,
-                        activeColor: p.primary,
-                        title: Text(choice.label),
-                        subtitle: Text(choice.subtitle),
-                      ),
-                  ],
+              const SizedBox(height: RvmSpacing.md),
+              TeamCard(
+                tight: true,
+                child: RadioGroup<ThemeChoice>(
+                  groupValue: state.open ? state.choice : ThemeChoice.light,
+                  onChanged: (choice) {
+                    if (choice != null) {
+                      context.read<ThemeCubit>().select(choice);
+                    }
+                  },
+                  child: Column(
+                    children: [
+                      for (final choice in ThemeChoice.values)
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            border: choice == ThemeChoice.values.last
+                                ? null
+                                : Border(bottom: BorderSide(color: p.border)),
+                          ),
+                          child: RadioListTile<ThemeChoice>(
+                            value: choice,
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.trailing,
+                            title: Text(
+                              choice.label,
+                              style: RvmType.body.copyWith(
+                                  fontWeight: FontWeight.w700, color: p.text),
+                            ),
+                            subtitle: Text(choice.subtitle, style: note),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
               if (!state.open)
                 Padding(
-                  padding: const EdgeInsets.only(top: RvmSpacing.sm),
+                  padding: const EdgeInsets.only(top: RvmSpacing.s3),
                   child: Text(
                     'Custom appearance is not open for your account yet.',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: p.muted),
+                    style: note,
                   ),
                 ),
               if (state.pendingSave)
                 Padding(
-                  padding: const EdgeInsets.only(top: RvmSpacing.sm),
+                  padding: const EdgeInsets.only(top: RvmSpacing.s3),
                   child: Text(
                     'Your choice is kept on this phone and will be saved '
                     'when the connection is back.',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: p.muted),
+                    style: note,
                   ),
                 ),
               const SizedBox(height: RvmSpacing.lg),
-              FilledButton(
+              TeamDarkButton(
+                label: 'Done',
+                block: true,
                 onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Done'),
               ),
             ],
           ),

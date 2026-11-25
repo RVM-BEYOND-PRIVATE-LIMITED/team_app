@@ -12,11 +12,13 @@ import 'package:flutter/rendering.dart';
 import 'team_buttons.dart';
 import 'team_fit_text.dart';
 
-// The kit buttons (TeamPrimaryButton among them) live in team_buttons.dart
-// and the loading skeletons in team_skeleton.dart; every screen that imports
-// the kit gets them from here, and TeamFitText.
+// The kit buttons (TeamPrimaryButton among them) live in team_buttons.dart,
+// the loading skeletons in team_skeleton.dart and the sheet and dialog
+// helpers in team_overlays.dart; every screen that imports the kit gets
+// them from here, and TeamFitText.
 export 'team_buttons.dart';
 export 'team_fit_text.dart';
+export 'team_overlays.dart';
 export 'team_skeleton.dart';
 
 /// Shared building blocks of the Team RVM app on rvm-ds@1 (team_app #156;
@@ -1468,7 +1470,13 @@ class TeamMetricTile extends StatelessWidget {
   }
 }
 
-/// A bottom-sheet body with the reference's title row and close button.
+/// A sheet's title row (rvm-ds@1, team_app #156; the kit has no sheet
+/// drawing, so it is built from its parts, "needs design"): an optional
+/// icon box (components.html `.row .ic`: 40, radius 12, surface-2), the
+/// title as the h3 (wrapping between words at large text), an optional
+/// [trailing] widget, and the close button when [onClose] is given: the
+/// kit's tonal icon button (`.iconbtn.tonal`: a 48 px soft grey circle, the
+/// README's 48 tap target) named for screen readers.
 class TeamSheetHeader extends StatelessWidget {
   const TeamSheetHeader(
       {super.key, required this.title, this.icon, this.onClose, this.trailing});
@@ -1479,21 +1487,31 @@ class TeamSheetHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Row(
       children: [
         if (icon != null) ...[
-          TeamIconBadge(icon: icon!, size: 34, iconSize: 17),
-          const SizedBox(width: 10),
+          TeamIconBadge(icon: icon!),
+          const SizedBox(width: RvmSpacing.s3),
         ],
         Expanded(
-            child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
+          child:
+              TeamFitText(title, style: Theme.of(context).textTheme.titleLarge),
+        ),
         if (trailing != null) trailing!,
-        if (onClose != null)
+        if (onClose != null) ...[
+          const SizedBox(width: RvmSpacing.sm),
           IconButton(
+            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
             onPressed: onClose,
-            icon: const Icon(Icons.close_rounded, size: 20),
-            visualDensity: VisualDensity.compact,
+            style: IconButton.styleFrom(
+              backgroundColor: p.surface,
+              foregroundColor: p.text,
+              minimumSize: const Size(RvmSize.tapMin, RvmSize.tapMin),
+            ),
+            icon: const Icon(Icons.close_rounded, size: RvmSize.iconMd),
           ),
+        ],
       ],
     );
   }

@@ -12,12 +12,12 @@ import 'package:flutter_test/flutter_test.dart';
 /// (wall_widgets, punch_screen, outcome_sheet and id_card_screen left at the
 /// flip; team_header, splash_screen, team_shell and bank_details_screen
 /// when their shell bands took `p.shell`; team_kit at the kit widgets, plan
-/// step 8). Every other file must use `context.palette` or `ColorScheme`: no
-/// `RvmColors` (its legacy names hold light values that do not follow dark
-/// mode), no `Color(0x..)`, `Color.fromARGB/fromRGBO` or `Colors.*` other
-/// than `Colors.transparent`, and no `Theme.cardColor` (read the palette).
+/// step 8; app_feedback at the toast, step 11). Every other file must use
+/// `context.palette` or `ColorScheme`: no `RvmColors` (its legacy names hold
+/// light values that do not follow dark mode), no `Color(0x..)`,
+/// `Color.fromARGB/fromRGBO` or `Colors.*` other than `Colors.transparent`,
+/// and no `Theme.cardColor` (read the palette).
 const _allowList = {
-  'lib/app_feedback.dart',
   'lib/features/home/home_screen.dart',
   'lib/features/me/profile_screen.dart',
   'lib/features/requests/approvals_screen.dart',

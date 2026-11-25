@@ -60,8 +60,7 @@ class _FeedbackOverlayState extends State<FeedbackOverlay> {
         feedbackVersionBlocked,
       ]),
       builder: (context, _) {
-        final path =
-            widget.router.routerDelegate.currentConfiguration.uri.path;
+        final path = widget.router.routerDelegate.currentConfiguration.uri.path;
         final visible = auth.status == TeamAuthStatus.authenticated &&
             feedbackSendEnabled.value &&
             !_hiddenRoutes.contains(path) &&
@@ -81,7 +80,7 @@ class _FeedbackOverlayState extends State<FeedbackOverlay> {
               left: 0,
               top: top,
               child: _FeedbackTab(
-                onTap: () => _open(context),
+                onTap: _open,
                 onDrag: (delta) {
                   setState(() {
                     _top = (top + delta).clamp(80.0, size.height - 150);
@@ -96,9 +95,17 @@ class _FeedbackOverlayState extends State<FeedbackOverlay> {
     );
   }
 
-  Future<void> _open(BuildContext context) async {
+  Future<void> _open() async {
+    // The tab is built in MaterialApp.router's builder (main.dart), above
+    // the router's Navigator, so a sheet opened from the tab's context
+    // finds no Navigator ("Navigator operation requested with a context
+    // that does not include a Navigator", found by the #156 tab test). The
+    // sheet goes on the router's own navigator, which carries the app's
+    // theme.
+    final navigator = widget.router.routerDelegate.navigatorKey.currentContext;
+    if (navigator == null) return;
     await showModalBottomSheet<void>(
-      context: context,
+      context: navigator,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
@@ -107,11 +114,44 @@ class _FeedbackOverlayState extends State<FeedbackOverlay> {
   }
 }
 
-class _FeedbackTab extends StatelessWidget {
+/// The Feedback tab (rvm-ds@1, team_app #156; no kit drawing, "needs
+/// design"): a flat orange tab docked to the left edge, round on its free
+/// side (`radius.full`), with the dark on-primary icon (6.90:1), lifted by
+/// the kit's `shadow.md`. Flat, not the fade: the fade is each screen's one
+/// main action (README rule 1) and this tab floats over every screen.
+///
+/// The tab is 36 px wide and 64 high and takes a touch 48 wide (README
+/// "Minimum tap target in the apps: 48"). It still drags up and down; a tap
+/// scales it to 0.97 like every kit button (none under reduce motion), with
+/// no ripple. Focus draws a 2 px ring in the icon's colour, as a focused
+/// fade button does.
+class _FeedbackTab extends StatefulWidget {
   const _FeedbackTab({required this.onTap, required this.onDrag});
 
   final VoidCallback onTap;
   final ValueChanged<double> onDrag;
+
+  /// The drawn tab.
+  static const Size size = Size(36, 64);
+
+  @override
+  State<_FeedbackTab> createState() => _FeedbackTabState();
+}
+
+class _FeedbackTabState extends State<_FeedbackTab> {
+  final WidgetStatesController _states = WidgetStatesController();
+
+  static const _shape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.horizontal(
+      right: Radius.circular(RvmRadius.full),
+    ),
+  );
+
+  @override
+  void dispose() {
+    _states.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -120,25 +160,47 @@ class _FeedbackTab extends StatelessWidget {
       button: true,
       label: 'Send feedback',
       child: GestureDetector(
-        onVerticalDragUpdate: (details) => onDrag(details.delta.dy),
+        onVerticalDragUpdate: (details) => widget.onDrag(details.delta.dy),
         child: Material(
-          color: p.primary,
-          elevation: 3,
-          borderRadius: const BorderRadius.horizontal(
-            right: Radius.circular(RvmRadii.sm + 2),
-          ),
+          type: MaterialType.transparency,
           child: InkWell(
-            onTap: onTap,
-            borderRadius: const BorderRadius.horizontal(
-              right: Radius.circular(RvmRadii.sm + 2),
-            ),
+            onTap: widget.onTap,
+            statesController: _states,
+            splashFactory: NoSplash.splashFactory,
+            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
             child: SizedBox(
-              width: 34,
-              height: 68,
-              child: Icon(
-                Icons.feedback_outlined,
-                size: 19,
-                color: Theme.of(context).colorScheme.onPrimary,
+              width: RvmSize.tapMin,
+              height: _FeedbackTab.size.height,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TeamPressScale(
+                  statesController: _states,
+                  child: ValueListenableBuilder<Set<WidgetState>>(
+                    valueListenable: _states,
+                    builder: (context, states, icon) => Container(
+                      width: _FeedbackTab.size.width,
+                      height: _FeedbackTab.size.height,
+                      decoration: ShapeDecoration(
+                        color: p.primary,
+                        shape: _shape,
+                        shadows: RvmShadow.md,
+                      ),
+                      foregroundDecoration: states.contains(WidgetState.focused)
+                          ? ShapeDecoration(
+                              shape: _shape.copyWith(
+                                  side:
+                                      BorderSide(color: p.onPrimary, width: 2)),
+                            )
+                          : null,
+                      child: icon,
+                    ),
+                    child: Icon(
+                      Icons.feedback_outlined,
+                      size: RvmSize.iconMd,
+                      color: p.onPrimary,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -348,31 +410,35 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
               },
             ),
             const SizedBox(height: RvmSpacing.sm),
-            Row(
+            // The kit's outline and text buttons, which size themselves: the
+            // theme's outlined button has an unbounded minimum width
+            // (Size.fromHeight), so in a Row it threw "BoxConstraints forces
+            // an infinite width" and the sheet never laid out (found with the
+            // tab's #156 test). A Wrap lets both fit a 320 px phone at large
+            // text.
+            Wrap(
+              spacing: RvmSpacing.sm,
+              runSpacing: RvmSpacing.sm,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                OutlinedButton.icon(
+                TeamOutlineButton(
+                  size: TeamButtonSize.md,
                   onPressed: _picking ? null : _pickScreenshot,
-                  icon: Icon(
-                    _screenshot == null
-                        ? Icons.add_photo_alternate_outlined
-                        : Icons.check_circle_outline,
-                    size: 18,
-                  ),
-                  label: Text(
-                    _picking
-                        ? 'Reading…'
-                        : _screenshot == null
-                            ? 'Add a screenshot'
-                            : 'Screenshot added',
-                  ),
+                  icon: _screenshot == null
+                      ? Icons.add_photo_alternate_outlined
+                      : Icons.check_circle_outline,
+                  label: _picking
+                      ? 'Reading…'
+                      : _screenshot == null
+                          ? 'Add a screenshot'
+                          : 'Screenshot added',
                 ),
-                if (_screenshot != null) ...[
-                  const SizedBox(width: RvmSpacing.sm),
-                  TextButton(
+                if (_screenshot != null)
+                  TeamTextButton(
+                    size: TeamButtonSize.md,
                     onPressed: () => setState(() => _screenshot = null),
-                    child: const Text('Remove'),
+                    label: 'Remove',
                   ),
-                ],
               ],
             ),
             if (_context.summary.isNotEmpty) ...[
