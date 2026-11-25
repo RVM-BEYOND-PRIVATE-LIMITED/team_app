@@ -6,12 +6,21 @@ import '../../data/repositories/ess_repository.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
-import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
 import 'mention_picker.dart';
 import 'wall_widgets.dart';
 
 /// One Wall post with its comments and one level of replies (F1/F2).
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 25; kit team.wall_post,
+/// 19 controls): the shell header with the back button, then the white work
+/// area: the post as the Wall's kit card (C02 and its reactions, comments,
+/// report and share handlers, kept), "Comments (N)" as the h3, each comment
+/// as a kit card with its reactions (C06-C16), then the composer at the
+/// bottom: the reply field (C17), Mention (C18) as the outline icon button
+/// and Send (C19) as the filled icon button. The loading blocks, the error
+/// with Retry (C01) and the empty comments line are the kit's. No fade: the
+/// send is the composer's one orange action.
 class WallPostScreen extends StatefulWidget {
   const WallPostScreen({super.key, required this.postId});
   final String postId;
@@ -113,22 +122,17 @@ class _WallPostScreenState extends State<WallPostScreen> {
   }
 
   Future<void> _editComment(WallComment comment) async {
-    final controller = TextEditingController(text: comment.body ?? '');
+    // The dialog owns its field (WallTextDialog): the controller made here
+    // before was left undisposed.
     final text = await showTeamDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Edit comment'),
-        content: TextField(
-            controller: controller, minLines: 2, maxLines: 6, maxLength: 1000),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, controller.text.trim()),
-              child: const Text('Save')),
-        ],
+      builder: (_) => WallTextDialog(
+        title: 'Edit comment',
+        confirmLabel: 'Save',
+        initial: comment.body ?? '',
+        minLines: 2,
+        maxLines: 6,
+        maxLength: 1000,
       ),
     );
     if (text == null || text.isEmpty || !mounted) return;
@@ -147,12 +151,13 @@ class _WallPostScreenState extends State<WallPostScreen> {
         title: const Text('Delete this comment?'),
         content: const Text('This cannot be undone.'),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Delete')),
+          // It cannot be undone: the crimson fade (TeamDialogActions).
+          TeamDialogActions(
+            confirmLabel: 'Delete',
+            destructive: true,
+            onCancel: () => Navigator.pop(dialogContext, false),
+            onConfirm: () => Navigator.pop(dialogContext, true),
+          ),
         ],
       ),
     );
@@ -166,27 +171,16 @@ class _WallPostScreenState extends State<WallPostScreen> {
   }
 
   Future<void> _reportComment(WallComment comment) async {
-    final controller = TextEditingController();
+    // The dialog owns its field (WallTextDialog), as in _editComment.
     final reason = await showTeamDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Report this comment'),
-        content: TextField(
-            controller: controller,
-            minLines: 2,
-            maxLines: 4,
-            maxLength: 280,
-            decoration:
-                const InputDecoration(hintText: 'Why are you reporting it?')),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, controller.text.trim()),
-              child: const Text('Report')),
-        ],
+      builder: (_) => const WallTextDialog(
+        title: 'Report this comment',
+        confirmLabel: 'Report',
+        hint: 'Why are you reporting it?',
+        minLines: 2,
+        maxLines: 4,
+        maxLength: 280,
       ),
     );
     if (reason == null || reason.length < 3 || !mounted) return;
@@ -210,17 +204,18 @@ class _WallPostScreenState extends State<WallPostScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final p = context.palette;
+    return TeamScaffold(
+      title: 'Post',
       body: Column(
         children: [
-          const TeamPageHeader(
-              title: 'Post', subtitle: Text('Comments and replies')),
           Expanded(child: _body()),
           SafeArea(
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
                     child: TextField(
@@ -231,14 +226,26 @@ class _WallPostScreenState extends State<WallPostScreen> {
                         hintText: _replyTo == null
                             ? 'Write a comment…'
                             : 'Reply to a comment…',
-                        border: const OutlineInputBorder(),
+                        // One line for the hint even at text x3: a wrapped
+                        // hint made the field as tall as its four lines and
+                        // the composer overflowed the body with the keyboard
+                        // up (320 x 568).
+                        hintMaxLines: 1,
                         isDense: true,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: RvmSpacing.sm),
+                  // C18, the kit's outline icon button (48).
                   IconButton(
                     tooltip: 'Mention',
+                    style: IconButton.styleFrom(
+                      backgroundColor: p.surface,
+                      foregroundColor: p.text,
+                      side: BorderSide(color: p.border),
+                      minimumSize: const Size.square(RvmSize.tapMin),
+                      fixedSize: const Size.square(RvmSize.tapMin),
+                    ),
                     onPressed: () async {
                       final tag = await pickMention(context);
                       if (tag == null || !mounted) return;
@@ -252,12 +259,13 @@ class _WallPostScreenState extends State<WallPostScreen> {
                     },
                     icon: const Icon(Icons.alternate_email),
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: RvmSpacing.sm),
+                  // C19, the composer's one orange action, with dark icons
+                  // (the theme's text colour is 2.37:1 on the orange in
+                  // dark mode).
                   IconButton.filled(
-                    // The composer's one orange action, with dark icons
-                    // (the theme's text colour is 2.37:1 on the orange in
-                    // dark mode).
-                    style: RvmTheme.filledIconButton(context.palette),
+                    tooltip: 'Send',
+                    style: RvmTheme.filledIconButton(p),
                     onPressed: _sending ? null : _send,
                     icon: _sending
                         ? const SizedBox(
@@ -276,14 +284,21 @@ class _WallPostScreenState extends State<WallPostScreen> {
   }
 
   Widget _body() {
-    if (_loading) return const AppLoading();
+    final p = context.palette;
+    if (_loading) return const AppLoading(label: 'Loading the post');
     if (_failure != null) {
       return AppError(message: _failure!.message, onRetry: _load);
     }
     final detail = _detail!;
     return ListView(
-      padding: const EdgeInsets.all(RvmSpacing.md),
+      physics: const AlwaysScrollableScrollPhysics(),
+      // `.body{padding:var(--space-5)}`.
+      padding: const EdgeInsets.all(RvmSpacing.s5),
       children: [
+        // The kit keeps the subtitle in the work area under the app bar.
+        Text('Comments and replies',
+            style: RvmType.bodySm.copyWith(color: p.textMuted)),
+        const SizedBox(height: RvmSpacing.s3),
         WallPostCard(
           post: detail.post,
           onReact: (reaction) => _react(reaction),
@@ -298,12 +313,12 @@ class _WallPostScreenState extends State<WallPostScreen> {
               : null,
           onPollChanged: _load,
         ),
-        const SizedBox(height: RvmSpacing.md),
-        Text('Comments (${detail.post.commentCount})',
-            style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: RvmSpacing.sm),
+        const SizedBox(height: RvmSpacing.lg),
+        TeamSectionHeader(title: 'Comments (${detail.post.commentCount})'),
+        const SizedBox(height: RvmSpacing.s3),
         if (detail.comments.isEmpty)
-          const Text('No comments yet.')
+          Text('No comments yet.',
+              style: RvmType.bodySm.copyWith(color: p.textMuted))
         else
           for (final c in detail.comments) ...[
             _CommentTile(
@@ -319,7 +334,8 @@ class _WallPostScreenState extends State<WallPostScreen> {
             ),
             for (final r in c.replies)
               Padding(
-                padding: const EdgeInsets.only(left: 32, top: 6),
+                padding: const EdgeInsets.only(
+                    left: 32, top: RvmSpacing.sm),
                 child: _CommentTile(
                   comment: r,
                   onReply: null,
@@ -339,6 +355,10 @@ class _WallPostScreenState extends State<WallPostScreen> {
   }
 }
 
+/// One comment (team.wall_post C03-C16): a kit card with the author (photo
+/// or initials, the name), Reply as the text button and the Edit / Delete /
+/// Report menu, the words ("Hidden by HR" when hidden) and the reactions
+/// bar (long-press Like for the picker, the total opens who reacted).
 class _CommentTile extends StatelessWidget {
   const _CommentTile({
     required this.comment,
@@ -359,61 +379,69 @@ class _CommentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                TeamAvatar(
-                  name: comment.author?.fullName ?? '?',
-                  photoUrl: comment.author?.photoUrl,
-                  photoCacheKey: comment.author?.photoCacheKey,
-                  size: 28,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                    child: Text(comment.author?.fullName ?? 'Someone',
-                        style: Theme.of(context).textTheme.titleSmall)),
-                if (onReply != null)
-                  TextButton(onPressed: onReply, child: const Text('Reply')),
-                if (onEdit != null || onDelete != null || onReport != null)
-                  PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_vert, size: 18),
-                    onSelected: (v) {
-                      if (v == 'edit') onEdit?.call();
-                      if (v == 'delete') onDelete?.call();
-                      if (v == 'report') onReport?.call();
-                    },
-                    itemBuilder: (_) => [
-                      if (onEdit != null)
-                        const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                      if (onDelete != null)
-                        const PopupMenuItem(
-                            value: 'delete', child: Text('Delete')),
-                      if (onReport != null)
-                        const PopupMenuItem(
-                            value: 'report', child: Text('Report')),
-                    ],
-                  ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(comment.hidden ? 'Hidden by HR' : (comment.body ?? '')),
-            if (!comment.hidden) ...[
-              const SizedBox(height: 2),
-              FbCommentReactionBar(
-                counts: comment.reactions,
-                total: comment.reactions?.total ?? 0,
-                myReaction: comment.myReaction,
-                onReact: onReact,
-                onWhoReacted: onWhoReacted,
+    final p = context.palette;
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              TeamAvatar(
+                name: comment.author?.fullName ?? '?',
+                photoUrl: comment.author?.photoUrl,
+                photoCacheKey: comment.author?.photoCacheKey,
+                size: 36,
               ),
+              const SizedBox(width: RvmSpacing.sm),
+              Expanded(
+                child: TeamFitText(comment.author?.fullName ?? 'Someone',
+                    style: RvmType.body.copyWith(
+                        fontWeight: FontWeight.w700, color: p.text)),
+              ),
+              if (onReply != null)
+                TeamTextButton(
+                    label: 'Reply',
+                    size: TeamButtonSize.sm,
+                    onPressed: onReply),
+              if (onEdit != null || onDelete != null || onReport != null)
+                PopupMenuButton<String>(
+                  tooltip: 'Comment actions',
+                  icon: Icon(Icons.more_vert,
+                      size: RvmSize.iconMd, color: p.text),
+                  style: IconButton.styleFrom(
+                      minimumSize: const Size.square(RvmSize.tapMin)),
+                  onSelected: (v) {
+                    if (v == 'edit') onEdit?.call();
+                    if (v == 'delete') onDelete?.call();
+                    if (v == 'report') onReport?.call();
+                  },
+                  itemBuilder: (_) => [
+                    if (onEdit != null)
+                      const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                    if (onDelete != null)
+                      const PopupMenuItem(
+                          value: 'delete', child: Text('Delete')),
+                    if (onReport != null)
+                      const PopupMenuItem(
+                          value: 'report', child: Text('Report')),
+                  ],
+                ),
             ],
+          ),
+          const SizedBox(height: RvmSpacing.xs),
+          Text(comment.hidden ? 'Hidden by HR' : (comment.body ?? ''),
+              style: RvmType.body.copyWith(color: p.text)),
+          if (!comment.hidden) ...[
+            const SizedBox(height: RvmSpacing.xs),
+            FbCommentReactionBar(
+              counts: comment.reactions,
+              total: comment.reactions?.total ?? 0,
+              myReaction: comment.myReaction,
+              onReact: onReact,
+              onWhoReacted: onWhoReacted,
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
