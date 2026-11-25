@@ -1,5 +1,6 @@
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -17,11 +18,12 @@ import 'crm_shared.dart';
 ///
 /// Hand-drawn in rvm-ds@1 (team_app #156, plan step 15; kit team.crm_home):
 /// the app bar, then the summary block with the three counts and "Start
-/// calling" (the one fade), then the work area: the open call as the
-/// highlight card, the list card (Auto-dial, Add a lead, Follow-up
-/// calendar, My Leads), the break button and the masking note. The same
-/// screen is the "CRM" tab: there the app bar has no back arrow (the tab
-/// cannot pop) and the shell's tab bar stays under it.
+/// calling" (the one fade), fixed under the app bar while the work area
+/// scrolls (when the block fits, see [_CrmHomeViewState]), then the work
+/// area: the open call as the highlight card, the list card (Auto-dial, Add
+/// a lead, Follow-up calendar, My Leads), the break button and the masking
+/// note. The same screen is the "CRM" tab: there the app bar has no back
+/// arrow (the tab cannot pop) and the shell's tab bar stays under it.
 class CrmHomeScreen extends StatelessWidget {
   const CrmHomeScreen({super.key});
 
@@ -50,11 +52,39 @@ class _CrmHomeView extends StatefulWidget {
   State<_CrmHomeView> createState() => _CrmHomeViewState();
 }
 
+/// The summary block stays put under the app bar, outside the scrolling
+/// work area, as the kit draws it (team.crm_home spec: "so the next action
+/// is always in the same place"), while it takes at most
+/// [_fixedBlockShare] of the body. When it would take more (a small phone
+/// at large text with the keyboard up) it scrolls with the page instead,
+/// so the rest of the screen stays reachable.
 class _CrmHomeViewState extends State<_CrmHomeView> {
   bool _openedOpenCall = false;
 
   /// The longest a pull waits for the counts.
   static const _refreshTimeout = Duration(seconds: 20);
+
+  /// The most of the body the summary block may take and stay fixed.
+  static const _fixedBlockShare = 0.4;
+
+  /// The summary block's laid-out height; null before its first layout,
+  /// when it is drawn at the top of the scrolling page (the same place).
+  double? _blockHeight;
+
+  /// The block and the work area move between the page and the fixed
+  /// layout with their state: the quiz card and the quiz links do not ask
+  /// the server again, a pressed button stays pressed.
+  final _blockKey = GlobalKey(debugLabel: 'crm-home-block');
+  final _workKey = GlobalKey(debugLabel: 'crm-home-work');
+
+  void _measuredBlock(double height) {
+    final known = _blockHeight;
+    if (known != null && (known - height).abs() < 0.5) return;
+    // Measured during layout: applied from the next frame.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _blockHeight = height);
+    });
+  }
 
   /// A pull: reload, and end when the counts have answered.
   Future<void> _refresh(BuildContext context) async {
@@ -110,132 +140,141 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
         }
         final onBreak = home?.onBreak ?? false;
         final missed = home?.missed ?? 0;
+        // The summary block (design.html `.hero`): the counts (C02, C03 with
+        // the missed number in danger-on-shell, C04) and "Start calling"
+        // (C05).
+        final block = TeamMeasureHeight(
+          key: _blockKey,
+          onHeight: _measuredBlock,
+          child: TeamSummaryBlock(
+            children: [
+              TeamStatRow(stats: [
+                TeamStat(
+                  value: '${home?.followupsDueToday ?? 0}',
+                  label: 'Due today',
+                  onTap: () => context.push('/crm/leads?bucket=follow_up'),
+                ),
+                TeamStat(
+                  value: '$missed',
+                  label: 'Missed',
+                  danger: missed > 0,
+                  onTap: () => context.push('/crm/leads?bucket=follow_up'),
+                ),
+                TeamStat(
+                  value: '${home?.callbacksWaiting ?? 0}',
+                  label: 'Callbacks',
+                  onTap: () => context.push('/crm/leads?bucket=uncontacted'),
+                ),
+              ]),
+              TeamFadeButton(
+                label: 'Start calling',
+                icon: Icons.play_arrow_rounded,
+                size: TeamButtonSize.xl,
+                block: true,
+                onPressed:
+                    state.busy ? null : () => _startNext(context, bucket: null),
+              ),
+            ],
+          ),
+        );
+        final work = Padding(
+          key: _workKey,
+          // `.body{padding:var(--space-5);gap:var(--space-4)}`.
+          padding: const EdgeInsets.all(RvmSpacing.s5),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (open != null) ...[
+                _FinishCallCard(
+                  open: open,
+                  onTap: () => context.push('/crm/lead/${open.leadId}/dispose'
+                      '?callId=${open.callId}&origin=dialer'),
+                ),
+                const SizedBox(height: RvmSpacing.md),
+              ],
+              // Added after the design's inventory: the kit's look,
+              // flagged "needs design" (plan 5.3).
+              CrmQuizCard(hasOpenCall: open != null),
+              TeamListCard(rows: [
+                TeamListRow(
+                  icon: Icons.autorenew_rounded,
+                  title: 'Auto-dial',
+                  subtitle: 'After saving a form, open the next lead at once.',
+                  trailing: Switch(
+                    value: state.autoDial,
+                    onChanged: (on) =>
+                        context.read<CrmHomeBloc>().add(CrmAutoDialToggled(on)),
+                  ),
+                  onTap: () => context
+                      .read<CrmHomeBloc>()
+                      .add(CrmAutoDialToggled(!state.autoDial)),
+                ),
+                TeamListRow(
+                  icon: Icons.add_rounded,
+                  title: 'Add a lead',
+                  subtitle: 'Walk-in, enquiry or a reference',
+                  onTap: () => context.push('/crm/add'),
+                ),
+                TeamListRow(
+                  icon: Icons.calendar_month_outlined,
+                  title: 'Follow-up calendar',
+                  onTap: () => context.push('/crm/calendar'),
+                ),
+                TeamListRow(
+                  icon: Icons.people_outline,
+                  title: 'My Leads',
+                  onTap: () => context.push('/crm/leads'),
+                ),
+                const CrmQuizLinks(),
+              ]),
+              const SizedBox(height: RvmSpacing.md),
+              // C06: the break, outline-lg; its label follows it.
+              TeamOutlineButton(
+                label: onBreak ? 'End break' : 'Go on break',
+                icon: onBreak ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                block: true,
+                onPressed: state.busy
+                    ? null
+                    : () => context
+                        .read<CrmHomeBloc>()
+                        .add(CrmBreakToggled(!onBreak)),
+              ),
+              const SizedBox(height: RvmSpacing.md),
+              Text(
+                'Numbers stay masked until you tap Call. The server decides '
+                'who gets the next lead and when you may call.',
+                style: RvmType.caption.copyWith(color: p.textMuted),
+              ),
+            ],
+          ),
+        );
         return Scaffold(
           backgroundColor: p.bg,
           appBar: _bar(context),
-          body: RefreshIndicator(
-            onRefresh: () => _refresh(context),
-            child: ListView(
-              // A pull works however short the page is.
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.zero,
-              children: [
-                // The summary block (design.html `.hero`): the counts (C02,
-                // C03 with the missed number in danger-on-shell, C04) and
-                // "Start calling" (C05). It scrolls with the page, so a
-                // small phone at large text keeps room for the rest.
-                TeamSummaryBlock(
-                  children: [
-                    TeamStatRow(stats: [
-                      TeamStat(
-                        value: '${home?.followupsDueToday ?? 0}',
-                        label: 'Due today',
-                        onTap: () =>
-                            context.push('/crm/leads?bucket=follow_up'),
-                      ),
-                      TeamStat(
-                        value: '$missed',
-                        label: 'Missed',
-                        danger: missed > 0,
-                        onTap: () =>
-                            context.push('/crm/leads?bucket=follow_up'),
-                      ),
-                      TeamStat(
-                        value: '${home?.callbacksWaiting ?? 0}',
-                        label: 'Callbacks',
-                        onTap: () =>
-                            context.push('/crm/leads?bucket=uncontacted'),
-                      ),
-                    ]),
-                    TeamFadeButton(
-                      label: 'Start calling',
-                      icon: Icons.play_arrow_rounded,
-                      size: TeamButtonSize.xl,
-                      block: true,
-                      onPressed: state.busy
-                          ? null
-                          : () => _startNext(context, bucket: null),
-                    ),
-                  ],
-                ),
-                Padding(
-                  // `.body{padding:var(--space-5);gap:var(--space-4)}`.
-                  padding: const EdgeInsets.all(RvmSpacing.s5),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (open != null) ...[
-                        _FinishCallCard(
-                          open: open,
-                          onTap: () =>
-                              context.push('/crm/lead/${open.leadId}/dispose'
-                                  '?callId=${open.callId}&origin=dialer'),
-                        ),
-                        const SizedBox(height: RvmSpacing.md),
-                      ],
-                      // Added after the design's inventory: the kit's look,
-                      // flagged "needs design" (plan 5.3).
-                      CrmQuizCard(hasOpenCall: open != null),
-                      TeamListCard(rows: [
-                        TeamListRow(
-                          icon: Icons.autorenew_rounded,
-                          title: 'Auto-dial',
-                          subtitle:
-                              'After saving a form, open the next lead at once.',
-                          trailing: Switch(
-                            value: state.autoDial,
-                            onChanged: (on) => context
-                                .read<CrmHomeBloc>()
-                                .add(CrmAutoDialToggled(on)),
-                          ),
-                          onTap: () => context
-                              .read<CrmHomeBloc>()
-                              .add(CrmAutoDialToggled(!state.autoDial)),
-                        ),
-                        TeamListRow(
-                          icon: Icons.add_rounded,
-                          title: 'Add a lead',
-                          subtitle: 'Walk-in, enquiry or a reference',
-                          onTap: () => context.push('/crm/add'),
-                        ),
-                        TeamListRow(
-                          icon: Icons.calendar_month_outlined,
-                          title: 'Follow-up calendar',
-                          onTap: () => context.push('/crm/calendar'),
-                        ),
-                        TeamListRow(
-                          icon: Icons.people_outline,
-                          title: 'My Leads',
-                          onTap: () => context.push('/crm/leads'),
-                        ),
-                        const CrmQuizLinks(),
-                      ]),
-                      const SizedBox(height: RvmSpacing.md),
-                      // C06: the break, outline-lg; its label follows it.
-                      TeamOutlineButton(
-                        label: onBreak ? 'End break' : 'Go on break',
-                        icon: onBreak
-                            ? Icons.play_arrow_rounded
-                            : Icons.pause_rounded,
-                        block: true,
-                        onPressed: state.busy
-                            ? null
-                            : () => context
-                                .read<CrmHomeBloc>()
-                                .add(CrmBreakToggled(!onBreak)),
-                      ),
-                      const SizedBox(height: RvmSpacing.md),
-                      Text(
-                        'Numbers stay masked until you tap Call. The server decides '
-                        'who gets the next lead and when you may call.',
-                        style: RvmType.caption.copyWith(color: p.textMuted),
-                      ),
-                    ],
+          body: LayoutBuilder(builder: (context, box) {
+            final measured = _blockHeight;
+            final fixed = measured != null &&
+                measured <= box.maxHeight * _fixedBlockShare;
+            Widget page(List<Widget> children) => RefreshIndicator(
+                  onRefresh: () => _refresh(context),
+                  child: ListView(
+                    // A pull works however short the page is.
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.zero,
+                    children: children,
                   ),
-                ),
+                );
+            if (!fixed) return page([block, work]);
+            // The block above the scrolling work area; the pull's
+            // indicator comes from under it.
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                block,
+                Expanded(child: page([work])),
               ],
-            ),
-          ),
+            );
+          }),
         );
       },
     );

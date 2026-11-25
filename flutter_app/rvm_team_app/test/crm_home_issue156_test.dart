@@ -9,6 +9,13 @@
 // the loading blocks under the app bar and the error; a pull that waits
 // for the counts; no back arrow as the CRM tab and one when pushed; and a
 // 320 x 568 phone at text x3, light and dark, with the keyboard up.
+//
+// Added by the #156 review: the summary block fixed under the app bar
+// while it fits (it stays put when the work area scrolls on a 390 x 844
+// phone; it scrolls with the page at 320 x 3 with the keyboard up), each
+// request sent once while it takes its place; "Start calling" asking for
+// the next lead and opening its call (or saying none is waiting); and no
+// missed calls drawn in on-shell, not the danger colour.
 
 import 'dart:async';
 
@@ -24,6 +31,7 @@ import 'package:rvm_team_app/domain/quiz_models.dart';
 import 'package:rvm_team_app/features/crm/crm_home_screen.dart';
 import 'package:rvm_team_app/features/crm/crm_shared.dart';
 import 'package:rvm_team_app/injection.dart';
+import 'package:rvm_team_app/platform/call_launcher.dart';
 import 'package:rvm_team_app/widgets/states.dart';
 import 'package:rvm_team_app/widgets/team_header.dart';
 import 'package:rvm_team_app/widgets/team_kit.dart';
@@ -32,14 +40,29 @@ import 'support/on_shell.dart';
 
 class _MockCrmRepository extends Mock implements CrmRepository {}
 
-CrmHome _home({CrmOpenCall? openCall, bool onBreak = false}) => CrmHome(
+CrmHome _home({CrmOpenCall? openCall, bool onBreak = false, int missed = 3}) =>
+    CrmHome(
       followupsDueToday: 14,
-      missed: 3,
+      missed: missed,
       callbacksWaiting: 27,
       openCall: openCall,
       onBreak: onBreak,
       autoDial: false,
     );
+
+/// The lead the dialer hands out next.
+final _nextLead = CrmLeadDetail.tryParse({
+  'id': 501,
+  'name': 'Test Lead',
+  'phone_masked': '98XXXXXX41',
+  'stage': {'id': 3, 'name': 'New', 'kind': 'new'},
+  'status': 'open',
+  'attempts': 0,
+})!;
+
+/// The summary block holds "Start calling" inside the scrolling page.
+Finder _blockInPage() => find.descendant(
+    of: find.byType(ListView), matching: find.text('Start calling'));
 
 const _me = CrmMe(
   userId: 'u-test',
@@ -75,7 +98,9 @@ GoRouter _router({String initial = '/crm', bool asTab = false}) => GoRouter(
         ),
         GoRoute(
             path: '/crm/lead/:id/dispose',
-            builder: (_, s) => Text('dispose ${s.pathParameters['id']}')),
+            // Keyed by the whole location, so a test can read the query.
+            builder: (_, s) => Text('dispose ${s.pathParameters['id']}',
+                key: ValueKey(s.uri.toString()))),
         GoRoute(
             path: '/crm/leads',
             builder: (_, s) => Text('leads ${s.uri.query}')),
@@ -298,6 +323,124 @@ void main() {
     verify(() => crm.homeSafe()).called(2);
   });
 
+  group('the summary block', () {
+    testWidgets('a 390 x 844 phone: fixed under the app bar, over the work',
+        (tester) async {
+      await pump(tester, size: const Size(390, 844));
+      // Outside the scrolling work area, which begins under it.
+      expect(find.text('Start calling'), findsOneWidget);
+      expect(_blockInPage(), findsNothing);
+      final block = tester.getRect(find.byType(TeamSummaryBlock));
+      expect(block.top, tester.getRect(find.byType(AppBar)).bottom);
+      expect(tester.getRect(find.byType(ListView)).top, block.bottom);
+    });
+
+    testWidgets('a 390 x 844 phone: Start calling stays put on a scroll',
+        (tester) async {
+      when(() => crm.me()).thenAnswer((_) async => const CrmMe(
+            userId: 'u-test',
+            name: 'Test Lead Caller',
+            level: 'team_leader',
+            capabilities: {},
+            allCampaigns: false,
+            onBreak: false,
+            openCallId: null,
+          ));
+      // Large text and the quiz of the day: a work area taller than the
+      // room under the block, which still fits its 40 %.
+      when(() => crm.quizCurrentSafe()).thenAnswer((_) async => (
+            data:
+                const QuizCurrent(round: QuizRound(id: 1, status: 'delivered')),
+            failure: null,
+          ));
+      await pump(tester, size: const Size(390, 844), text: 1.3);
+      expect(_blockInPage(), findsNothing);
+      final start = tester.getRect(find.text('Start calling'));
+      final note = tester.getRect(find.textContaining('Numbers stay masked'));
+
+      await tester.drag(find.byType(ListView), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      // The work area moved; the block and its main action did not.
+      expect(tester.getRect(find.textContaining('Numbers stay masked')).top,
+          lessThan(note.top));
+      expect(tester.getRect(find.text('Start calling')), start);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('taking its place asks the server nothing again',
+        (tester) async {
+      await pump(tester, size: const Size(390, 844));
+      expect(_blockInPage(), findsNothing);
+      verify(() => crm.homeSafe()).called(1);
+      verify(() => crm.quizCurrentSafe()).called(1);
+      verify(() => crm.me()).called(1);
+    });
+  });
+
+  group('Start calling', () {
+    late List<Uri> dialled;
+
+    setUp(() {
+      dialled = [];
+      getIt.registerSingleton<CallLauncher>(CallLauncher(launch: (uri) async {
+        dialled.add(uri);
+        return true;
+      }));
+    });
+
+    testWidgets('asks for the next lead and opens its call', (tester) async {
+      when(() => crm.next(bucket: null, autoDial: false)).thenAnswer(
+          (_) async => CrmNextLead(lead: _nextLead, reason: 'assigned'));
+      when(() => crm.startCall(501, origin: 'dialer')).thenAnswer((_) async =>
+          const CrmStartedCall(
+              callId: 77,
+              leadId: 501,
+              startedAt: null,
+              mode: 'dial',
+              phone: '0000000000'));
+      await pump(tester, size: const Size(390, 844));
+      await tester.tap(find.text('Start calling'));
+      await tester.pumpAndSettle();
+
+      verify(() => crm.next(bucket: null, autoDial: false)).called(1);
+      verify(() => crm.startCall(501, origin: 'dialer')).called(1);
+      // The dialer opened with the number, then the call's form.
+      expect(dialled, [Uri(scheme: 'tel', path: '0000000000')]);
+      expect(find.text('dispose 501'), findsOneWidget);
+      expect(
+          find.byKey(
+              const ValueKey('/crm/lead/501/dispose?callId=77&origin=dialer')),
+          findsOneWidget);
+    });
+
+    testWidgets('with no lead waiting it says so', (tester) async {
+      when(() => crm.next(bucket: null, autoDial: false)).thenAnswer(
+          (_) async => const CrmNextLead(lead: null, reason: 'empty'));
+      await pump(tester, size: const Size(390, 844));
+      await tester.tap(find.text('Start calling'));
+      await tester.pumpAndSettle();
+      expect(
+          find.text('No lead is waiting for you right now.'), findsOneWidget);
+      verifyNever(() => crm.startCall(any(), origin: any(named: 'origin')));
+      expect(dialled, isEmpty);
+    });
+  });
+
+  for (final dark in [false, true]) {
+    final p = dark ? RvmPalette.dark : RvmPalette.light;
+    testWidgets('${dark ? 'dark' : 'light'}: no missed calls, no danger',
+        (tester) async {
+      when(() => crm.homeSafe())
+          .thenAnswer((_) async => (data: _home(missed: 0), failure: null));
+      await pump(tester, dark: dark);
+      final missed = find.descendant(
+          of: find.byType(TeamSummaryBlock), matching: find.text('0'));
+      expect(missed, findsOneWidget);
+      expect(drawnColor(tester, missed), p.onShell);
+      expect(drawnColor(tester, find.text('14')), p.onShell);
+    });
+  }
+
   for (final dark in [false, true]) {
     testWidgets(
         '${dark ? 'dark' : 'light'}: 320 x 568 at text x3 with the keyboard up',
@@ -305,6 +448,9 @@ void main() {
       await pump(tester,
           dark: dark, size: const Size(320, 568), text: 3, keyboard: 300);
       expect(tester.takeException(), isNull);
+      // The block would take more than 40 % of the body: it scrolls with
+      // the page, so the rest stays reachable.
+      expect(_blockInPage(), findsOneWidget);
       for (var i = 0; i < 40; i++) {
         await tester.drag(find.byType(ListView), const Offset(0, -150),
             warnIfMissed: false);

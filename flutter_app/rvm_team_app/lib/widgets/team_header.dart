@@ -581,7 +581,7 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
                         alignment: Alignment.topCenter,
                         minHeight: 0,
                         maxHeight: double.infinity,
-                        child: _MeasureHeight(
+                        child: TeamMeasureHeight(
                             onHeight: onMeasured, child: expanded),
                       ),
                     ),
@@ -645,24 +645,29 @@ class _TeamCollapsingHeaderDelegate extends SliverPersistentHeaderDelegate {
       old.onMeasured != onMeasured;
 }
 
-/// Reports its child's laid-out height.
-class _MeasureHeight extends SingleChildRenderObjectWidget {
-  const _MeasureHeight({required this.onHeight, required super.child});
+/// Reports its child's laid-out height, on every layout, to [onHeight].
+/// The height is known only during layout: a widget that rebuilds from it
+/// applies it from the next frame (TeamCollapsingHeader's grown hero, the
+/// CRM home's fixed summary block).
+class TeamMeasureHeight extends SingleChildRenderObjectWidget {
+  const TeamMeasureHeight(
+      {super.key, required this.onHeight, required super.child});
 
   final ValueChanged<double> onHeight;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderMeasureHeight(onHeight);
+      RenderTeamMeasureHeight(onHeight);
 
   @override
   void updateRenderObject(
-          BuildContext context, _RenderMeasureHeight renderObject) =>
+          BuildContext context, RenderTeamMeasureHeight renderObject) =>
       renderObject.onHeight = onHeight;
 }
 
-class _RenderMeasureHeight extends RenderProxyBox {
-  _RenderMeasureHeight(this.onHeight);
+/// [TeamMeasureHeight]'s render object.
+class RenderTeamMeasureHeight extends RenderProxyBox {
+  RenderTeamMeasureHeight(this.onHeight);
 
   ValueChanged<double> onHeight;
 
