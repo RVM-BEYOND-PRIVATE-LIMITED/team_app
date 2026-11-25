@@ -66,6 +66,26 @@ enum TeamButtonSize {
 /// components.html), 8 px from the label (`.btn{gap:var(--space-2)}`).
 const double _iconSize = 18;
 
+/// The width a kit button of [size] needs to show [label] and its [icon] on
+/// one line at the user's text size: its words, the icon and its gap, and
+/// the pill's two sides. Buttons laid out side by side stack instead when
+/// one would not fit its slot at this width (Home's faculty pair, the CRM
+/// lead's actions), so a label is never squeezed into broken lines.
+double teamButtonOneLineWidth(BuildContext context, String label,
+    {IconData? icon, TeamButtonSize size = TeamButtonSize.lg}) {
+  final painter = TextPainter(
+    text: TextSpan(text: label, style: size.textStyle),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final words = painter.width;
+  painter.dispose();
+  return words +
+      (icon == null ? 0 : _iconSize + RvmSpacing.sm) +
+      2 * size.horizontalPadding;
+}
+
 /// Marks a subtree as drawn on the shell, so the kit's dark and outline
 /// buttons inside it take their on-shell look (components.html `.hero
 /// .btn-dark`: on-shell fill with shell words; `.hero .btn-outline`:

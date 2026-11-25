@@ -1183,20 +1183,31 @@ class TeamHeaderAction extends StatelessWidget {
 /// A pill on the shell — the signed-in role, a state (components.html
 /// `.hero .pill`): 24 high, Inter 12/700, shell-surface-2 with on-shell
 /// words; [good] is the yellow good-news pill with dark words (`.hero
-/// .pill.good`, `.appbar .pill.good`: "On shift").
+/// .pill.good`, `.appbar .pill.good`: "On shift"); [strong] is the light
+/// pill with shell words that leads a row (team.crm_lead's stage pill:
+/// `background:var(--color-on-shell);color:var(--color-shell)`).
 class TeamHeaderPill extends StatelessWidget {
-  const TeamHeaderPill(
-      {super.key, required this.label, this.icon, this.good = false});
+  const TeamHeaderPill({
+    super.key,
+    required this.label,
+    this.icon,
+    this.good = false,
+    this.strong = false,
+  });
 
   final String label;
   final IconData? icon;
   final bool good;
+  final bool strong;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final (bg, fg) =
-        good ? (p.accent, p.onAccent) : (p.shellSurface2, p.onShell);
+    final (bg, fg) = good
+        ? (p.accent, p.onAccent)
+        : strong
+            ? (p.onShell, p.shell)
+            : (p.shellSurface2, p.onShell);
     return Container(
       constraints: const BoxConstraints(minHeight: 24),
       padding: const EdgeInsets.symmetric(horizontal: 9),

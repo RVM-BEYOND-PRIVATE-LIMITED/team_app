@@ -1345,21 +1345,9 @@ class _ButtonPair extends StatelessWidget {
         onPressed: b.onPressed,
       );
 
-  /// The width [b] needs on one line: its words, its icon and the pill's
-  /// sides (TeamButtonSize.md).
-  double _need(BuildContext context, _PairButton b) {
-    final painter = TextPainter(
-      text: TextSpan(text: b.label, style: RvmType.buttonMd),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-    )..layout();
-    final words = painter.width;
-    painter.dispose();
-    return words +
-        (b.icon == null ? 0 : 18 + RvmSpacing.sm) +
-        2 * TeamButtonSize.md.horizontalPadding;
-  }
+  double _need(BuildContext context, _PairButton b) =>
+      teamButtonOneLineWidth(context, b.label,
+          icon: b.icon, size: TeamButtonSize.md);
 
   @override
   Widget build(BuildContext context) {
