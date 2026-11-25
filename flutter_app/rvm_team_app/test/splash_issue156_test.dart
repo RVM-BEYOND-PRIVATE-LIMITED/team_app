@@ -16,6 +16,7 @@ import 'package:rvm_team_app/bloc/connectivity_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
 import 'package:rvm_team_app/features/auth/login_screen.dart';
 import 'package:rvm_team_app/features/auth/splash_screen.dart';
+import 'package:rvm_team_app/widgets/team_kit.dart';
 
 import 'support/on_shell.dart';
 
@@ -187,26 +188,48 @@ void main() {
   });
 
   group('sign-in', () {
+    Future<void> pumpLogin(WidgetTester tester, {required bool dark}) async {
+      final auth = _MockTeamAuthBloc();
+      final connectivity = _MockConnectivityBloc();
+      when(() => connectivity.state)
+          .thenReturn(const ConnectivityState(online: true));
+      when(() => auth.state).thenReturn(
+          const TeamAuthState(status: TeamAuthStatus.unauthenticated));
+      await tester.pumpWidget(MultiBlocProvider(
+        providers: [
+          BlocProvider<TeamAuthBloc>.value(value: auth),
+          BlocProvider<ConnectivityBloc>.value(value: connectivity),
+        ],
+        child: MaterialApp(
+            theme: dark ? RvmTheme.dark() : RvmTheme.light(),
+            home: const LoginScreen()),
+      ));
+      await tester.pump();
+    }
+
+    final title = find.text('Sign in to Team RVM');
+
+    /// README "Logo": clear space the height of the "r" (the logo's
+    /// height) on every side: to the card's top and sides, and to the
+    /// title below it.
+    void expectClearSpaceAllRound(WidgetTester tester) {
+      final logo = tester.getRect(find.byType(RvmLogo));
+      final card = tester.getRect(find.byType(TeamCard));
+      final space = logo.height;
+      expect(logo.top - card.top, greaterThanOrEqualTo(space), reason: 'top');
+      expect(logo.left - card.left, greaterThanOrEqualTo(space),
+          reason: 'left');
+      expect(card.right - logo.right, greaterThanOrEqualTo(space),
+          reason: 'right');
+      _expectClearSpaceAbove(tester, title);
+    }
+
     for (final dark in [false, true]) {
-      testWidgets(
-          '${dark ? 'dark' : 'light'}: the vector logo, centred, with its '
-          'clear space', (tester) async {
-        final auth = _MockTeamAuthBloc();
-        final connectivity = _MockConnectivityBloc();
-        when(() => connectivity.state)
-            .thenReturn(const ConnectivityState(online: true));
-        when(() => auth.state).thenReturn(
-            const TeamAuthState(status: TeamAuthStatus.unauthenticated));
-        await tester.pumpWidget(MultiBlocProvider(
-          providers: [
-            BlocProvider<TeamAuthBloc>.value(value: auth),
-            BlocProvider<ConnectivityBloc>.value(value: connectivity),
-          ],
-          child: MaterialApp(
-              theme: dark ? RvmTheme.dark() : RvmTheme.light(),
-              home: const LoginScreen()),
-        ));
-        await tester.pump();
+      final name = dark ? 'dark' : 'light';
+
+      testWidgets('$name: the vector logo, centred, with its clear space',
+          (tester) async {
+        await pumpLogin(tester, dark: dark);
         expect(find.byType(Image), findsNothing);
         final logo = tester.widget<RvmLogo>(find.byType(RvmLogo));
         expect(logo.width, RvmLogo.splash);
@@ -214,9 +237,55 @@ void main() {
         // Its own size in the form's stretched column, centred there.
         final rect = tester.getRect(find.byType(RvmLogo));
         expect(rect.width, RvmLogo.splash);
-        final title = find.text('Sign in to Team RVM');
         expect(rect.center.dx, closeTo(tester.getRect(title).center.dx, 0.5));
-        _expectClearSpaceAbove(tester, title);
+        expectClearSpaceAllRound(tester);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('$name: 320 x 568, text x3, keyboard up: it scrolls',
+          (tester) async {
+        tester.view.physicalSize = const Size(320, 568);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = 3;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pumpLogin(tester, dark: dark);
+        expect(tester.takeException(), isNull);
+        expectClearSpaceAllRound(tester);
+
+        // The keyboard takes 300 of the 568.
+        tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // The logo, the title and the sign-in button are in the form's
+        // scrollable, and each scrolls into what the keyboard leaves (at
+        // x3 the test font's title is taller than that, so its top does).
+        final scroll = find.byType(SingleChildScrollView);
+        expect(scroll, findsOneWidget);
+        final viewport = tester.getRect(scroll);
+        expect(viewport.bottom, lessThanOrEqualTo(568 - 300));
+        for (final f in [
+          find.byType(RvmLogo),
+          title,
+          find.widgetWithText(FilledButton, 'Sign in'),
+        ]) {
+          expect(find.descendant(of: scroll, matching: f), findsOneWidget,
+              reason: '$f in the scrollable');
+          await tester.ensureVisible(f);
+          await tester.pumpAndSettle();
+          final r = tester.getRect(f);
+          expect(r.top, inInclusiveRange(viewport.top - 0.5, viewport.bottom),
+              reason: '$f top in view');
+          expect(r.left, greaterThanOrEqualTo(0), reason: '$f left');
+          expect(r.right, lessThanOrEqualTo(320), reason: '$f right');
+        }
+        // The logo is short enough to show whole.
+        await tester.ensureVisible(find.byType(RvmLogo));
+        await tester.pumpAndSettle();
+        final logo = tester.getRect(find.byType(RvmLogo));
+        expect(logo.top, greaterThanOrEqualTo(viewport.top - 0.5));
+        expect(logo.bottom, lessThanOrEqualTo(viewport.bottom + 0.5));
         expect(tester.takeException(), isNull);
       });
     }

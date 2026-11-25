@@ -288,12 +288,18 @@ class _LoginScreenState extends State<LoginScreen> {
 /// orange logo on white), as wide as the old 38-high image (134), centred
 /// in the form's stretched column. It needs no asset, so it never falls
 /// back to a typed "rvm" (team_app #156, build plan step 13).
+///
+/// Its clear space, its own height (33) on every side (README "Logo"), is
+/// kept to the card's edge too: 16 here plus the card's 20 above it, the
+/// form's centring at the sides, and the gap to the title below.
 class _AppLogo extends StatelessWidget {
   const _AppLogo();
 
   @override
-  Widget build(BuildContext context) =>
-      const Center(child: RvmLogo(width: RvmLogo.splash));
+  Widget build(BuildContext context) => const Padding(
+        padding: EdgeInsets.only(top: RvmSpacing.md),
+        child: Center(child: RvmLogo(width: RvmLogo.splash)),
+      );
 }
 
 class _TwoFactorStep extends StatefulWidget {
