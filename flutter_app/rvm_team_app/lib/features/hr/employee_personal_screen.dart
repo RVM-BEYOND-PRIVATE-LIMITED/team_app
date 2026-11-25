@@ -8,10 +8,19 @@ import '../../app_validators.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_kit.dart';
 import 'bloc/employee_personal_bloc.dart';
 
 /// E9 (HR side): HR enters or corrects any of an employee's personal details.
 /// Reached from an HR Tools row; the call is role-gated by the backend.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 29; kit
+/// team.employee_personal): the shell app bar with the employee's name (or
+/// "Personal details") and its back arrow, then the form in the kit's order:
+/// the employee as a row (C01), Date of birth, Blood group, the address
+/// fields and the emergency contact, each with its label above a 56 px box
+/// (C02 to C11), "Save" as the screen's one fade (C12), and the note about
+/// who may edit what. Every field, validator and handler stays.
 class EmployeePersonalScreen extends StatelessWidget {
   const EmployeePersonalScreen(
       {super.key, required this.employeeId, this.employeeName});
@@ -88,7 +97,9 @@ class _EmployeePersonalViewState extends State<_EmployeePersonalView> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Scaffold(
+      backgroundColor: p.bg,
       appBar: AppBar(title: Text(widget.employeeName ?? 'Personal details')),
       body: BlocConsumer<EmployeePersonalBloc, EmployeePersonalState>(
         listenWhen: (a, b) =>
@@ -107,7 +118,7 @@ class _EmployeePersonalViewState extends State<_EmployeePersonalView> {
         builder: (context, state) {
           if (state.status == LoadStatus.initial ||
               (state.status == LoadStatus.loading && state.personal == null)) {
-            return const AppLoading();
+            return const AppLoading(label: 'Loading personal details…');
           }
           switch (state.status) {
             case LoadStatus.failure:
@@ -151,41 +162,64 @@ class _EmployeePersonalViewState extends State<_EmployeePersonalView> {
   }
 
   Widget _form(BuildContext context, EmployeePersonalState state) {
-    final scheme = Theme.of(context).colorScheme;
+    final p = context.palette;
     return ListView(
-      padding: const EdgeInsets.all(RvmSpacing.md),
+      // `.body{padding:var(--space-5);gap:var(--space-4)}`.
+      padding: const EdgeInsets.all(RvmSpacing.s5),
       children: [
-        if (state.employee != null)
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.person_outline),
-              title: Text(state.employee!.fullName),
-              subtitle: Text(state.employee!.employeeCode ?? ''),
+        if (state.employee != null) ...[
+          // C01.
+          TeamListCard(rows: [
+            TeamListRow(
+              icon: Icons.person_outline,
+              title: state.employee!.fullName,
+              subtitle: state.employee!.employeeCode ?? '',
+            ),
+          ]),
+          const SizedBox(height: RvmSpacing.md),
+        ],
+        // C02.
+        TeamField(
+          label: 'Date of birth',
+          child: TextField(
+            controller: _fields['date_of_birth'],
+            readOnly: true,
+            onTap: _pickDob,
+            decoration: InputDecoration(
+              errorText: _errors['date_of_birth'],
+              suffixIcon: const Icon(Icons.calendar_month_outlined),
             ),
           ),
-        const SizedBox(height: RvmSpacing.md),
-        _field(context, 'date_of_birth', 'Date of birth',
-            readOnly: true, onTap: _pickDob, error: _errors['date_of_birth']),
-        DropdownButtonFormField<String>(
-          initialValue: _bloodGroup,
-          decoration: const InputDecoration(
-              labelText: 'Blood group', border: OutlineInputBorder()),
-          items: [
-            const DropdownMenuItem(value: null, child: Text('Not set')),
-            for (final g in _bloodGroups)
-              DropdownMenuItem(value: g, child: Text(g)),
-          ],
-          onChanged: (v) => setState(() => _bloodGroup = v),
         ),
-        const SizedBox(height: RvmSpacing.sm),
+        const SizedBox(height: RvmSpacing.s3),
+        // C03.
+        TeamField(
+          label: 'Blood group',
+          child: DropdownButtonFormField<String>(
+            initialValue: _bloodGroup,
+            isExpanded: true,
+            icon: TeamField.dropdownIcon,
+            decoration: TeamField.dropdownDecoration,
+            style: RvmType.body.copyWith(color: p.text),
+            iconEnabledColor: p.textMuted,
+            borderRadius: BorderRadius.circular(RvmRadius.md),
+            items: [
+              const DropdownMenuItem(value: null, child: Text('Not set')),
+              for (final g in _bloodGroups)
+                DropdownMenuItem(value: g, child: Text(g)),
+            ],
+            onChanged: (v) => setState(() => _bloodGroup = v),
+          ),
+        ),
+        const SizedBox(height: RvmSpacing.s3),
         _field(context, 'address_line1', 'Address line 1'),
-        const SizedBox(height: RvmSpacing.sm),
+        const SizedBox(height: RvmSpacing.s3),
         _field(context, 'address_line2', 'Address line 2'),
-        const SizedBox(height: RvmSpacing.sm),
+        const SizedBox(height: RvmSpacing.s3),
         _field(context, 'city', 'City'),
-        const SizedBox(height: RvmSpacing.sm),
+        const SizedBox(height: RvmSpacing.s3),
         _field(context, 'state', 'State'),
-        const SizedBox(height: RvmSpacing.sm),
+        const SizedBox(height: RvmSpacing.s3),
         _field(context, 'pincode', 'Pincode',
             keyboard: TextInputType.number,
             error: _errors['pincode'],
@@ -193,14 +227,13 @@ class _EmployeePersonalViewState extends State<_EmployeePersonalView> {
               FilteringTextInputFormatter.digitsOnly,
               LengthLimitingTextInputFormatter(6),
             ]),
-        const SizedBox(height: RvmSpacing.md),
-        Text('Emergency contact',
-            style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: RvmSpacing.sm),
+        const SizedBox(height: RvmSpacing.lg),
+        Text('Emergency contact', style: RvmType.h3.copyWith(color: p.text)),
+        const SizedBox(height: RvmSpacing.s3),
         _field(context, 'emergency_name', 'Contact name'),
-        const SizedBox(height: RvmSpacing.sm),
+        const SizedBox(height: RvmSpacing.s3),
         _field(context, 'emergency_relation', 'Relationship'),
-        const SizedBox(height: RvmSpacing.sm),
+        const SizedBox(height: RvmSpacing.s3),
         _field(context, 'emergency_phone', 'Phone',
             keyboard: TextInputType.phone,
             error: _errors['emergency_phone'],
@@ -209,23 +242,19 @@ class _EmployeePersonalViewState extends State<_EmployeePersonalView> {
               LengthLimitingTextInputFormatter(10),
             ]),
         const SizedBox(height: RvmSpacing.lg),
-        FilledButton.icon(
+        // C12: the screen's one fade.
+        TeamFadeButton(
+          label: 'Save',
+          icon: Icons.save_outlined,
+          block: true,
+          busy: state.saving,
           onPressed: state.saving ? null : () => _save(context),
-          icon: state.saving
-              ? const SizedBox(
-                  height: 18,
-                  width: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.save_outlined),
-          label: const Text('Save'),
         ),
-        const SizedBox(height: RvmSpacing.sm),
+        const SizedBox(height: RvmSpacing.md),
         Text(
-          'HR sets every field. Only blood group and emergency contact are employee-editable.',
-          style: Theme.of(context)
-              .textTheme
-              .bodySmall
-              ?.copyWith(color: scheme.onSurfaceVariant),
+          'HR sets every field. Only blood group and emergency contact are '
+          'employee-editable.',
+          style: RvmType.caption.copyWith(color: p.textMuted),
         ),
         const SizedBox(height: RvmSpacing.lg),
       ],
@@ -235,28 +264,19 @@ class _EmployeePersonalViewState extends State<_EmployeePersonalView> {
   Widget _field(BuildContext context, String key, String label,
       {TextInputType? keyboard,
       String? error,
-      bool readOnly = false,
-      VoidCallback? onTap,
       List<TextInputFormatter>? formatters}) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
+    return TeamField(
+      label: label,
       child: TextField(
         controller: _fields[key],
         keyboardType: keyboard,
-        readOnly: readOnly,
-        onTap: onTap,
         inputFormatters: formatters,
         onChanged: (_) {
           if (_errors[key] != null) {
             setState(() => _errors = {..._errors}..remove(key));
           }
         },
-        decoration: InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-          errorText: error,
-          suffixIcon: readOnly ? const Icon(Icons.calendar_month_outlined) : null,
-        ),
+        decoration: InputDecoration(errorText: error),
       ),
     );
   }
