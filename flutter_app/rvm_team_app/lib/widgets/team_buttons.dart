@@ -527,12 +527,17 @@ class TeamTextButton extends StatelessWidget {
     required this.label,
     this.onPressed,
     this.icon,
+    this.leading,
     this.size = TeamButtonSize.lg,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final IconData? icon;
+
+  /// Drawn before the label in [icon]'s place when the mark is not an icon
+  /// (the Wall's reaction emoji).
+  final Widget? leading;
   final TeamButtonSize size;
 
   @override
@@ -541,6 +546,7 @@ class TeamTextButton extends StatelessWidget {
         label: label,
         onPressed: onPressed,
         icon: icon,
+        leading: leading,
         size: size,
         block: false,
         busy: false,
@@ -656,12 +662,16 @@ class _KitButton extends StatefulWidget {
     this.fill,
     this.minHeight,
     this.horizontalPadding,
+    this.leading,
   });
 
   final _Kind kind;
   final String label;
   final VoidCallback? onPressed;
   final IconData? icon;
+
+  /// A mark before the label in [icon]'s place (TeamTextButton.leading).
+  final Widget? leading;
   final TeamButtonSize size;
   final bool block;
   final bool busy;
@@ -758,7 +768,10 @@ class _KitButtonState extends State<_KitButton> {
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (widget.icon != null) ...[
+              if (widget.leading != null) ...[
+                widget.leading!,
+                const SizedBox(width: RvmSpacing.sm),
+              ] else if (widget.icon != null) ...[
                 Icon(widget.icon,
                     size: _iconSize, color: kind == _Kind.text ? null : shown),
                 const SizedBox(width: RvmSpacing.sm),
