@@ -1,9 +1,9 @@
 // team_app #156, build plan step 13: the splash in rvm-ds@1. The flat shell,
-// the rvm logo (vector, no image) and "Team RVM"; no spinner (README
-// "Motion"): the logo fades in, the title follows, then the logo breathes on
-// the skeleton pulse's rhythm while the session probe runs. Reduce motion
-// and an out-of-view TickerMode stop it all; it fits a 320 x 568 phone at
-// text x3 in both themes, with the keyboard up.
+// the rvm logo (vector, no image) and "Team RVM" in the kit's h2; no
+// spinner (README "Motion"). It stands still (#156 review): the logo is at
+// full colour from the first frame, so it never blinks out after the phone's
+// launch screen, and nothing moves. It fits a 320 x 568 phone at text x3 in
+// both themes, with the keyboard up.
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:core_ui/core_ui.dart';
@@ -16,7 +16,6 @@ import 'package:rvm_team_app/bloc/connectivity_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
 import 'package:rvm_team_app/features/auth/login_screen.dart';
 import 'package:rvm_team_app/features/auth/splash_screen.dart';
-import 'package:rvm_team_app/widgets/team_skeleton.dart';
 
 import 'support/on_shell.dart';
 
@@ -39,40 +38,36 @@ Future<void> _pump(
   WidgetTester tester, {
   bool dark = false,
   bool reduced = false,
-  Widget Function(Widget splash)? wrap,
 }) async {
-  const splash = SplashScreen();
   await tester.pumpWidget(MaterialApp(
     theme: dark ? RvmTheme.dark() : RvmTheme.light(),
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context).copyWith(disableAnimations: reduced),
       child: child!,
     ),
-    home: wrap?.call(splash) ?? splash,
+    home: const SplashScreen(),
   ));
 }
 
-/// The opacity [finder] is drawn at: every FadeTransition above it.
+/// The opacity [finder] is drawn at: every fade above it.
 double _opacity(WidgetTester tester, Finder finder) {
   var opacity = 1.0;
-  for (final fade in tester.widgetList<FadeTransition>(
-      find.ancestor(of: finder, matching: find.byType(FadeTransition)))) {
-    opacity *= fade.opacity.value;
+  for (final widget in tester.widgetList(find.ancestor(
+      of: finder,
+      matching: find.byWidgetPredicate((w) =>
+          w is FadeTransition || w is Opacity || w is AnimatedOpacity)))) {
+    opacity *= switch (widget) {
+      FadeTransition(:final opacity) => opacity.value,
+      Opacity(:final opacity) => opacity,
+      AnimatedOpacity(:final opacity) => opacity,
+      _ => 1.0,
+    };
   }
   return opacity;
 }
 
 double _logo(WidgetTester tester) => _opacity(tester, find.byType(RvmLogo));
 double _title(WidgetTester tester) => _opacity(tester, find.text('Team RVM'));
-
-/// How far below its place the title is drawn.
-double _titleDrop(WidgetTester tester) => tester
-    .widget<Transform>(find
-        .ancestor(of: find.text('Team RVM'), matching: find.byType(Transform))
-        .first)
-    .transform
-    .getTranslation()
-    .y;
 
 void main() {
   testWidgets('the logo is the vector RvmLogo; no spinner, no image',
@@ -86,74 +81,64 @@ void main() {
     expect(find.text('Team RVM'), findsOneWidget);
   });
 
-  testWidgets('the entrance: the logo in 320 ms, the title 120 ms later',
-      (tester) async {
+  testWidgets(
+      'the first frame: logo and title at full colour, in place; nothing '
+      'moves', (tester) async {
+    // Reduce motion off: the phone's own launch screen hands over to this
+    // frame, so the logo must already be there (no blink, README "Logo":
+    // never faded).
     await _pump(tester);
-    expect(_logo(tester), 0);
-    expect(_title(tester), 0);
-    expect(_titleDrop(tester), SplashScreen.titleRise);
-
-    // 120 ms: the logo is well on its way (the kit easing is quick to
-    // start); the title has not begun.
-    await tester.pump(RvmMotion.fast);
-    expect(_logo(tester), inExclusiveRange(0.5, 1));
-    expect(_title(tester), 0);
-
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(_title(tester), inExclusiveRange(0, 1));
-    expect(_titleDrop(tester), inExclusiveRange(0, SplashScreen.titleRise));
-
-    // 320 ms: both in, the title in its place.
-    await tester.pump(const Duration(milliseconds: 100));
     expect(_logo(tester), 1);
     expect(_title(tester), 1);
-    expect(_titleDrop(tester), 0);
-  });
+    final logo = tester.getRect(find.byType(RvmLogo));
+    final title = tester.getRect(find.text('Team RVM'));
+    expect(tester.hasRunningAnimations, isFalse);
 
-  testWidgets('then the logo breathes on the skeleton rhythm; the title not',
-      (tester) async {
-    await _pump(tester);
-    await tester.pump(RvmMotion.slow);
-    expect(_logo(tester), 1);
-    // The entrance is done on the first frame past its 320 ms (an
-    // AnimationController completes once its time is over), and the breath
-    // starts there.
-    await tester.pump(const Duration(milliseconds: 1));
-    expect(_logo(tester), 1);
-
-    // Half a breath down to the dim, half a breath back.
-    final half = TeamSkeletonPulse.period ~/ 2;
-    await tester.pump(half);
-    expect(_logo(tester), closeTo(SplashScreen.breathDim, 1e-6));
-    expect(_title(tester), 1);
-    await tester.pump(half);
-    expect(_logo(tester), closeTo(1, 1e-6));
-
-    // It keeps breathing while the probe runs, never below the dim.
+    // Over the session probe's time nothing changes.
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 100));
-      expect(_logo(tester), inInclusiveRange(SplashScreen.breathDim, 1));
+      expect(_logo(tester), 1);
       expect(_title(tester), 1);
+      expect(tester.getRect(find.byType(RvmLogo)), logo);
+      expect(tester.getRect(find.text('Team RVM')), title);
     }
-    expect(tester.hasRunningAnimations, isTrue);
+    expect(tester.hasRunningAnimations, isFalse);
+  });
+
+  testWidgets('reduce motion: the same still screen', (tester) async {
+    await _pump(tester, reduced: true);
+    expect(_logo(tester), 1);
+    expect(_title(tester), 1);
+    expect(tester.hasRunningAnimations, isFalse);
   });
 
   for (final dark in [false, true]) {
     final name = dark ? 'dark' : 'light';
     final p = dark ? RvmPalette.dark : RvmPalette.light;
 
-    testWidgets('$name: the logo reads on the shell at the bottom of a breath',
+    testWidgets('$name: the logo orange and the h2 title read on the shell',
         (tester) async {
       await _pump(tester, dark: dark);
       final logo = tester.widget<RvmLogo>(find.byType(RvmLogo));
       // The logo takes the palette's orange (no colour of its own).
       expect(logo.color, isNull);
       expect(p.primary, RvmBrand.logo);
-      final dimmest =
-          over(p.primary.withValues(alpha: SplashScreen.breathDim), p.shell);
       expect(contrast(p.primary, p.shell), greaterThan(7));
-      expect(contrast(dimmest, p.shell), greaterThanOrEqualTo(3),
-          reason: 'WCAG 1.4.11: a graphic reads at 3:1');
+      // team.splash design.html: `<h2 class="h2">Team RVM</h2>`, tokens
+      // h2 22/26 600 (textTheme.headlineSmall), in on-shell.
+      final style = tester
+          .widget<RichText>(find.descendant(
+              of: find.text('Team RVM'), matching: find.byType(RichText)))
+          .text
+          .style!;
+      final h2 = RvmType.h2;
+      expect(style.fontSize, h2.fontSize);
+      expect(style.height, h2.height);
+      expect(style.fontWeight, h2.fontWeight);
+      expect(style.letterSpacing, h2.letterSpacing);
+      expect(style.fontFamily, h2.fontFamily);
+      expectReads(tester, find.text('Team RVM'),
+          roles: [p.onShell], background: p.shell, min: 4.5);
     });
 
     testWidgets('$name: 320 x 568, text x3, keyboard up: no overflow',
@@ -164,7 +149,6 @@ void main() {
       addTearDown(tester.view.reset);
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await _pump(tester, dark: dark);
-      await tester.pump(RvmMotion.slow);
       expect(tester.takeException(), isNull);
       final screen = tester.getRect(find.byType(SplashScreen));
       for (final f in [find.byType(RvmLogo), find.text('Team RVM')]) {
@@ -173,10 +157,11 @@ void main() {
             isTrue,
             reason: '$f inside the screen');
       }
-      // Centred on the screen, like the phone's launch screen before it,
-      // with its clear space to the title.
+      // Centred on the screen, with its clear space to the title and to
+      // the screen's sides.
       final logo = tester.getRect(find.byType(RvmLogo));
       expect(logo.center.dx, closeTo(screen.center.dx, 0.5));
+      expect(logo.left - screen.left, greaterThanOrEqualTo(logo.height));
       _expectClearSpaceAbove(tester, find.text('Team RVM'));
 
       // A keyboard (from the screen before) leaves 268 px: it scrolls rather
@@ -198,24 +183,9 @@ void main() {
     expect(region.value.statusBarIconBrightness, Brightness.light);
     expect(region.value.statusBarBrightness, Brightness.dark);
     expect(region.value.statusBarColor, Colors.transparent);
+    // The screen after it asks for its own: status_bar_issue156_test.
   });
 
-  testWidgets('reduce motion: logo and title at full at once, no frames',
-      (tester) async {
-    await _pump(tester, reduced: true);
-    expect(_logo(tester), 1);
-    expect(_title(tester), 1);
-    expect(_titleDrop(tester), 0);
-    expect(tester.hasRunningAnimations, isFalse);
-    await tester.pump(TeamSkeletonPulse.period);
-    expect(_logo(tester), 1);
-  });
-
-  testWidgets('out of view (TickerMode off): no frames', (tester) async {
-    await _pump(tester,
-        wrap: (splash) => TickerMode(enabled: false, child: splash));
-    expect(tester.hasRunningAnimations, isFalse);
-  });
   group('sign-in', () {
     for (final dark in [false, true]) {
       testWidgets(

@@ -379,17 +379,15 @@ void main() {
       testWidgets('splash: logo and title, no spinner', (tester) async {
         await tester
             .pumpWidget(MaterialApp(theme: theme, home: const SplashScreen()));
-        await tester.pump(RvmMotion.slow);
+        // The first frame, as the phone's launch screen hands over: the
+        // splash stands still (plan step 13, #156 review).
         expectReads(tester, find.text('Team RVM'),
             roles: [p.onShell], background: p.shell, min: 4.5);
-        // The logo orange reads on the shell at full and at the bottom of
-        // its breath (plan step 13: no spinner, the logo breathes).
+        // The logo orange, at full colour, reads on the shell.
         expect(contrast(p.primary, p.shell), greaterThanOrEqualTo(3));
-        final dimmest =
-            over(p.primary.withValues(alpha: SplashScreen.breathDim), p.shell);
-        expect(contrast(dimmest, p.shell), greaterThanOrEqualTo(3));
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(find.byType(RvmLogo), findsOneWidget);
+        expect(tester.hasRunningAnimations, isFalse);
       });
     });
   }
