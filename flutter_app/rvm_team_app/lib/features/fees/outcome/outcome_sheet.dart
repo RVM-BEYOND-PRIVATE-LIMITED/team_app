@@ -30,6 +30,17 @@ Future<FollowupOutcomeDraft?> showFollowupOutcomeSheet(
 /// and the next follow-up date (optional, tomorrow or later in IST, the
 /// Scheduler's rule in `outcome_rules.dart`).
 ///
+/// rvm-ds@1 (team_app #156, plan step 28; the kit has no drawing of this
+/// sheet: its parts, "needs design"): the title as the sheet's h3 with the
+/// kit's 48 px tonal close button, each block's label in the kit's field
+/// label (Inter 13/700; the words stay in upper case, as
+/// fees_outcome_form_issue53_test pins them), the two outcomes as cards
+/// (the orange tint and a text-coloured ring on the chosen one), the remark
+/// in the kit's 56 px text area, the date as the outline pill with the
+/// tonal "Clear date" beside it, the check's message as the crimson notice,
+/// and "Save" as the dark pill (the sheet sits over a screen that has its
+/// own main action).
+///
 /// The sheet makes one idempotency key when it opens, and every Save of it
 /// carries that key; another sheet makes another key.
 class FollowupOutcomeSheet extends StatefulWidget {
@@ -51,11 +62,6 @@ class _FollowupOutcomeSheetState extends State<FollowupOutcomeSheet> {
   /// The Scheduler sets no latest next follow-up date; the calendar needs
   /// one, so it ends far enough out never to be the limit.
   static final _lastDay = DateTime(2100, 12, 31);
-
-  /// Icon buttons are 40 px by default and padded to a larger target only on
-  /// some platforms; these are 44 px everywhere.
-  static final _iconTarget =
-      IconButton.styleFrom(minimumSize: const Size.square(44));
 
   late final String _key;
   final _remark = TextEditingController();
@@ -133,20 +139,20 @@ class _FollowupOutcomeSheetState extends State<FollowupOutcomeSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final small = theme.textTheme.bodySmall
-        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final p = context.palette;
+    final small = RvmType.bodySm.copyWith(color: p.textMuted);
+    Widget label(String text) =>
+        TeamFitText(text, style: RvmType.label.copyWith(color: p.text));
     final date = _nextDate;
     final dateError = _dateError;
 
     return Padding(
-      padding:
-          EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
         top: false,
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(
-              RvmSpacing.md, 0, RvmSpacing.md, RvmSpacing.lg),
+              RvmSpacing.s5, 0, RvmSpacing.s5, RvmSpacing.lg),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -154,56 +160,56 @@ class _FollowupOutcomeSheetState extends State<FollowupOutcomeSheet> {
               TeamSheetHeader(
                 title: 'Call outcome',
                 icon: Icons.phone_in_talk_rounded,
-                // The kit's own close button is compact; this one keeps the
-                // 44 px touch target.
-                trailing: IconButton(
-                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  onPressed: () => Navigator.of(context).pop(),
-                  style: _iconTarget,
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                ),
+                onClose: () => Navigator.of(context).pop(),
               ),
               const SizedBox(height: RvmSpacing.xs),
               Text('How did the call go?', style: small),
               const SizedBox(height: RvmSpacing.md),
-              const TeamFieldLabel('Outcome'),
-              const SizedBox(height: RvmSpacing.sm),
+              label('OUTCOME'),
+              const SizedBox(height: TeamField.labelGap),
               _OutcomeChoice(
                 selected: _outcome,
                 onChanged: (o) => setState(() => _outcome = o),
               ),
               const SizedBox(height: RvmSpacing.md),
-              const TeamFieldLabel('Remark (optional)'),
-              const SizedBox(height: RvmSpacing.sm),
-              TextField(
-                controller: _remark,
-                minLines: 3,
-                maxLines: 6,
-                keyboardType: TextInputType.multiline,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(
-                    hintText: 'What was said on the call'),
+              TeamField(
+                label: 'REMARK (OPTIONAL)',
+                child: TextField(
+                  controller: _remark,
+                  minLines: 3,
+                  maxLines: 6,
+                  keyboardType: TextInputType.multiline,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                      hintText: 'What was said on the call'),
+                ),
               ),
               const SizedBox(height: RvmSpacing.md),
-              const TeamFieldLabel('Next follow-up (optional)'),
-              const SizedBox(height: RvmSpacing.sm),
+              label('NEXT FOLLOW-UP (OPTIONAL)'),
+              const SizedBox(height: TeamField.labelGap),
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton.icon(
+                    child: TeamOutlineButton(
+                      label: date == null ? 'Pick a date' : _dayLabel(date),
+                      icon: Icons.event_rounded,
+                      block: true,
                       onPressed: _pickDate,
-                      icon: const Icon(Icons.event_rounded),
-                      label: Text(
-                          date == null ? 'Pick a date' : _dayLabel(date)),
                     ),
                   ),
                   if (date != null) ...[
-                    const SizedBox(width: RvmSpacing.xs),
+                    const SizedBox(width: RvmSpacing.sm),
+                    // The kit's tonal icon button (48, soft grey).
                     IconButton(
                       tooltip: 'Clear date',
                       onPressed: _clearDate,
-                      style: _iconTarget,
-                      icon: const Icon(Icons.close_rounded),
+                      style: IconButton.styleFrom(
+                        backgroundColor: p.surface,
+                        foregroundColor: p.text,
+                        minimumSize: const Size.square(RvmSize.tapMin),
+                      ),
+                      icon:
+                          const Icon(Icons.close_rounded, size: RvmSize.iconMd),
                     ),
                   ],
                 ],
@@ -227,10 +233,11 @@ class _FollowupOutcomeSheetState extends State<FollowupOutcomeSheet> {
                 ),
                 const SizedBox(height: RvmSpacing.sm),
               ],
-              FilledButton.icon(
+              TeamDarkButton(
+                label: 'Save',
+                icon: Icons.check_rounded,
+                block: true,
                 onPressed: _outcome == null ? null : _save,
-                icon: const Icon(Icons.check_rounded),
-                label: const Text('Save'),
               ),
             ],
           ),
@@ -310,8 +317,6 @@ class _OutcomeOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final p = context.palette;
     // Good and warning tones from the palette, so dark mode follows.
     final (icon, tone, soft) = switch (outcome) {
@@ -341,8 +346,8 @@ class _OutcomeOption extends StatelessWidget {
           // The orange tint marks the choice; the ring and the radio are
           // the text colour, like the theme's Radio and the kit's `.check`:
           // orange on its own tint is 2.37:1, under the 3:1 a state needs.
-          color: selected ? scheme.primaryContainer : null,
-          borderColor: selected ? scheme.onSurface : null,
+          color: selected ? p.primaryTint : null,
+          borderColor: selected ? p.text : null,
           child: Row(
             children: [
               TeamIconBadge(
@@ -356,8 +361,8 @@ class _OutcomeOption extends StatelessWidget {
               Expanded(
                 child: Text(
                   outcome.label,
-                  style: theme.textTheme.titleSmall
-                      ?.copyWith(fontWeight: FontWeight.w700),
+                  style: RvmType.body
+                      .copyWith(fontWeight: FontWeight.w700, color: p.text),
                 ),
               ),
               const SizedBox(width: 8),
@@ -366,7 +371,7 @@ class _OutcomeOption extends StatelessWidget {
                     ? Icons.radio_button_checked_rounded
                     : Icons.radio_button_unchecked_rounded,
                 size: 22,
-                color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
+                color: selected ? p.text : p.textMuted,
               ),
             ],
           ),
