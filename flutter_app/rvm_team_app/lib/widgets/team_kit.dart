@@ -1493,9 +1493,14 @@ class TeamListRow extends StatelessWidget {
     this.leading,
     this.trailing,
     this.onTap,
+    this.titleStyle,
   });
 
   final String title;
+
+  /// Merged over the title's Inter 15/700 (e.g. a line through a task
+  /// that is done).
+  final TextStyle? titleStyle;
   final String? subtitle;
 
   /// Shown instead of [subtitle].
@@ -1540,8 +1545,9 @@ class TeamListRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   TeamFitText(title,
-                      style: RvmType.body.copyWith(
-                          fontWeight: FontWeight.w700, color: p.text)),
+                      style: RvmType.body
+                          .copyWith(fontWeight: FontWeight.w700, color: p.text)
+                          .merge(titleStyle)),
                   if (sub != null) sub,
                 ],
               ),

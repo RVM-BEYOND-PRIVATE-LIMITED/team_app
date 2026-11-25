@@ -10,7 +10,20 @@ import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
+import '../../widgets/team_refresh.dart';
 
+/// The Inbox tab for a teaching role: today's batches to mark.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 21; kit team.inbox,
+/// its faculty controls C01-C06): the tab's collapsing shell header with the
+/// logo and Refresh (C01, C02), then the white work area: the day's summary
+/// as a kit row (marked today, this month's share, the remarks pill), "Today's
+/// batches" as the h3 with "All batches" as a text button (C04), and the
+/// classes as rows in one card, each opening its marking (with "Join" for a
+/// class with a Meet link, its own button). No class today: the kit's empty
+/// state and "Open all my batches" as the outline pill (C06). The loading
+/// blocks and the error with Retry (C03) are the kit's. No fade. A pull waits
+/// for the answer.
 class FacultyAttendanceInbox extends StatelessWidget {
   const FacultyAttendanceInbox({super.key});
 
@@ -20,7 +33,7 @@ class FacultyAttendanceInbox extends StatelessWidget {
     return BlocProvider(
       create: (_) => getIt<LoadBloc<FacultyDay>>()..add(const LoadRequested()),
       child: Scaffold(
-        backgroundColor: p.canvas,
+        backgroundColor: p.bg,
         body: NestedScrollView(
           headerSliverBuilder: (context, innerBoxIsScrolled) => [
             TeamCollapsingHeader(
@@ -85,81 +98,60 @@ class FacultyAttendanceInbox extends StatelessWidget {
       return const AppEmpty(message: 'No batches to mark today.');
     }
     final sessions = day.sessions;
+    final bloc = context.read<LoadBloc<FacultyDay>>();
     return RefreshIndicator(
-      onRefresh: () async =>
-          context.read<LoadBloc<FacultyDay>>().add(const LoadRefreshed()),
+      onRefresh: () => teamRefresh(bloc,
+          reload: () => bloc.add(const LoadRefreshed()),
+          answered: (s) => s.status != LoadStatus.loading),
       child: ListView(
-        padding: const EdgeInsets.all(RvmSpacing.md),
+        physics: const AlwaysScrollableScrollPhysics(),
+        // `.body{padding:var(--space-5);gap:var(--space-4)}`.
+        padding: const EdgeInsets.all(RvmSpacing.s5),
         children: [
-          TeamCard(
-            child: Row(
-              children: [
-                const TeamIconBadge(
-                    icon: Icons.fact_check_outlined, size: 38, iconSize: 18),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                          '${day.markedToday} of ${day.sessionsToday} marked today',
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleSmall
-                              ?.copyWith(fontSize: 13)),
-                      Text(
-                          'This month ${day.monthPercentage}% · ${day.activeStudents} active students',
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(fontSize: 10.5)),
-                    ],
-                  ),
-                ),
-                TeamPill(
-                  label: day.pendingRemarks > 0
-                      ? '${day.pendingRemarks} remarks due'
-                      : 'On track',
-                  tone: day.pendingRemarks > 0
-                      ? TeamPillTone.warning
-                      : TeamPillTone.success,
-                  dense: true,
-                ),
-              ],
-            ),
-          ),
-          if (sessions.isNotEmpty) ...[
-            const SizedBox(height: RvmSpacing.md),
-            TeamSectionHeader(
-              title: "Today's batches",
-              titleStyle: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-              trailing: TextButton(
-                onPressed: () => context.push('/work/batches'),
-                style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 28), padding: EdgeInsets.zero),
-                child:
-                    const Text('All batches', style: TextStyle(fontSize: 11)),
+          TeamListCard(rows: [
+            TeamListRow(
+              icon: Icons.fact_check_outlined,
+              title: '${day.markedToday} of ${day.sessionsToday} marked today',
+              subtitleWidget: _Lines(
+                line: 'This month ${day.monthPercentage}% · '
+                    '${day.activeStudents} active students',
+                pills: [
+                  day.pendingRemarks > 0
+                      ? TeamPill(
+                          label: '${day.pendingRemarks} remarks due',
+                          tone: TeamPillTone.warning)
+                      : const TeamPill(
+                          label: 'On track', tone: TeamPillTone.success),
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            for (final session in sessions) ...[
-              _SessionCard(session: session),
-              const SizedBox(height: 8),
-            ],
+          ]),
+          const SizedBox(height: RvmSpacing.md),
+          if (sessions.isNotEmpty) ...[
+            TeamSectionHeader(
+              title: "Today's batches",
+              // C04.
+              trailing: TeamTextButton(
+                label: 'All batches',
+                size: TeamButtonSize.sm,
+                onPressed: () => context.push('/work/batches'),
+              ),
+            ),
+            const SizedBox(height: RvmSpacing.s3),
+            TeamListCard(rows: [
+              for (final session in sessions) _SessionRow(session: session),
+            ]),
           ] else ...[
-            const SizedBox(height: RvmSpacing.lg),
             const AppEmpty(
               icon: Icons.event_available_outlined,
               message: 'No classes are scheduled for today.',
             ),
-            const SizedBox(height: RvmSpacing.md),
-            OutlinedButton.icon(
+            // C06.
+            TeamOutlineButton(
+              label: 'Open all my batches',
+              icon: Icons.menu_book_outlined,
+              block: true,
               onPressed: () => context.push('/work/batches'),
-              icon: const Icon(Icons.menu_book_outlined, size: 18),
-              label: const Text('Open all my batches'),
             ),
           ],
         ],
@@ -168,71 +160,81 @@ class FacultyAttendanceInbox extends StatelessWidget {
   }
 }
 
-class _SessionCard extends StatelessWidget {
-  const _SessionCard({required this.session});
-  final FacultySession session;
+/// A row's second line and its pills under it (under the words, not at the
+/// row's end, so at large text on a 320 px phone the title keeps the row's
+/// width and nothing overflows).
+class _Lines extends StatelessWidget {
+  const _Lines({this.line, required this.pills});
+  final String? line;
+  final List<Widget> pills;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (line != null && line!.isNotEmpty)
+          TeamFitText(line!,
+              style: RvmType.bodySm.copyWith(color: p.textMuted)),
+        if (pills.isNotEmpty) ...[
+          const SizedBox(height: RvmSpacing.xs),
+          Wrap(
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.xs,
+            children: pills,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// One class today (team.inbox C01 list), a kit row: the batch, its time,
+/// centre and head count, then Covered (grey) and Mark (the orange tint:
+/// it needs the teacher) or Marked (the yellow good news) as pills. The row
+/// opens the marking; "Join", for a class with a Meet link, is its own text
+/// button after it (its own node for screen readers).
+class _SessionRow extends StatelessWidget {
+  const _SessionRow({required this.session});
+  final FacultySession session;
+
+  @override
+  Widget build(BuildContext context) {
     final time = [
       if (session.startTime != null)
         '${session.startTime}${session.endTime != null ? '–${session.endTime}' : ''}',
       if (session.locationName != null) session.locationName!,
       '${session.students} students',
     ].join(' · ');
-    return TeamCard(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-      onTap: () => _open(context),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  session.name.replaceAll('_', ' '),
-                  softWrap: true,
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleSmall
-                      ?.copyWith(fontSize: 12),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  time,
-                  softWrap: true,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(fontSize: 10),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 6),
+    final row = TeamListRow(
+      title: session.name.replaceAll('_', ' '),
+      subtitleWidget: _Lines(
+        line: time,
+        pills: [
           if (session.covered)
-            const Padding(
-              padding: EdgeInsets.only(right: 4),
-              child: TeamPill(
-                  label: 'Covered', tone: TeamPillTone.info, dense: true),
-            ),
-          if ((session.meetLink ?? '').isNotEmpty)
-            TextButton(
-              onPressed: () => launchUrl(Uri.parse(session.meetLink!),
-                  mode: LaunchMode.externalApplication),
-              child: const Text('Join'),
-            ),
+            const TeamPill(label: 'Covered', tone: TeamPillTone.info),
           TeamPill(
             label: session.marked ? 'Marked' : 'Mark',
             tone: session.marked ? TeamPillTone.success : TeamPillTone.orange,
-            dense: true,
           ),
-          const SizedBox(width: 2),
-          Icon(Icons.chevron_right_rounded,
-              size: 18, color: p.subtle),
         ],
       ),
+      onTap: () => _open(context),
+    );
+    if ((session.meetLink ?? '').isEmpty) return row;
+    return Row(
+      children: [
+        Expanded(child: row),
+        const SizedBox(width: RvmSpacing.xs),
+        TeamTextButton(
+          label: 'Join',
+          size: TeamButtonSize.sm,
+          onPressed: () => launchUrl(Uri.parse(session.meetLink!),
+              mode: LaunchMode.externalApplication),
+        ),
+      ],
     );
   }
 

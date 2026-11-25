@@ -95,6 +95,53 @@ double teamButtonOneLineWidth(BuildContext context, String label,
       2 * (horizontalPadding ?? size.horizontalPadding);
 }
 
+/// Two kit buttons side by side, as the kit's `.hstack` draws them (equal
+/// halves 8 apart, each pill with [teamButtonPairedPadding] sides), while
+/// each of [labels] fits its half on one line at the user's text size;
+/// stacked at full width otherwise (a 320 px phone, large text), 12 apart
+/// (`.stack`), so a label never breaks inside a word. [builder] makes the
+/// two buttons, told whether they are [paired] (then give them the paired
+/// padding, `block: true`).
+class TeamButtonPair extends StatelessWidget {
+  const TeamButtonPair({
+    super.key,
+    required this.labels,
+    required this.builder,
+    this.size = TeamButtonSize.lg,
+  });
+
+  /// The two buttons' labels and icons, measured to choose the layout.
+  final List<({String label, IconData? icon})> labels;
+  final List<Widget> Function(bool paired) builder;
+
+  /// The buttons' size, for the measuring.
+  final TeamButtonSize size;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        final half = (box.maxWidth - RvmSpacing.sm) / 2;
+        final paired = labels.every((b) =>
+            teamButtonOneLineWidth(context, b.label,
+                icon: b.icon,
+                size: size,
+                horizontalPadding: teamButtonPairedPadding) <=
+            half);
+        final buttons = builder(paired);
+        if (!paired) {
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: RvmSpacing.s3,
+            children: buttons,
+          );
+        }
+        return Row(
+          spacing: RvmSpacing.sm,
+          children: [for (final b in buttons) Expanded(child: b)],
+        );
+      });
+}
+
 /// Marks a subtree as drawn on the shell, so the kit's dark and outline
 /// buttons inside it take their on-shell look (components.html `.hero
 /// .btn-dark`: on-shell fill with shell words; `.hero .btn-outline`:
@@ -294,6 +341,7 @@ class TeamDarkButton extends StatelessWidget {
     this.size = TeamButtonSize.lg,
     this.block = false,
     this.busy = false,
+    this.horizontalPadding,
   });
 
   final String label;
@@ -302,6 +350,11 @@ class TeamDarkButton extends StatelessWidget {
   final TeamButtonSize size;
   final bool block;
   final bool busy;
+
+  /// The pill's left and right padding; null is the size's
+  /// ([TeamButtonSize.horizontalPadding]). [teamButtonPairedPadding] in a
+  /// [TeamButtonPair].
+  final double? horizontalPadding;
 
   @override
   Widget build(BuildContext context) => _KitButton(
@@ -312,6 +365,7 @@ class TeamDarkButton extends StatelessWidget {
         size: size,
         block: block,
         busy: busy,
+        horizontalPadding: horizontalPadding,
       );
 }
 
