@@ -722,9 +722,11 @@ class _KpiCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Icon(
-                        change.direction(value!) > 0
-                            ? Icons.arrow_upward_rounded
-                            : Icons.arrow_downward_rounded,
+                        switch (change.direction(value!)) {
+                          > 0 => Icons.arrow_upward_rounded,
+                          < 0 => Icons.arrow_downward_rounded,
+                          _ => Icons.remove_rounded,
+                        },
                         size: MediaQuery.textScalerOf(context).scale(14),
                         color: p.textMuted,
                       ),
