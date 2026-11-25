@@ -12,6 +12,12 @@ import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
 
 /// Phase 2C, E7: the digital staff ID card with its signed verification link.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 24; kit team.id_card): the
+/// dark header, the flat shell card, then the verification link with "Share"
+/// as the screen's one orange fade (C03) and "Copy link" as the outline pill
+/// (C02); the states come from the kit (C01). The real strings, data and
+/// handlers are unchanged.
 class IdCardScreen extends StatefulWidget {
   const IdCardScreen({super.key});
 
@@ -84,7 +90,9 @@ class _IdCardScreenState extends State<IdCardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Scaffold(
+      backgroundColor: p.bg,
       body: Column(
         children: [
           const TeamPageHeader(
@@ -97,14 +105,13 @@ class _IdCardScreenState extends State<IdCardScreen> {
 
   Widget _body() {
     final p = context.palette;
-    if (_loading) return const AppLoading();
+    if (_loading) return const AppLoading(label: 'Loading your ID card');
     if (_failure != null) {
       return AppError(message: _failure!.message, onRetry: _load);
     }
     final card = _card!;
-    final scheme = Theme.of(context).colorScheme;
     return ListView(
-      padding: const EdgeInsets.all(RvmSpacing.md),
+      padding: const EdgeInsets.all(RvmSpacing.s5),
       children: [
         Card(
           child: Container(
@@ -143,19 +150,16 @@ class _IdCardScreenState extends State<IdCardScreen> {
                   ),
                 ),
                 const SizedBox(height: RvmSpacing.md),
-                Text(card.fullName,
+                TeamFitText(card.fullName,
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: p.onShell, fontWeight: FontWeight.w700)),
-                if (card.designation != null)
+                    style: RvmType.h3.copyWith(
+                        color: p.onShell, fontWeight: FontWeight.w700)),                if (card.designation != null)
                   Text(card.designation!,
-                      style: TextStyle(
-                          color: p.shellMuted)),
+                      style: RvmType.bodySm.copyWith(color: p.shellMuted)),
                 if (card.employeeCode != null) ...[
                   const SizedBox(height: 4),
                   Text('Employee ${card.employeeCode}',
-                      style: TextStyle(
-                          color: p.shellMuted)),
+                      style: RvmType.bodySm.copyWith(color: p.shellMuted)),
                 ],
                 const SizedBox(height: 8),
                 Text(
@@ -163,12 +167,11 @@ class _IdCardScreenState extends State<IdCardScreen> {
                         .where((s) => s != null && s.isNotEmpty)
                         .join(' · '),
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                        color: p.shellMuted)),
+                    style: RvmType.bodySm.copyWith(color: p.shellMuted)),
                 const SizedBox(height: 8),
                 Text('ACTIVE EMPLOYEE',
-                    style: TextStyle(
-                        color: p.secondary,
+                    style: RvmType.label.copyWith(
+                        color: p.primary,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 1)),
               ],
@@ -177,61 +180,59 @@ class _IdCardScreenState extends State<IdCardScreen> {
         ),
         if (_verifyLink != null) ...[
           const SizedBox(height: RvmSpacing.md),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(RvmSpacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Verification link',
-                      style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: 6),
-                  SelectableText(_verifyLink!,
-                      style: Theme.of(context).textTheme.bodySmall),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final messenger = ScaffoldMessenger.of(context);
-                            await Clipboard.setData(
-                                ClipboardData(text: _verifyLink!));
-                            messenger
-                              ..hideCurrentSnackBar()
-                              ..showSnackBar(const SnackBar(
-                                  content: Text('Link copied.')));
-                          },
-                          icon: const Icon(Icons.copy, size: 16),
-                          label: const Text('Copy link'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () => _share(context),
-                          icon: const Icon(Icons.share_outlined, size: 16),
-                          label: const Text('Share'),
-                          style: FilledButton.styleFrom(
-                              backgroundColor: p.primary,
-                              foregroundColor: p.onPrimary),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+          TeamCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TeamFitText('Verification link',
+                    style: RvmType.h3.copyWith(color: p.text)),
+                const SizedBox(height: 6),
+                SelectableText(_verifyLink!,
+                    style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                const SizedBox(height: RvmSpacing.s3),
+                TeamButtonPair(
+                  labels: const [
+                    (label: 'Copy link', icon: Icons.copy),
+                    (label: 'Share', icon: Icons.share_outlined),
+                  ],
+                  builder: (paired) => [
+                    TeamOutlineButton(
+                      label: 'Copy link',
+                      icon: Icons.copy,
+                      block: true,
+                      horizontalPadding:
+                          paired ? teamButtonPairedPadding : null,
+                      onPressed: () => _copy(context),
+                    ),
+                    TeamFadeButton(
+                      label: 'Share',
+                      icon: Icons.share_outlined,
+                      block: true,
+                      horizontalPadding:
+                          paired ? teamButtonPairedPadding : null,
+                      onPressed: () => _share(context),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ],
         const SizedBox(height: RvmSpacing.md),
         Text(
             'The link proves employment without a sign-in and expires in 90 days.',
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: scheme.onSurfaceVariant)),
+            style: RvmType.caption.copyWith(color: p.textMuted)),
       ],
     );
+  }
+
+  Future<void> _copy(BuildContext context) async {
+    final link = _verifyLink;
+    if (link == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    await Clipboard.setData(ClipboardData(text: link));
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Link copied.')));
   }
 }
