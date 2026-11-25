@@ -9,6 +9,9 @@
 // - The day's headline wraps between words, never inside one ("Punche" /
 //   "d in", seen there too: "punched" is wider than the card at x3); the
 //   month's tiles keep each label on one line.
+// - #156 review: "Punch unavailable on this phone" (the dialog of a phone
+//   that may not punch) wraps between words at x3 ("Punch un" /
+//   "available" before), and stays inside the phone with Report to HR.
 
 import 'package:bloc_test/bloc_test.dart';
 import 'package:core_bloc/core_bloc.dart';
@@ -56,15 +59,18 @@ double _width(String text, TextStyle style) {
   return width;
 }
 
-PunchState _day({required bool onDuty}) => PunchState(
+PunchState _day(
+        {required bool onDuty,
+        AttendanceDevice device = const AttendanceDevice(
+            thisPhone: 'own', hasRegisteredPhone: true)}) =>
+    PunchState(
       status: LoadStatus.success,
       data: MyAttendance(
         linked: true,
         branch: const AttendanceBranch(
             id: 'b1', name: '[Centre]', radiusM: 200, configured: true),
         shift: const AttendanceShift(start: '09:30', end: '18:30'),
-        device:
-            const AttendanceDevice(thisPhone: 'own', hasRegisteredPhone: true),
+        device: device,
         today: PunchToday(
           day: '2026-11-20',
           punchedIn: onDuty,
@@ -134,6 +140,45 @@ void main() {
       for (final label in ['PRESENT', 'HALF-DAY', 'ABSENT', 'OFF-DAYS']) {
         expect(_lines(tester, find.text(label)), [label], reason: label);
       }
+    });
+  }
+
+  for (final dark in [false, true]) {
+    testWidgets(
+        '${dark ? 'dark' : 'light'}, 320 x 568 at text x3: "Punch '
+        'unavailable on this phone" in whole words, Report to HR in view',
+        (tester) async {
+      when(() => bloc.state).thenReturn(_day(
+          onDuty: false,
+          device: const AttendanceDevice(
+              thisPhone: 'revoked', hasRegisteredPhone: true)));
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(MaterialApp(
+          theme: dark ? RvmTheme.dark() : RvmTheme.light(),
+          home: PunchScreen(clock: () => DateTime(2026, 11, 25, 10, 4, 5))));
+      await tester.pump();
+      await tester.ensureVisible(find.text('Punch unavailable'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Punch unavailable'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      const title = 'Punch unavailable on this phone';
+      final words = title.split(' ');
+      final lines = _lines(tester, find.text(title));
+      expect(lines.length, greaterThan(1));
+      for (final line in lines) {
+        expect(line.split(' ').every(words.contains), isTrue,
+            reason: '$title broke into "$line"');
+      }
+      final report = tester.getRect(find.text('Report to HR'));
+      expect(report.top, greaterThanOrEqualTo(0));
+      expect(report.bottom, lessThanOrEqualTo(568));
+      expect(report.right, lessThanOrEqualTo(320));
     });
   }
 }

@@ -312,6 +312,7 @@ class _StatusCard extends StatelessWidget {
             onDuty: isIn,
             busy: punching,
             lastPunchAt: punches.isEmpty ? null : punches.last.at,
+            cooldownLeft: punchCooldownLeft(today),
             onDutySince: punchSessionStart(today),
             punchInLabel: 'Punch In Now',
             punchOutLabel: 'Punch Out Now',
@@ -383,13 +384,19 @@ class _StatusCard extends StatelessWidget {
     context.read<PunchBloc>().add(PunchRequested(kind));
   }
 
+  /// Why this phone may not punch, with "Report to HR" (the way from the
+  /// punch button to the report). The icon, title and reason scroll and the
+  /// actions stay in view, so a narrow phone at large text still reaches
+  /// them; the title wraps between words ("unavailable" whole at x3, #156
+  /// review).
   void _showDeviceBlock(BuildContext context, String? reason) {
     final p = context.palette;
     showTeamDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         icon: Icon(Icons.phone_android_rounded, color: p.danger),
-        title: const Text('Punch unavailable on this phone'),
+        title: const TeamFitText('Punch unavailable on this phone'),
         content: Text(reason ??
             'This phone is not the one registered for your attendance. Ask HR to reset it.'),
         actions: [
@@ -977,6 +984,11 @@ class _RemarkDialogState extends State<_RemarkDialog> {
 /// one fade) and "Cancel". It gives back the remark, trimmed, on Submit and
 /// nothing on Cancel; it owns the remark's controller (the 6dfeda0
 /// pattern). It scrolls above the keyboard.
+///
+/// Known gap (before #156, out of this restyle): the chosen reason and the
+/// register box are not sent; HR gets only "GPS issue: " and the remark.
+/// Sending them needs the owner's word on the remark's wording or a backend
+/// field.
 class _GpsIssueSheet extends StatefulWidget {
   const _GpsIssueSheet({this.branch, this.device});
   final String? branch;

@@ -49,6 +49,13 @@ DateTime? punchSessionStart(PunchToday? today) {
   return today?.firstIn;
 }
 
+/// The wait the server reported with the day (`today.cooldown_seconds`, its
+/// own clock), or null when it sent none.
+Duration? punchCooldownLeft(PunchToday? today) {
+  final seconds = today?.cooldownSeconds;
+  return seconds == null ? null : Duration(seconds: seconds);
+}
+
 /// The one-tap punch of Home and the Punch screen, exactly as KP described
 /// it:
 ///
@@ -69,6 +76,15 @@ DateTime? punchSessionStart(PunchToday? today) {
 /// A [hold] (the Punch screen's closed day or a phone that may not punch)
 /// replaces the three looks with its own words and look, and no clock.
 ///
+/// The countdown is the server's: [cooldownLeft] is the wait the server
+/// reported with the day (`today.cooldown_seconds`, its own clock), counted
+/// down on a monotonic watch from the moment the button got it, so a phone
+/// whose clock runs behind or ahead of the server's greys the button for
+/// exactly the server's wait (#156 review). Without it the button reads
+/// [lastPunchAt] against the phone's clock, and never waits longer than
+/// [PunchButton.cooldown] from the moment it learned of that punch. The
+/// server stays the authority: a press it refuses says so.
+///
 /// Motion: a change of state pulses the button (1 -> 1.045 -> 1 in 640 ms)
 /// while the fill crossfades and the glow fades in or out over 320 ms on
 /// the kit easing; a press scales it to 0.97 (TeamPressScale). Under reduce
@@ -85,6 +101,7 @@ class PunchButton extends StatefulWidget {
     this.punchInLabel = 'Punch In',
     this.punchOutLabel = 'Punch Out',
     this.hold,
+    this.cooldownLeft,
   });
 
   final bool onDuty;
@@ -93,12 +110,18 @@ class PunchButton extends StatefulWidget {
   final DateTime? onDutySince;
   final VoidCallback? onPressed;
 
+  /// The wait the server reported with the day (`today.cooldown_seconds`),
+  /// or null when it sent none.
+  final Duration? cooldownLeft;
+
   /// The words of the ready button, off duty and on duty.
   final String punchInLabel;
   final String punchOutLabel;
   final PunchHold? hold;
 
-  /// The wait between two punches (the server's own rule, `PUNCH_COOLDOWN`).
+  /// The wait between two punches (the server's own rule, `PUNCH_COOLDOWN`,
+  /// 180 s by default): the longest the button waits without the server's
+  /// [cooldownLeft].
   static const cooldown = Duration(minutes: 3);
 
   @override
@@ -111,6 +134,11 @@ class _PunchButtonState extends State<PunchButton>
   late final Animation<double> _scale;
   final WidgetStatesController _states = WidgetStatesController();
   Timer? _ticker;
+
+  /// Time since the button got its [PunchButton.cooldownLeft] and
+  /// [PunchButton.lastPunchAt]: monotonic, so neither the phone's clock nor
+  /// a change to it moves the countdown.
+  final Stopwatch _sinceTold = Stopwatch()..start();
 
   @override
   void initState() {
@@ -136,6 +164,11 @@ class _PunchButtonState extends State<PunchButton>
   void didUpdateWidget(PunchButton oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.lastPunchAt != widget.lastPunchAt ||
+        oldWidget.cooldownLeft != widget.cooldownLeft) {
+      _sinceTold.reset();
+    }
+    if (oldWidget.lastPunchAt != widget.lastPunchAt ||
+        oldWidget.cooldownLeft != widget.cooldownLeft ||
         oldWidget.onDuty != widget.onDuty ||
         oldWidget.onDutySince != widget.onDutySince ||
         oldWidget.hold != widget.hold) {
@@ -157,10 +190,21 @@ class _PunchButtonState extends State<PunchButton>
     super.dispose();
   }
 
+  /// The wait still to go: the server's, counted down since it was told;
+  /// without it, the phone clock's reading of the last punch, never more
+  /// than [PunchButton.cooldown] from the moment the button learned of it.
   Duration get _remaining {
-    final at = widget.lastPunchAt;
-    if (at == null) return Duration.zero;
-    final left = at.add(PunchButton.cooldown).difference(DateTime.now());
+    final told = widget.cooldownLeft;
+    final Duration left;
+    if (told != null) {
+      left = told - _sinceTold.elapsed;
+    } else {
+      final at = widget.lastPunchAt;
+      if (at == null) return Duration.zero;
+      final byClock = at.add(PunchButton.cooldown).difference(DateTime.now());
+      final bound = PunchButton.cooldown - _sinceTold.elapsed;
+      left = byClock < bound ? byClock : bound;
+    }
     return left.isNegative ? Duration.zero : left;
   }
 

@@ -524,6 +524,7 @@ class _ScheduleCard extends StatelessWidget {
                     onDuty: onDuty,
                     busy: state.punching,
                     lastPunchAt: lastPunch?.at,
+                    cooldownLeft: punchCooldownLeft(today),
                     onDutySince: sessionStart,
                     onPressed: state.punching
                         ? null
@@ -755,6 +756,7 @@ class HomePunchButton extends StatelessWidget {
     required this.lastPunchAt,
     required this.onDutySince,
     required this.onPressed,
+    this.cooldownLeft,
   });
 
   final bool onDuty;
@@ -763,11 +765,15 @@ class HomePunchButton extends StatelessWidget {
   final DateTime? onDutySince;
   final VoidCallback? onPressed;
 
+  /// The server's wait ([PunchButton.cooldownLeft]).
+  final Duration? cooldownLeft;
+
   @override
   Widget build(BuildContext context) => PunchButton(
         onDuty: onDuty,
         busy: busy,
         lastPunchAt: lastPunchAt,
+        cooldownLeft: cooldownLeft,
         onDutySince: onDutySince,
         onPressed: onPressed,
       );

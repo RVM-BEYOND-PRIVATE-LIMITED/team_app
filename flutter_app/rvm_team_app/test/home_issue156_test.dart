@@ -99,9 +99,11 @@ class _Reads {
   }
 }
 
-/// A day on duty since an hour ago, inside the geofence.
-PunchState _onDuty() {
+/// A day on duty since an hour ago, inside the geofence. [inAt] moves the
+/// punch-in; [cooldownSeconds] is the wait the server reported.
+PunchState _onDuty({DateTime? inAt, int? cooldownSeconds}) {
   final now = DateTime.now();
+  final since = inAt ?? now.subtract(const Duration(hours: 1));
   return PunchState(
     status: LoadStatus.success,
     data: MyAttendance(
@@ -119,11 +121,9 @@ PunchState _onDuty() {
         day: '2026-11-25',
         punchedIn: true,
         done: false,
-        firstIn: now.subtract(const Duration(hours: 1)),
-        punches: [
-          AttendancePunch(
-              kind: 'in', at: now.subtract(const Duration(hours: 1))),
-        ],
+        firstIn: since,
+        punches: [AttendancePunch(kind: 'in', at: since)],
+        cooldownSeconds: cooldownSeconds,
       ),
     ),
     distanceMeters: 120,
@@ -667,6 +667,28 @@ void main() {
       expect(tester.getSize(find.byTooltip('Refresh distance')).height,
           greaterThanOrEqualTo(RvmSize.tapMin));
     });
+
+    // #156 review: a phone ten minutes behind the server (the punch-in
+    // stamped "ahead" of it) waits the server's wait, not thirteen minutes.
+    for (final (seconds, ready) in [(0, true), (90, false)]) {
+      testWidgets(
+          'the schedule card\'s punch button waits the server\'s '
+          '${seconds}s', (tester) async {
+        _registerHome(_Reads(),
+            punch: _onDuty(
+                inAt: DateTime.now().add(const Duration(minutes: 10)),
+                cooldownSeconds: seconds));
+        await pumpHome(tester, role: AppRole.salesExecutive);
+        expect(tester.takeException(), isNull);
+        if (ready) {
+          expect(find.text('Punch Out'), findsOneWidget);
+          expect(find.textContaining('Punch Out in'), findsNothing);
+        } else {
+          expect(tester.widget<Text>(find.textContaining('Punch Out in')).data,
+              matches(r'^Punch Out in 1:(2\d|30)$'));
+        }
+      });
+    }
 
     testWidgets('the schedule card loads as grey blocks, pulsing in flight',
         (tester) async {
