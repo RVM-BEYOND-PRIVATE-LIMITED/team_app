@@ -198,7 +198,11 @@ class _CrmQuizScreenState extends State<CrmQuizScreen> {
         children: [
           // The countdown: Outfit, figures of one width so the ticking
           // seconds do not shift; crimson from ten seconds, bolder then so
-          // the change does not rest on colour alone.
+          // the change does not rest on colour alone. The clock and "1
+          // question" share the room in two halves: the clock at the
+          // card's start, the words ending at its far edge (a loose clock
+          // slot left its unused half after the words, mid-card; #156
+          // review).
           TeamCard(
             child: Row(
               children: [
@@ -207,16 +211,19 @@ class _CrmQuizScreenState extends State<CrmQuizScreen> {
                 const SizedBox(width: RvmSpacing.sm),
                 // Never a digit lost: at large text on a narrow phone the
                 // clock is drawn smaller rather than cut.
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
+                Expanded(
+                  child: Align(
                     alignment: AlignmentDirectional.centerStart,
-                    child: Text(
-                      _clock(_secondsLeft),
-                      style: RvmType.h2.copyWith(
-                        color: last ? p.danger : p.text,
-                        fontWeight: last ? FontWeight.w700 : null,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        _clock(_secondsLeft),
+                        style: RvmType.h2.copyWith(
+                          color: last ? p.danger : p.text,
+                          fontWeight: last ? FontWeight.w700 : null,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                   ),
@@ -328,8 +335,11 @@ class _CenterCard extends StatelessWidget {
 }
 
 /// One answer: a full-width outline pill on the work area (components.html
-/// `.btn-outline`, the theme's), its words at the start and wrapping, the
-/// kit's press scale (0.97 in 120 ms; none under reduce motion).
+/// `.btn-outline`, the theme's), its words at the start and wrapping
+/// between words (a word too long for the pill at large text shrinks, to
+/// its 100 % size at most, as on every kit button: "B. Micrometer" broke
+/// as "Micromete / r" at text x3; #156 review), the kit's press scale
+/// (0.97 in 120 ms; none under reduce motion).
 class _OptionButton extends StatefulWidget {
   const _OptionButton({required this.label, required this.onPressed});
 
@@ -362,7 +372,7 @@ class _OptionButtonState extends State<_OptionButton> {
                 horizontal: RvmSpacing.s5, vertical: RvmSpacing.sm),
             textStyle: RvmType.buttonLg,
           ),
-          child: Text(widget.label),
+          child: TeamFitText(widget.label),
         ),
       );
 }
@@ -609,6 +619,13 @@ class _Tallies extends StatelessWidget {
 
 /// One tally (a soft grey card): its label in the caption, answered of
 /// rounds in Outfit (figures of one width), the accuracy in body-sm.
+///
+/// Side by side the three cards are one height: the label stays at the
+/// top and the figures at the bottom, so where one label wraps to two
+/// lines (a 320 px phone: "This month") the counts and the accuracies of
+/// the three still share their lines (centred, the wrapped card's figures
+/// sat 8 px lower; #156 review). Alone in its height (stacked) it is the
+/// same as before.
 class _Tally extends StatelessWidget {
   const _Tally({required this.label, required this.tally});
   final String label;
@@ -630,18 +647,23 @@ class _Tally extends StatelessWidget {
     return TeamCard(
       padding: padding,
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           TeamFitText(label,
               textAlign: TextAlign.center,
               style: RvmType.caption.copyWith(color: p.textMuted)),
-          const SizedBox(height: RvmSpacing.xs),
-          TeamFitText(countOf(tally),
-              textAlign: TextAlign.center,
-              style: countStyle.copyWith(color: p.text)),
-          TeamFitText(accuracyOf(tally),
-              textAlign: TextAlign.center,
-              style: RvmType.bodySm.copyWith(color: p.textMuted)),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: RvmSpacing.xs),
+              TeamFitText(countOf(tally),
+                  textAlign: TextAlign.center,
+                  style: countStyle.copyWith(color: p.text)),
+              TeamFitText(accuracyOf(tally),
+                  textAlign: TextAlign.center,
+                  style: RvmType.bodySm.copyWith(color: p.textMuted)),
+            ],
+          ),
         ],
       ),
     );

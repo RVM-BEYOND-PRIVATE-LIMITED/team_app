@@ -7,21 +7,29 @@
 //   one fade; Start opens the round;
 // - the question: the countdown (#156 "keep the quiz countdown") ticking in
 //   figures of one width, crimson and bolder from ten seconds, the same
-//   words; the options as outline pills that answer; back blocked while
-//   the question is open;
+//   words; the clock at the card's start and "1 question" at its far edge;
+//   the options as outline pills that answer; back blocked while the
+//   question is open;
 // - the result: right on the good-news card, wrong on the grey with the
-//   crimson mark; why, the section row, "Close" as the dark pill;
+//   crimson mark; why, the section row, "Close" as the dark pill, which
+//   goes back to the CRM home (and so after time up);
 // - time up and none waiting: the centred state with the dark pill;
-// - My quiz: the three tallies, the streak, the history rows;
+//   a failed load's Retry asks again;
+// - My quiz: the three tallies (their counts on one line where a label
+//   wraps), the streak, the history rows;
 // - Quiz results: the accuracy, the people as rows in the server's order;
-// - 320 x 568 at text x3, light and dark.
+// - 320 x 568 at text x3, light and dark. The real fonts (words kept
+//   whole at x3, the same two layouts at 320 px) are in
+//   real_fonts/crm_quiz_fit_issue156_test.
 
 import 'dart:async';
 
 import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rvm_team_app/data/repositories/crm_repository.dart';
 import 'package:rvm_team_app/domain/quiz_models.dart';
@@ -65,6 +73,33 @@ const _results = QuizResults(accuracy: 72, people: [
   QuizPersonResult(name: 'Caller Two', accuracy: 90, answered: 9, missed: 1),
   QuizPersonResult(name: 'Caller One', accuracy: 60, answered: 5, missed: 3),
 ]);
+
+RenderParagraph _paragraph(WidgetTester tester, String text) =>
+    tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text(text), matching: find.byType(RichText)));
+
+/// Where [text]'s letters are drawn on screen (not its whole line box,
+/// nor the space that hangs past the end of a wrapped line).
+Rect _ink(WidgetTester tester, String text) {
+  final p = _paragraph(tester, text);
+  Rect? rect;
+  for (final word in RegExp(r'\S+').allMatches(text)) {
+    for (final box in p.getBoxesForSelection(
+        TextSelection(baseOffset: word.start, extentOffset: word.end))) {
+      rect = rect == null ? box.toRect() : rect.expandToInclude(box.toRect());
+    }
+  }
+  return Rect.fromPoints(
+      p.localToGlobal(rect!.topLeft), p.localToGlobal(rect.bottomRight));
+}
+
+/// The lines [text] is drawn on.
+int _lines(WidgetTester tester, String text) => _paragraph(tester, text)
+    .getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: text.length))
+    .map((box) => box.top.round())
+    .toSet()
+    .length;
 
 void main() {
   late _MockCrmRepository crm;
@@ -114,6 +149,40 @@ void main() {
 
   Future<void> close(WidgetTester tester) =>
       tester.pumpWidget(const SizedBox());
+
+  /// The CRM home as a stub page, then the quiz pushed over it (as CRM
+  /// home's quiz card opens it), so Close can be seen going back.
+  Future<void> pumpOverCrm(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final router = GoRouter(initialLocation: '/crm', routes: [
+      GoRoute(
+        path: '/crm',
+        builder: (_, __) => const Scaffold(body: Text('at /crm')),
+        routes: [
+          GoRoute(path: 'quiz', builder: (_, __) => const CrmQuizScreen()),
+        ],
+      ),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+        MaterialApp.router(theme: RvmTheme.light(), routerConfig: router));
+    await tester.pump();
+    router.push('/crm/quiz');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(CrmQuizScreen), findsOneWidget);
+  }
+
+  /// After Close: the quiz is gone and the CRM home is back.
+  Future<void> expectBackOnCrm(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.takeException(), isNull);
+    expect(find.byType(CrmQuizScreen), findsNothing);
+    expect(find.text('at /crm'), findsOneWidget);
+  }
 
   for (final dark in [false, true]) {
     final p = dark ? RvmPalette.dark : RvmPalette.light;
@@ -245,6 +314,105 @@ void main() {
         findsOneWidget);
     expect(find.widgetWithText(TeamDarkButton, 'Close'), findsOneWidget);
     expect(find.byType(TeamFadeButton), findsNothing);
+  });
+
+  testWidgets('Close after an answer goes back to the CRM home',
+      (tester) async {
+    when(() =>
+            crm.quizAnswer(7, 1, idempotencyKey: any(named: 'idempotencyKey')))
+        .thenAnswer((_) async => const QuizAnswerResult(
+            roundId: 7, status: 'answered', correct: true, correctIndex: 1));
+    await pumpOverCrm(tester);
+    await start(tester);
+    await tester.tap(find.text('B. Micrometer'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Correct'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await expectBackOnCrm(tester);
+  });
+
+  testWidgets('Close when the time is up goes back to the CRM home',
+      (tester) async {
+    when(() => crm.quizOpen(7, idempotencyKey: any(named: 'idempotencyKey')))
+        .thenAnswer((_) async => const QuizOpened(
+            roundId: 7, question: 'Q?', options: ['One'], secondsLeft: 2));
+    await pumpOverCrm(tester);
+    await start(tester);
+    // Back is blocked while the question is open.
+    expect(tester.widget<PopScope>(find.byType(PopScope)).canPop, isFalse);
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('Time is up'), findsOneWidget);
+    expect(tester.widget<PopScope>(find.byType(PopScope)).canPop, isTrue);
+    await tester.tap(find.text('Close'));
+    await expectBackOnCrm(tester);
+  });
+
+  testWidgets('a failed load: Retry asks again and shows the quiz',
+      (tester) async {
+    var calls = 0;
+    when(() => crm.quizCurrentSafe()).thenAnswer((_) async => ++calls == 1
+        ? (
+            data: null,
+            failure: const ServerFailure('The quiz could not be loaded.')
+          )
+        : (data: _waiting, failure: null));
+    await pump(tester, const CrmQuizScreen());
+    expect(find.byType(AppError), findsOneWidget);
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(calls, 2);
+    expect(find.byType(AppError), findsNothing);
+    expect(find.widgetWithText(TeamFadeButton, 'Start'), findsOneWidget);
+  });
+
+  testWidgets(
+      'the countdown card: the clock at its start, "1 question" ending at '
+      'its far edge (#156 review: it ended mid-card)', (tester) async {
+    await pump(tester, const CrmQuizScreen());
+    await start(tester);
+    final card = tester.getRect(find.ancestor(
+        of: find.text('1 question'), matching: find.byType(TeamCard)));
+    final content = TeamCard.padded.deflateRect(card);
+    expect(_lines(tester, '1 question'), 1);
+    expect(_ink(tester, '1 question').right, closeTo(content.right, 1));
+    expect(tester.getRect(find.byIcon(Icons.timer_outlined)).left,
+        closeTo(content.left, 1));
+    expect(_ink(tester, '00:12').left,
+        greaterThan(tester.getRect(find.byIcon(Icons.timer_outlined)).right));
+    await close(tester);
+  });
+
+  testWidgets(
+      'My quiz: where one label wraps, the three counts still share a line '
+      '(#156 review: centred, the wrapped card\'s count sat lower)',
+      (tester) async {
+    // 460 px in the test font: side by side, and only "This month" needs
+    // two lines (the real fonts do this at 320 px, goldens/crm_quiz_me).
+    await pump(tester, const CrmQuizMeScreen(), size: const Size(460, 1200));
+    expect(tester.takeException(), isNull);
+    expect(_lines(tester, 'Today'), 1);
+    expect(_lines(tester, 'This week'), 1);
+    expect(_lines(tester, 'This month'), 2);
+    Rect card(String label) => tester.getRect(
+        find.ancestor(of: find.text(label), matching: find.byType(TeamCard)));
+    expect(card('This week').top, card('Today').top);
+    expect(card('This month').top, card('Today').top);
+    // The labels at the cards' top, the counts and the accuracies each on
+    // one line across the three.
+    final labelTops = {
+      for (final l in ['Today', 'This week', 'This month'])
+        _ink(tester, l).top.round()
+    };
+    expect(labelTops, hasLength(1));
+    for (final row in [
+      ['1/2', '8/10', '31/40'],
+      ['100%', '75%', '68%'],
+    ]) {
+      final tops = {for (final t in row) _ink(tester, t).top.round()};
+      expect(tops, hasLength(1), reason: '$row');
+    }
   });
 
   testWidgets('none waiting: Refresh as the dark pill asks again',
