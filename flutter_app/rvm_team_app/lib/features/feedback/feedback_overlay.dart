@@ -117,22 +117,31 @@ class _FeedbackOverlayState extends State<FeedbackOverlay> {
 /// The Feedback tab (rvm-ds@1, team_app #156; no kit drawing, "needs
 /// design"): a flat orange tab docked to the left edge, round on its free
 /// side (`radius.full`), with the dark on-primary icon (6.90:1), lifted by
-/// the kit's `shadow.md`. Flat, not the fade: the fade is each screen's one
-/// main action (README rule 1) and this tab floats over every screen.
+/// the kit's `shadow.md`.
 ///
-/// The tab is 36 px wide and 64 high and takes a touch 48 wide (README
-/// "Minimum tap target in the apps: 48"). It still drags up and down; a tap
-/// scales it to 0.97 like every kit button (none under reduce motion), with
-/// no ripple. Focus draws a 2 px ring in the icon's colour, as a focused
-/// fade button does.
+/// Its fill is an open question for the designer (build plan section 10):
+/// the kit has no style for a flat orange button (README rule 3 gives the
+/// fade to orange buttons and lists flat primary only for icons, the active
+/// tab, links on dark and the logo), the fade is each screen's one main
+/// action (README rule 1) and this tab floats over every screen, and the
+/// dark pill would be the kit's secondary button. Until the answer, it
+/// stays the plan's flat orange tab (build plan section 4: "primary pill
+/// tab with onPrimary icon, 48 tap").
+///
+/// The tab is drawn 48 wide and 64 high, and that is all it takes to touch
+/// (README "Minimum tap target in the apps: 48"): no unseen strip beside it
+/// catches the taps and drags meant for the screen. It still drags up and
+/// down; a tap scales it to 0.97 like every kit button (none under reduce
+/// motion), with no ripple. Focus draws a 2 px ring in the icon's colour,
+/// as a focused fade button does.
 class _FeedbackTab extends StatefulWidget {
   const _FeedbackTab({required this.onTap, required this.onDrag});
 
   final VoidCallback onTap;
   final ValueChanged<double> onDrag;
 
-  /// The drawn tab.
-  static const Size size = Size(36, 64);
+  /// The drawn tab, which is also its touch area.
+  static const Size size = Size(RvmSize.tapMin, 64);
 
   @override
   State<_FeedbackTab> createState() => _FeedbackTabState();
@@ -168,38 +177,30 @@ class _FeedbackTabState extends State<_FeedbackTab> {
             statesController: _states,
             splashFactory: NoSplash.splashFactory,
             overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-            child: SizedBox(
-              width: RvmSize.tapMin,
-              height: _FeedbackTab.size.height,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: TeamPressScale(
-                  statesController: _states,
-                  child: ValueListenableBuilder<Set<WidgetState>>(
-                    valueListenable: _states,
-                    builder: (context, states, icon) => Container(
-                      width: _FeedbackTab.size.width,
-                      height: _FeedbackTab.size.height,
-                      decoration: ShapeDecoration(
-                        color: p.primary,
-                        shape: _shape,
-                        shadows: RvmShadow.md,
-                      ),
-                      foregroundDecoration: states.contains(WidgetState.focused)
-                          ? ShapeDecoration(
-                              shape: _shape.copyWith(
-                                  side:
-                                      BorderSide(color: p.onPrimary, width: 2)),
-                            )
-                          : null,
-                      child: icon,
-                    ),
-                    child: Icon(
-                      Icons.feedback_outlined,
-                      size: RvmSize.iconMd,
-                      color: p.onPrimary,
-                    ),
+            child: TeamPressScale(
+              statesController: _states,
+              child: ValueListenableBuilder<Set<WidgetState>>(
+                valueListenable: _states,
+                builder: (context, states, icon) => Container(
+                  width: _FeedbackTab.size.width,
+                  height: _FeedbackTab.size.height,
+                  decoration: ShapeDecoration(
+                    color: p.primary,
+                    shape: _shape,
+                    shadows: RvmShadow.md,
                   ),
+                  foregroundDecoration: states.contains(WidgetState.focused)
+                      ? ShapeDecoration(
+                          shape: _shape.copyWith(
+                              side: BorderSide(color: p.onPrimary, width: 2)),
+                        )
+                      : null,
+                  child: icon,
+                ),
+                child: Icon(
+                  Icons.feedback_outlined,
+                  size: RvmSize.iconMd,
+                  color: p.onPrimary,
                 ),
               ),
             ),

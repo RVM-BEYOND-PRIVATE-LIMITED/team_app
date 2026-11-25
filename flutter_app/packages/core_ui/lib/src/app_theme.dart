@@ -313,6 +313,15 @@ abstract final class RvmTheme {
       // No kit section for dialogs (build plan 3: "needs design"): the
       // white work area, radius 22 (`radius.xl`), h3 title, muted body, a
       // soft shadow in the kit's `shadow.md` colour.
+      //
+      // Open question for the designer (build plan section 10, "sheet and
+      // dialog surface in dark"): in dark mode this bg (#121110) all but
+      // vanishes on its scrim. Flutter's black54 barrier over a dark page
+      // is about #080807, 1.06:1 against the dialog (measured on the #156
+      // dialog_screen_dark golden; 4.61:1 in light), and the shadow does not
+      // show on dark. The kit's `surface` or `shell-surface` are the
+      // candidates; no colour is picked here until the designer answers.
+      // The sheets below have the same question.
       dialogTheme: DialogThemeData(
         backgroundColor: p.bg,
         surfaceTintColor: Colors.transparent,

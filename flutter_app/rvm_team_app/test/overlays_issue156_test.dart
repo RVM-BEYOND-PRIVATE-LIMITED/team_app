@@ -72,6 +72,16 @@ Future<void> _pumpApp(
   ));
 }
 
+/// Whether [node] is [ancestor] or below it in the render tree.
+bool _isUnder(RenderObject node, RenderObject ancestor) {
+  RenderObject? at = node;
+  while (at != null) {
+    if (identical(at, ancestor)) return true;
+    at = at.parent;
+  }
+  return false;
+}
+
 /// The route the widget showing [text] is on.
 ModalRoute<dynamic> _routeOf(WidgetTester tester, String text) =>
     ModalRoute.of(tester.element(find.text(text)))!;
@@ -559,10 +569,16 @@ void main() {
     });
 
     Future<void> pumpTab(WidgetTester tester,
-        {bool dark = false, bool reduced = false}) async {
+        {bool dark = false,
+        bool reduced = false,
+        double scale = 1,
+        double keyboard = 0}) async {
       tester.view.physicalSize = const Size(320, 568);
       tester.view.devicePixelRatio = 1;
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpWidget(BlocProvider<TeamAuthBloc>.value(
         value: auth,
         child: MaterialApp.router(
@@ -594,24 +610,70 @@ void main() {
         expect(shape.color, p.primary);
         expect(shape.gradient, isNull);
         expect(shape.shadows, RvmShadow.md);
-        expect(tester.getSize(pill().first), const Size(36, 64));
+        expect(tester.getSize(pill().first), const Size(48, 64));
         expectReads(tester, find.byIcon(Icons.feedback_outlined),
             roles: [p.onPrimary], background: p.primary, min: 3);
       });
     }
 
-    testWidgets('a 48 px touch opens the feedback sheet', (tester) async {
+    testWidgets('the drawn 48 px tab is the touch: no unseen strip',
+        (tester) async {
       final semantics = tester.ensureSemantics();
       await pumpTab(tester);
       final drawn = tester.getRect(pill().first);
       expect(drawn.left, 0);
-      // 6 px past the drawn tab still opens it: 48 wide to touch.
-      await tester.tapAt(Offset(drawn.right + 6, drawn.center.dy));
+      expect(drawn.width, RvmSize.tapMin);
+      // The touch area is the drawn tab, nothing wider.
+      expect(tester.getRect(find.byType(InkWell)), drawn);
+      // Just past the tab is the screen: the tab does not take the tap.
+      await tester.tapAt(Offset(drawn.right + 2, drawn.center.dy));
+      await tester.pumpAndSettle();
+      expect(find.text('Send feedback'), findsNothing);
+      // Near its right edge it opens the feedback sheet.
+      await tester.tapAt(Offset(drawn.right - 4, drawn.center.dy));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('Send feedback'), findsOneWidget);
       semantics.dispose();
     });
+
+    for (final dark in [false, true]) {
+      testWidgets(
+          '${dark ? 'dark' : 'light'}: the sheet at 320 x 568, text x3, '
+          'keyboard up: no overflow, both buttons reachable', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await pumpTab(tester, dark: dark, scale: 3, keyboard: 260);
+        await tester.tapAt(tester.getCenter(pill().first));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Send feedback'), findsOneWidget);
+        // Above the keyboard: what is left of the 568 px screen.
+        const visible = 568.0 - 260;
+        for (final label in ['Add a screenshot', 'Send']) {
+          final button = find.ancestor(
+              of: find.text(label),
+              matching: find.byWidgetPredicate((w) => w is ButtonStyleButton));
+          await tester.ensureVisible(button);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: label);
+          final rect = tester.getRect(button);
+          expect(rect.top, greaterThanOrEqualTo(0), reason: label);
+          expect(rect.bottom, lessThanOrEqualTo(visible), reason: label);
+          expect(rect.right, lessThanOrEqualTo(320), reason: label);
+          expect(rect.height, greaterThanOrEqualTo(44), reason: label);
+          // Reachable: a tap at its centre lands on it.
+          expect(
+              tester.hitTestOnBinding(rect.center).path.any((entry) =>
+                  entry.target == tester.renderObject(button) ||
+                  (entry.target is RenderObject &&
+                      _isUnder(entry.target as RenderObject,
+                          tester.renderObject(button)))),
+              isTrue,
+              reason: label);
+        }
+        semantics.dispose();
+      });
+    }
 
     testWidgets('still drags up and down', (tester) async {
       final semantics = tester.ensureSemantics();
@@ -724,6 +786,21 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
       expect(find.byType(TeamDarkButton), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      expect(find.text('Appearance'), findsNothing);
+    });
+
+    testWidgets('the system back button does not close it', (tester) async {
+      await openSheet(tester);
+      expect(find.text('Appearance'), findsOneWidget);
+      // Android's back button / back gesture: the app gets a pop request.
+      final handled = await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(handled, isTrue, reason: 'the app keeps the back press');
+      expect(find.text('Appearance'), findsOneWidget);
+      expect(find.text('Open'), findsOneWidget);
+      // Its own buttons still close it.
       await tester.tap(find.text('Done'));
       await tester.pumpAndSettle();
       expect(find.text('Appearance'), findsNothing);
