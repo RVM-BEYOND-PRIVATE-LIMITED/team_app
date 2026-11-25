@@ -378,6 +378,20 @@ void main() {
           {'employee_ids': ['e1'], 'reason': 'Phone lost.'})).called(1);
     });
 
+    testWidgets('the reset field survives its closing fade', (tester) async {
+      await pump(tester, const HrToolsScreen());
+      await tester.tap(find.text('Phones'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TeamTextButton, 'Reset'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Something typed');
+      await tester.tap(find.text('Cancel'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      verifyNever(() => repo.resetDevices(any()));
+    });
+
     testWidgets('Refresh asks again; the error and the empty state',
         (tester) async {
       await pump(tester, const HrToolsScreen());
