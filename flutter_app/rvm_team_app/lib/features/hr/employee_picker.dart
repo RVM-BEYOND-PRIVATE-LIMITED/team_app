@@ -6,10 +6,11 @@ import 'package:flutter/material.dart';
 import '../../data/repositories/ess_repository.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
+import '../../widgets/team_overlays.dart';
 
 /// Picks a colleague through the directory (used by the HR desks).
 Future<OrgCard?> pickEmployee(BuildContext context, {String title = 'Choose an employee'}) =>
-    showDialog<OrgCard>(context: context, builder: (_) => _EmployeePicker(title: title));
+    showTeamDialog<OrgCard>(context: context, builder: (_) => _EmployeePicker(title: title));
 
 class _EmployeePicker extends StatefulWidget {
   const _EmployeePicker({required this.title});

@@ -54,7 +54,7 @@ class _RequestLimitsScreenState extends State<RequestLimitsScreen> {
     if (limit.isSwitchedOff) return;
     final current = limit.limitCount;
     final controller = TextEditingController(text: current?.toString() ?? '');
-    final value = await showDialog<String>(
+    final value = await showTeamDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(limit.label),

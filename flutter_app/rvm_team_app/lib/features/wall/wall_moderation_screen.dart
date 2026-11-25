@@ -12,6 +12,7 @@ import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
+import '../../widgets/team_overlays.dart';
 import '../hr/employee_picker.dart';
 
 /// F5/F7/F8: HR's Wall desk — the reports queue, the sender's announcements with their counts, and
@@ -91,7 +92,7 @@ class _WallModerationScreenState extends State<WallModerationScreen> {
 
   Future<void> _resolve(WallReport report, bool hidden) async {
     final controller = TextEditingController();
-    final note = await showDialog<String>(
+    final note = await showTeamDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(hidden ? 'Hide this content' : 'Keep this content'),
@@ -125,7 +126,7 @@ class _WallModerationScreenState extends State<WallModerationScreen> {
     try {
       final counts = await getIt<EssRepository>().announcementCounts(a.id);
       if (!mounted) return;
-      showDialog<void>(
+      showTeamDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Text(a.title),
@@ -160,7 +161,7 @@ class _WallModerationScreenState extends State<WallModerationScreen> {
   Future<void> _editAnnouncement(WallAnnouncement a) async {
     final title = TextEditingController(text: a.title);
     final body = TextEditingController(text: a.body);
-    final saved = await showDialog<bool>(
+    final saved = await showTeamDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Edit announcement'),
@@ -202,7 +203,7 @@ class _WallModerationScreenState extends State<WallModerationScreen> {
   }
 
   Future<void> _deleteAnnouncement(WallAnnouncement a) async {
-    final ok = await showDialog<bool>(
+    final ok = await showTeamDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete this announcement?'),
@@ -227,7 +228,7 @@ class _WallModerationScreenState extends State<WallModerationScreen> {
   }
 
   Future<void> _compose() async {
-    final created = await showDialog<bool>(
+    final created = await showTeamDialog<bool>(
         context: context, builder: (_) => const _AnnouncementComposer());
     if (created == true) await _load();
   }

@@ -362,7 +362,7 @@ class _PhoneChangesScreenState extends State<PhoneChangesScreen> {
 
   Future<String?> _note(BuildContext context, {required bool approve}) async {
     final controller = TextEditingController();
-    final out = await showDialog<String>(
+    final out = await showTeamDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
         title: Text(approve ? 'Approve with a note' : 'Why refuse?'),

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/crm_models.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_overlays.dart';
 import 'bloc/crm_blocs.dart';
 import 'crm_shared.dart';
 
@@ -154,7 +155,7 @@ class _CrmLeadsView extends StatelessWidget {
   }
 
   Future<void> _lookup(BuildContext context) async {
-    final phone = await showDialog<String>(
+    final phone = await showTeamDialog<String>(
       context: context,
       builder: (_) => const _LookupDialog(),
     );

@@ -521,7 +521,7 @@ class _SecurityView extends StatelessWidget {
       {required Widget Function(VoidCallback close, AccountActionBloc bloc)
           build}) {
     final me = context.read<MeBloc>();
-    showDialog<void>(
+    showTeamDialog<void>(
       context: context,
       builder: (_) => BlocProvider(
         create: (_) => getIt<AccountActionBloc>(),

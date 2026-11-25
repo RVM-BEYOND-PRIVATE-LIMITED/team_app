@@ -1118,7 +1118,7 @@ class _PollBlock extends StatelessWidget {
 
   Future<void> _addOption(BuildContext context) async {
     final controller = TextEditingController();
-    final label = await showDialog<String>(
+    final label = await showTeamDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Add an option'),

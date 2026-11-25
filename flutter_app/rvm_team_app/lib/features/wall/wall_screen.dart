@@ -208,7 +208,7 @@ class _WallView extends StatelessWidget {
 
 Future<void> _editPost(BuildContext context, WallPost post) async {
   final controller = TextEditingController(text: post.body ?? '');
-  final text = await showDialog<String>(
+  final text = await showTeamDialog<String>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: const Text('Edit post'),
@@ -235,7 +235,7 @@ Future<void> _editPost(BuildContext context, WallPost post) async {
 }
 
 Future<void> _deletePost(BuildContext context, WallPost post) async {
-  final ok = await showDialog<bool>(
+  final ok = await showTeamDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: const Text('Delete this post?'),
@@ -261,7 +261,7 @@ Future<void> _deletePost(BuildContext context, WallPost post) async {
 
 Future<void> _reportPost(BuildContext context, WallPost post) async {
   final controller = TextEditingController();
-  final reason = await showDialog<String>(
+  final reason = await showTeamDialog<String>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: const Text('Report this post'),

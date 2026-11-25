@@ -177,7 +177,7 @@ class _MarksScreenState extends State<MarksScreen> {
               row.name,
         ];
         if (low.isNotEmpty) {
-          await showDialog<void>(
+          await showTeamDialog<void>(
             context: context,
             builder: (dialog) => AlertDialog(
               title: const Text('Low scores'),

@@ -429,7 +429,7 @@ class _SocialAccountsScreenState extends State<SocialAccountsScreen> {
   Future<void> _edit(SocialAccount account) async {
     final name = TextEditingController(text: account.name);
     final handle = TextEditingController(text: account.handle);
-    final saved = await showDialog<bool>(
+    final saved = await showTeamDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
         title: const Text('Edit account'),

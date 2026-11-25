@@ -318,7 +318,7 @@ class _LeadBody extends StatelessWidget {
   }
 
   Future<void> _transfer(BuildContext context, String? owner) async {
-    final ok = await showDialog<bool>(
+    final ok = await showTeamDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Transfer to me?'),
@@ -343,7 +343,7 @@ class _LeadBody extends StatelessWidget {
   Future<void> _addReference(BuildContext context, CrmLeadDetail lead) async {
     final name = TextEditingController();
     final phone = TextEditingController();
-    final result = await showDialog<bool>(
+    final result = await showTeamDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Add a reference'),
@@ -382,7 +382,7 @@ class _LeadBody extends StatelessWidget {
 
   Future<void> _whatsapp(
       BuildContext context, List<CrmWaTemplate> templates) async {
-    final chosen = await showDialog<CrmWaTemplate>(
+    final chosen = await showTeamDialog<CrmWaTemplate>(
       context: context,
       builder: (_) => SimpleDialog(
         title: const Text('WhatsApp template'),

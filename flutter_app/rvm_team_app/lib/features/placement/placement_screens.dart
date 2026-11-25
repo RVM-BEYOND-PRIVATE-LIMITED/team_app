@@ -444,7 +444,7 @@ class _PlacementVerifyScreenState extends State<PlacementVerifyScreen> {
 
   Future<String?> _note(BuildContext context) async {
     final c = TextEditingController();
-    final out = await showDialog<String>(
+    final out = await showTeamDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Add a note'),

@@ -268,7 +268,7 @@ class _PhoneApprovalsScreenState extends State<PhoneApprovalsScreen> {
 
   Future<String?> _reason(BuildContext context) async {
     final controller = TextEditingController();
-    final out = await showDialog<String>(
+    final out = await showTeamDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Why refuse this phone?'),

@@ -8,6 +8,7 @@ import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
+import '../../widgets/team_overlays.dart';
 import 'employee_picker.dart';
 
 /// E4/E5: HR's document desk — pick an employee, verify or reject their pending documents.
@@ -66,7 +67,7 @@ class _HrDocumentsScreenState extends State<HrDocumentsScreen> {
 
   Future<void> _reject(EssDocument d) async {
     final controller = TextEditingController();
-    final reason = await showDialog<String>(
+    final reason = await showTeamDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Reject document'),

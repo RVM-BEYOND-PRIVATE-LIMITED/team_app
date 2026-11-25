@@ -880,7 +880,7 @@ class _ApprovalCard extends StatelessWidget {
       ] else
         ('Approver', last),
     ];
-    showDialog<void>(
+    showTeamDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Approval chain'),
@@ -926,7 +926,7 @@ class _ApprovalCard extends StatelessWidget {
       final chain = await getIt<EssRepository>()
           .approvalChain(request.family, request.id);
       if (!context.mounted) return;
-      showDialog<void>(
+      showTeamDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('Approval chain'),
@@ -977,7 +977,7 @@ class _ApprovalCard extends StatelessWidget {
 
   Future<void> _cancel(BuildContext context) async {
     final controller = TextEditingController();
-    final reason = await showDialog<String>(
+    final reason = await showTeamDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Cancel this approved request'),
@@ -1040,7 +1040,7 @@ class _ApprovalCard extends StatelessWidget {
     }
 
     final controller = TextEditingController();
-    final note = await showDialog<String>(
+    final note = await showTeamDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(request.isSchedulerLeave
@@ -1122,7 +1122,7 @@ class _ApprovalCard extends StatelessWidget {
     final remark = TextEditingController();
     String selectedId = faculty.first.id;
     String? error;
-    return showDialog<_CoverageChoice>(
+    return showTeamDialog<_CoverageChoice>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setState) => AlertDialog(
@@ -1203,7 +1203,7 @@ class _ApprovalCard extends StatelessWidget {
 
   Future<void> _reject(BuildContext context) async {
     final controller = TextEditingController();
-    final note = await showDialog<String>(
+    final note = await showTeamDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Reason to reject'),

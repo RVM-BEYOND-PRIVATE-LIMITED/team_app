@@ -7,6 +7,7 @@ import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
+import '../../widgets/team_overlays.dart';
 
 /// E3/E5: HR's queue of profile-change requests. Deciding records the answer only; HR applies the
 /// change in the Scheduler. Backend: `GET /api/ess/hr/change-requests`, `POST .../decide`.
@@ -51,7 +52,7 @@ class _HrChangeRequestsScreenState extends State<HrChangeRequestsScreen> {
 
   Future<void> _decide(ChangeRequest r, bool approve) async {
     final controller = TextEditingController();
-    final note = await showDialog<String>(
+    final note = await showTeamDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(approve ? 'Approve change' : 'Reject change'),

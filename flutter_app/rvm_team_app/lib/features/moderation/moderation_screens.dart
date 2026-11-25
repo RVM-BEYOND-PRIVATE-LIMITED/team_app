@@ -178,7 +178,7 @@ class _ModerationScreenState extends State<ModerationScreen> {
 
   Future<String?> _reason(BuildContext context, String title) async {
     final c = TextEditingController();
-    final out = await showDialog<String>(
+    final out = await showTeamDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
         title: Text(title),

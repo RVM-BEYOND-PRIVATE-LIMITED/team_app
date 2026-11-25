@@ -4,7 +4,8 @@
 // sheets; dialogs fade in 200 ms with their actions in kit buttons; the
 // sheet header, the Feedback tab (still draggable) and the Appearance sheet
 // in the kit look. Reduce motion turns the motion off. Step 12: every sheet
-// in the app opens through showTeamSheet.
+// in the app opens through showTeamSheet. The #156 review: every dialog in
+// the app opens through showTeamDialog.
 
 import 'dart:io';
 
@@ -482,6 +483,33 @@ void main() {
       await tester.tap(find.text('Open'));
       await tester.pump();
     }
+
+    // The #156 review: the app's 47 dialogs moved to showTeamDialog with
+    // the same arguments. A dialog opened with showDialog directly would
+    // fade in Flutter's 150 ms and ignore reduce motion. (The time and date
+    // pickers still open their own dialogs: showTimePicker and
+    // showDatePicker take no animation style in Flutter 3.35.7.)
+    test('every dialog in the app opens through showTeamDialog', () {
+      final direct = RegExp(r'\bshowDialog\s*[<(]');
+      final offenders = <String>[];
+      for (final entity in Directory('lib').listSync(recursive: true)) {
+        if (entity is! File ||
+            !entity.path.endsWith('.dart') ||
+            entity.path.endsWith('team_overlays.dart')) {
+          continue;
+        }
+        final lines = entity.readAsLinesSync();
+        for (var i = 0; i < lines.length; i++) {
+          if (lines[i].trimLeft().startsWith('//')) continue;
+          if (direct.hasMatch(lines[i])) {
+            offenders.add('${entity.path}:${i + 1}');
+          }
+        }
+      }
+      expect(offenders, isEmpty,
+          reason:
+              'open dialogs with showTeamDialog (widgets/team_overlays.dart)');
+    });
 
     testWidgets('fades in over 200 ms', (tester) async {
       await openDialog(tester);

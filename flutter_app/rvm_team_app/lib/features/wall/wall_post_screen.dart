@@ -114,7 +114,7 @@ class _WallPostScreenState extends State<WallPostScreen> {
 
   Future<void> _editComment(WallComment comment) async {
     final controller = TextEditingController(text: comment.body ?? '');
-    final text = await showDialog<String>(
+    final text = await showTeamDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Edit comment'),
@@ -141,7 +141,7 @@ class _WallPostScreenState extends State<WallPostScreen> {
   }
 
   Future<void> _deleteComment(WallComment comment) async {
-    final ok = await showDialog<bool>(
+    final ok = await showTeamDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete this comment?'),
@@ -167,7 +167,7 @@ class _WallPostScreenState extends State<WallPostScreen> {
 
   Future<void> _reportComment(WallComment comment) async {
     final controller = TextEditingController();
-    final reason = await showDialog<String>(
+    final reason = await showTeamDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Report this comment'),

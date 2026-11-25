@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_overlays.dart';
 import 'bloc/hr_tools_bloc.dart';
 
 /// HR's 1B tools: data requests (A8), mocked-location reports (B14) and
@@ -256,7 +257,7 @@ class _HrToolsView extends StatelessWidget {
   Future<void> _resolve(BuildContext context, EssDataRequest r) async {
     final bloc = context.read<HrToolsBloc>();
     final note = TextEditingController();
-    final result = await showDialog<String>(
+    final result = await showTeamDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(r.kindLabel),
@@ -309,7 +310,7 @@ class _HrToolsView extends StatelessWidget {
     if (employeeId == null) return;
     final bloc = context.read<HrToolsBloc>();
     final reason = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showTeamDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Reset this phone'),

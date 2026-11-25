@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../domain/attendance_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_overlays.dart';
 import 'bloc/attendance_day_bloc.dart';
 
 /// B1: today, from the server's clock — status, timings and HR's remark — plus
@@ -181,7 +182,7 @@ class _AttendanceDayView extends StatelessWidget {
 
   Future<void> _report(BuildContext context) async {
     final bloc = context.read<AttendanceDayBloc>();
-    final ok = await showDialog<bool>(
+    final ok = await showTeamDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Report a location problem'),

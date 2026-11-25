@@ -9,6 +9,7 @@ import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
+import '../../widgets/team_overlays.dart';
 
 /// One ticket with its thread (G2/G5).
 class TicketScreen extends StatefulWidget {
@@ -87,7 +88,7 @@ class _TicketScreenState extends State<TicketScreen> {
   }
 
   Future<void> _close() async {
-    final result = await showDialog<({String reason, int? rating})>(
+    final result = await showTeamDialog<({String reason, int? rating})>(
       context: context,
       builder: (_) => const _CloseDialog(),
     );
@@ -99,7 +100,7 @@ class _TicketScreenState extends State<TicketScreen> {
   }
 
   Future<void> _assign() async {
-    final person = await showDialog<OrgCard>(
+    final person = await showTeamDialog<OrgCard>(
         context: context, builder: (_) => const _AssignDialog());
     if (person == null || !mounted) return;
     setState(() => _busy = true);

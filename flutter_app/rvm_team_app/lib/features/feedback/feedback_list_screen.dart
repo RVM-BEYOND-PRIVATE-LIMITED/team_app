@@ -234,7 +234,7 @@ class _FeedbackCard extends StatelessWidget {
 
   Future<void> _openScreenshot(BuildContext context, String id) async {
     final repo = getIt<EssRepository>();
-    await showDialog<void>(
+    await showTeamDialog<void>(
       context: context,
       builder: (dialogContext) => Dialog(
         child: SizedBox(

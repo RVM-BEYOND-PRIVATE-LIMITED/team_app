@@ -81,7 +81,7 @@ class _OnlineAttendanceScreenState extends State<OnlineAttendanceScreen> {
   Future<void> _match(OnlineUnmatched unmatched) async {
     final prefill = _prefill;
     if (prefill == null) return;
-    final student = await showDialog<OnlineAttendanceStudent>(
+    final student = await showTeamDialog<OnlineAttendanceStudent>(
       context: context,
       builder: (dialog) => SimpleDialog(
         title: Text('Match ${unmatched.displayName}'),

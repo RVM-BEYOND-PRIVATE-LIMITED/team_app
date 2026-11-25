@@ -9,6 +9,7 @@ import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
+import '../../widgets/team_overlays.dart';
 
 /// Phase 2C, E3: ask HR to correct date of birth, address or legal name. HR applies it in the
 /// Scheduler; the request is the paper trail.
@@ -52,7 +53,7 @@ class _ChangeRequestsScreenState extends State<ChangeRequestsScreen> {
   }
 
   Future<void> _create() async {
-    final created = await showDialog<ChangeRequest>(
+    final created = await showTeamDialog<ChangeRequest>(
       context: context,
       builder: (_) => const _NewChangeDialog(),
     );

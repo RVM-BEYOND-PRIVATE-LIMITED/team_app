@@ -200,7 +200,7 @@ class _PunchView extends StatelessWidget {
     final controller =
         TextEditingController(text: mine.isEmpty ? '' : mine.first.remarks);
     final bloc = context.read<PunchBloc>();
-    final saved = await showDialog<bool>(
+    final saved = await showTeamDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Remark for today'),
@@ -413,7 +413,7 @@ class _StatusCard extends StatelessWidget {
 
   void _showDeviceBlock(BuildContext context, String? reason) {
     final p = context.palette;
-    showDialog<void>(
+    showTeamDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         icon: Icon(Icons.phone_android_rounded, color: p.danger),

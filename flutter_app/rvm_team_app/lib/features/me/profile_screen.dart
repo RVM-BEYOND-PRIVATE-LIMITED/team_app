@@ -1030,7 +1030,7 @@ Future<void> _showPraiseDialog(
   final author = post.author?.fullName ?? 'A colleague';
   final message = (post.body ?? '').trim();
   final date = _praiseDate(post.createdAt);
-  return showDialog<void>(
+  return showTeamDialog<void>(
     context: context,
     builder: (dialogContext) => Dialog(
       insetPadding: const EdgeInsets.symmetric(

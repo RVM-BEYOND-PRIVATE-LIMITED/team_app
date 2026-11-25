@@ -305,7 +305,7 @@ class _ComplaintThreadScreenState extends State<ComplaintThreadScreen> {
 
   Future<void> _resolve() async {
     final c = TextEditingController();
-    final note = await showDialog<String>(
+    final note = await showTeamDialog<String>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Resolve with a note'),

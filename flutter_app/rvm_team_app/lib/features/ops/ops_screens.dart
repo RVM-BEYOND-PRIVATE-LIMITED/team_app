@@ -402,7 +402,7 @@ class _FeesListScreenState extends State<FeesListScreen> {
       final shares = await stage2Repository().feeShares();
       if (!mounted) return;
       final controller = TextEditingController();
-      final add = await showDialog<bool>(
+      final add = await showTeamDialog<bool>(
         context: context,
         builder: (_) => AlertDialog(
           title: const Text('Give a colleague access'),
