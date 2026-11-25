@@ -10,11 +10,22 @@ import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
+import '../../widgets/team_refresh.dart';
 import 'bloc/wfh_allowances_bloc.dart';
 
 /// HR's work-from-home allowances (KP, 22 Oct): enable WFH per employee and set
 /// that person's monthly days. `GET/PUT /hr/wfh-allowances` — hr, CEO and super
 /// admin only. An HR Executive gets the server's 403, so the tile is gated.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 29; kit
+/// team.hr_wfh_allowances): the shell app bar "WFH allowances" with its back
+/// arrow, the search box with its hint (C02), the people as kit rows in one
+/// card (the avatar, the name, the code / branch / department, the WFH pill
+/// and the days a month; the switch is C05, the row opens the editor), and
+/// "Add an employee" as the screen's one fade, pinned under the list (C01).
+/// A failed first load is the kit's error state (C03); nobody yet, the empty
+/// state. The editor sheet and the employee search keep their fields and
+/// handlers (no kit drawing: "needs design").
 class HrWfhAllowancesScreen extends StatelessWidget {
   const HrWfhAllowancesScreen({super.key});
 
@@ -59,6 +70,7 @@ class _WfhAllowancesViewState extends State<_WfhAllowancesView> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return BlocConsumer<WfhAllowancesBloc, WfhAllowancesState>(
       listenWhen: (a, b) =>
           a.actionFailure != b.actionFailure || a.savedNonce != b.savedNonce,
@@ -72,38 +84,41 @@ class _WfhAllowancesViewState extends State<_WfhAllowancesView> {
           ..hideCurrentSnackBar()
           ..showSnackBar(SnackBar(content: Text(message)));
       },
-      builder: (context, state) => TeamScaffold(
-        title: 'WFH allowances',
-        actions: [
-          IconButton(
-            tooltip: 'Add an employee',
-            // Saving: shell-muted, not the app bar's near-black fallback.
-            disabledColor: context.palette.shellMuted,
-            onPressed: state.submitting ? null : () => _addEmployee(context),
-            icon: const Icon(Icons.person_add_alt_1_rounded),
-          ),
-        ],
+      builder: (context, state) => Scaffold(
+        backgroundColor: p.bg,
+        appBar: AppBar(title: const Text('WFH allowances')),
         body: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              padding: const EdgeInsets.fromLTRB(
+                  RvmSpacing.s5, RvmSpacing.s3, RvmSpacing.s5, 0),
+              // C02.
               child: TextField(
                 controller: _search,
                 onChanged: _onSearch,
-                style: const TextStyle(fontSize: 13),
-                decoration: InputDecoration(
-                  prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search_rounded),
                   hintText: 'Search by name or employee code',
-                  hintStyle: const TextStyle(fontSize: 13),
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14)),
-                  isDense: true,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 ),
               ),
             ),
             Expanded(child: _body(context, state)),
+            // C01: the screen's one fade, under the list.
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    RvmSpacing.s5, RvmSpacing.s3, RvmSpacing.s5, RvmSpacing.s3),
+                child: TeamFadeButton(
+                  label: 'Add an employee',
+                  icon: Icons.person_add_alt_1_rounded,
+                  block: true,
+                  busy: state.submitting,
+                  onPressed:
+                      state.submitting ? null : () => _addEmployee(context),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -111,17 +126,18 @@ class _WfhAllowancesViewState extends State<_WfhAllowancesView> {
   }
 
   Widget _body(BuildContext context, WfhAllowancesState state) {
+    final p = context.palette;
+    final bloc = context.read<WfhAllowancesBloc>();
     final page = state.page;
     if (state.status == LoadStatus.initial ||
         (state.status == LoadStatus.loading && page == null)) {
-      return const AppLoading();
+      return const AppLoading(label: 'Loading the allowances…');
     }
     if (state.status == LoadStatus.failure && page == null) {
+      // C03.
       return AppError(
         message: state.failure?.message ?? 'Could not load the allowances.',
-        onRetry: () => context
-            .read<WfhAllowancesBloc>()
-            .add(WfhAllowancesLoadRequested(state.query)),
+        onRetry: () => bloc.add(WfhAllowancesLoadRequested(state.query)),
       );
     }
     final rows = page?.rows ?? const <HrWfhAllowance>[];
@@ -129,36 +145,98 @@ class _WfhAllowancesViewState extends State<_WfhAllowancesView> {
       return AppEmpty(
         icon: Icons.home_work_outlined,
         message: state.query.isEmpty
-            ? 'No employee has work from home yet. Add one with the icon above.'
+            ? 'No employee has work from home yet. Add one with the button below.'
             : 'No employee matches this search.',
       );
     }
     return RefreshIndicator(
-      onRefresh: () async => context
-          .read<WfhAllowancesBloc>()
-          .add(WfhAllowancesLoadRequested(state.query)),
-      child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-        itemCount: rows.length + (page?.truncated == true ? 1 : 0),
-        separatorBuilder: (_, __) => const SizedBox(height: 10),
-        itemBuilder: (context, i) {
-          if (i >= rows.length) {
-            return const Padding(
-              padding: EdgeInsets.all(8),
+      onRefresh: () => teamRefresh<WfhAllowancesState>(
+        bloc,
+        reload: () => bloc.add(WfhAllowancesLoadRequested(state.query)),
+        answered: (s) => s.status != LoadStatus.loading,
+      ),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(
+            RvmSpacing.s5, RvmSpacing.s3, RvmSpacing.s5, RvmSpacing.s3),
+        children: [
+          TeamListCard(rows: [
+            for (final allowance in rows)
+              _allowanceRow(allowance, busy: state.submitting),
+          ]),
+          if (page?.truncated == true)
+            Padding(
+              padding: const EdgeInsets.all(RvmSpacing.sm),
               child: Text(
                 'Showing the first 200. Search to narrow the list.',
                 textAlign: TextAlign.center,
+                style: RvmType.caption.copyWith(color: p.textMuted),
               ),
-            );
-          }
-          return _AllowanceCard(
-            allowance: rows[i],
-            busy: state.submitting,
-            onChanged: (enabled) => _save(rows[i], enabled: enabled),
-            onEdit: () => _edit(context, rows[i]),
-          );
-        },
+            ),
+        ],
       ),
+    );
+  }
+
+  Widget _allowanceRow(HrWfhAllowance allowance, {required bool busy}) {
+    final p = context.palette;
+    final e = allowance.employee;
+    final where = [
+      if (e.employeeCode != null) e.employeeCode!,
+      if (e.branch != null) e.branch!.name,
+      if (e.department != null) e.department!.name,
+    ].join(' · ');
+    return TeamListRow(
+      leading: TeamAvatar(name: e.fullName, size: 40),
+      title: e.fullName,
+      subtitleWidget: Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (where.isNotEmpty)
+              Text(where,
+                  style: RvmType.bodySm.copyWith(color: p.textMuted)),
+            const SizedBox(height: 3),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                // C04.
+                TeamPill(
+                  label: allowance.enabled ? 'WFH on' : 'WFH off',
+                  tone: allowance.enabled
+                      ? TeamPillTone.success
+                      : TeamPillTone.neutral,
+                  dense: true,
+                ),
+                Text(
+                  '${allowance.monthlyLimitDays} day'
+                  '${allowance.monthlyLimitDays == 1 ? '' : 's'}/month',
+                  style: RvmType.bodySm.copyWith(color: p.textMuted),
+                ),
+              ],
+            ),
+            if (allowance.note != null &&
+                allowance.note!.trim().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  allowance.note!.trim(),
+                  style: RvmType.caption.copyWith(color: p.textMuted),
+                ),
+              ),
+          ],
+        ),
+      ),
+      // C05.
+      trailing: Switch(
+        value: allowance.enabled,
+        onChanged: busy
+            ? null
+            : (enabled) => _save(allowance, enabled: enabled),
+      ),
+      onTap: busy ? null : () => _edit(allowance),
     );
   }
 
@@ -172,7 +250,7 @@ class _WfhAllowancesViewState extends State<_WfhAllowancesView> {
         ));
   }
 
-  Future<void> _edit(BuildContext context, HrWfhAllowance allowance) async {
+  Future<void> _edit(HrWfhAllowance allowance) async {
     final result = await showWfhAllowanceEditor(
       context,
       name: allowance.employee.fullName,
@@ -180,7 +258,7 @@ class _WfhAllowancesViewState extends State<_WfhAllowancesView> {
       days: allowance.monthlyLimitDays,
       note: allowance.note ?? '',
     );
-    if (result == null || !context.mounted) return;
+    if (result == null || !mounted) return;
     _save(allowance,
         enabled: result.enabled, days: result.days, note: result.note);
   }
@@ -207,92 +285,6 @@ class _WfhAllowancesViewState extends State<_WfhAllowancesView> {
           monthlyLimitDays: result.days,
           note: result.note,
         ));
-  }
-}
-
-class _AllowanceCard extends StatelessWidget {
-  const _AllowanceCard({
-    required this.allowance,
-    required this.busy,
-    required this.onChanged,
-    required this.onEdit,
-  });
-  final HrWfhAllowance allowance;
-  final bool busy;
-  final ValueChanged<bool> onChanged;
-  final VoidCallback onEdit;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final text = Theme.of(context).textTheme;
-    final e = allowance.employee;
-    final where = [
-      if (e.employeeCode != null) e.employeeCode!,
-      if (e.branch != null) e.branch!.name,
-      if (e.department != null) e.department!.name,
-    ].join(' · ');
-    return TeamCard(
-      padding: EdgeInsets.zero,
-      onTap: busy ? null : onEdit,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-        child: Row(
-          children: [
-            TeamAvatar(name: e.fullName, size: 40),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(e.fullName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.titleSmall?.copyWith(fontSize: 13)),
-                  if (where.isNotEmpty)
-                    Text(where,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: text.bodySmall?.copyWith(
-                            fontSize: 10, color: p.muted)),
-                  const SizedBox(height: 3),
-                  Row(
-                    children: [
-                      TeamPill(
-                        label: allowance.enabled ? 'WFH on' : 'WFH off',
-                        tone: allowance.enabled
-                            ? TeamPillTone.success
-                            : TeamPillTone.neutral,
-                        dense: true,
-                      ),
-                      const SizedBox(width: 6),
-                      Text('${allowance.monthlyLimitDays} day'
-                          '${allowance.monthlyLimitDays == 1 ? '' : 's'}/month',
-                          style: text.bodySmall?.copyWith(
-                              fontSize: 10, color: p.muted)),
-                    ],
-                  ),
-                  if (allowance.note != null &&
-                      allowance.note!.trim().isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(allowance.note!.trim(),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.bodySmall?.copyWith(
-                              fontSize: 10, color: p.subtle)),
-                    ),
-                ],
-              ),
-            ),
-            Switch(
-              value: allowance.enabled,
-              onChanged: busy ? null : onChanged,
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }
 
@@ -343,74 +335,78 @@ class _AllowanceEditorState extends State<_AllowanceEditor> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final text = Theme.of(context).textTheme;
     return Padding(
       padding: EdgeInsets.only(
-        left: 16,
-        right: 16,
+        left: RvmSpacing.s5,
+        right: RvmSpacing.s5,
         top: 0,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        bottom: MediaQuery.of(context).viewInsets.bottom + RvmSpacing.s5,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Work from home · ${widget.name}',
-              style: text.titleMedium),
-          const SizedBox(height: 4),
-          Text(
-            'The person can file up to this many days a month. Turning it off '
-            'keeps the limit for the next switch-on.',
-            style: text.bodySmall?.copyWith(color: p.muted),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Work from home enabled'),
-            value: _enabled,
-            onChanged: (v) => setState(() => _enabled = v),
-          ),
-          Row(
-            children: [
-              Expanded(
-                child: Text('Days a month', style: text.bodyMedium),
-              ),
-              IconButton(
-                tooltip: 'One day fewer',
-                onPressed: _days <= 1 ? null : () => setState(() => _days--),
-                icon: const Icon(Icons.remove_circle_outline),
-              ),
-              SizedBox(
-                width: 36,
-                child: Text('$_days',
-                    textAlign: TextAlign.center,
-                    style: text.titleMedium),
-              ),
-              IconButton(
-                tooltip: 'One day more',
-                onPressed: _days >= 31 ? null : () => setState(() => _days++),
-                icon: const Icon(Icons.add_circle_outline),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: _note,
-            maxLength: 300,
-            decoration: const InputDecoration(
-              labelText: 'Note for HR (optional)',
-              border: OutlineInputBorder(),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TeamSheetHeader(
+                title: 'Work from home · ${widget.name}',
+                icon: Icons.home_work_outlined),
+            const SizedBox(height: RvmSpacing.sm),
+            Text(
+              'The person can file up to this many days a month. Turning it '
+              'off keeps the limit for the next switch-on.',
+              style: RvmType.bodySm.copyWith(color: p.textMuted),
             ),
-          ),
-          const SizedBox(height: 4),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, (
-              enabled: _enabled,
-              days: _days,
-              note: _note.text.trim().isEmpty ? null : _note.text.trim(),
-            )),
-            child: const Text('Save allowance'),
-          ),
-        ],
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Work from home enabled'),
+              value: _enabled,
+              onChanged: (v) => setState(() => _enabled = v),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text('Days a month',
+                      style: RvmType.body.copyWith(color: p.text)),
+                ),
+                IconButton(
+                  tooltip: 'One day fewer',
+                  onPressed: _days <= 1 ? null : () => setState(() => _days--),
+                  icon: const Icon(Icons.remove_circle_outline),
+                ),
+                SizedBox(
+                  width: 40,
+                  child: Text('$_days',
+                      textAlign: TextAlign.center,
+                      style: RvmType.h3.copyWith(color: p.text)),
+                ),
+                IconButton(
+                  tooltip: 'One day more',
+                  onPressed: _days >= 31 ? null : () => setState(() => _days++),
+                  icon: const Icon(Icons.add_circle_outline),
+                ),
+              ],
+            ),
+            const SizedBox(height: RvmSpacing.sm),
+            TeamField(
+              label: 'Note for HR (optional)',
+              child: TextField(
+                controller: _note,
+                maxLength: 300,
+                buildCounter: TeamField.limitCounter,
+              ),
+            ),
+            const SizedBox(height: RvmSpacing.s3),
+            TeamDarkButton(
+              label: 'Save allowance',
+              block: true,
+              onPressed: () => Navigator.pop(context, (
+                enabled: _enabled,
+                days: _days,
+                note: _note.text.trim().isEmpty ? null : _note.text.trim(),
+              )),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -475,62 +471,88 @@ class _EmployeePickerState extends State<_EmployeePicker> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Padding(
       padding: EdgeInsets.only(
-        left: 16,
-        right: 16,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+        left: RvmSpacing.s5,
+        right: RvmSpacing.s5,
+        bottom: MediaQuery.of(context).viewInsets.bottom + RvmSpacing.md,
       ),
-      child: SizedBox(
-        height: 420,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Enable work from home',
-                style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _search,
-              autofocus: true,
-              onChanged: _onSearch,
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search_rounded),
-                hintText: 'Search by name or employee code',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (_loading)
-              const Expanded(
-                  child: Center(child: CircularProgressIndicator()))
-            else if (_error != null)
-              Expanded(child: Center(child: Text(_error!)))
-            else if (_results.isEmpty)
-              const Expanded(
-                  child: Center(
-                      child: Text('Type a name to find a colleague.')))
-            else
-              Expanded(
-                child: ListView.builder(
-                  itemCount: _results.length,
-                  itemBuilder: (context, i) {
-                    final p = _results[i];
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: TeamAvatar(name: p.fullName, size: 36),
-                      title: Text(p.fullName),
-                      subtitle: Text([
-                        if (p.employeeCode != null) p.employeeCode!,
-                        if (p.designation != null) p.designation!,
-                        if (p.branch != null) p.branch!.name,
-                      ].join(' · ')),
-                      onTap: () => Navigator.pop(context, p),
-                    );
-                  },
+      child: ConstrainedBox(
+        // Fit the sheet above the keyboard and scroll inside it at large
+        // text: the search and its rows never overflow the sheet.
+        constraints: BoxConstraints(
+          maxHeight: (MediaQuery.sizeOf(context).height -
+                  MediaQuery.viewInsetsOf(context).bottom -
+                  120)
+              .clamp(240.0, 420.0),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const TeamSheetHeader(
+                  title: 'Enable work from home',
+                  icon: Icons.person_add_alt_1_rounded),
+              const SizedBox(height: RvmSpacing.s3),
+              TextField(
+                controller: _search,
+                autofocus: true,
+                onChanged: _onSearch,
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search_rounded),
+                  hintText: 'Search by name or employee code',
                 ),
               ),
-          ],
+              const SizedBox(height: RvmSpacing.sm),
+              if (_loading)
+                // No spinner: the kit's grey blocks while the search runs.
+                const Padding(
+                  padding: EdgeInsets.all(RvmSpacing.sm),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TeamSkeleton.line(widthFactor: 0.7),
+                      SizedBox(height: RvmSpacing.s3),
+                      TeamSkeleton.line(widthFactor: 0.9),
+                      SizedBox(height: RvmSpacing.s3),
+                      TeamSkeleton.line(widthFactor: 0.5),
+                    ],
+                  ),
+                )
+              else if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                      vertical: RvmSpacing.lg),
+                  child: Center(
+                      child: Text(_error!,
+                          style: RvmType.body.copyWith(color: p.textMuted))),
+                )
+              else if (_results.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                      vertical: RvmSpacing.lg),
+                  child: Center(
+                    child: Text('Type a name to find a colleague.',
+                        style: RvmType.body.copyWith(color: p.textMuted)),
+                  ),
+                )
+              else
+                for (final person in _results)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: TeamAvatar(name: person.fullName, size: 36),
+                    title: Text(person.fullName),
+                    subtitle: Text([
+                      if (person.employeeCode != null) person.employeeCode!,
+                      if (person.designation != null) person.designation!,
+                      if (person.branch != null) person.branch!.name,
+                    ].join(' · ')),
+                    onTap: () => Navigator.pop(context, person),
+                  ),
+            ],
+          ),
         ),
       ),
     );
