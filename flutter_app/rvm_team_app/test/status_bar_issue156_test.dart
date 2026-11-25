@@ -4,7 +4,8 @@
 // `_updateSystemChrome` returns early when it finds no region), so every
 // screen that can follow the splash without an app bar or a shell header
 // must ask for its own: dark icons on the light work area, light icons on
-// the dark one. These tests read the style the phone is actually sent
+// the dark one. (Sign-in has the shell app bar since its template pass,
+// plan step 20, so it gets the shell's light icons from the app bar.) These tests read the style the phone is actually sent
 // (SystemChrome.latestStyle), from the real router.
 
 import 'dart:async';
@@ -128,13 +129,16 @@ void main() {
   for (final dark in [false, true]) {
     final name = dark ? 'dark' : 'light';
 
-    testWidgets('$name: splash, then sign-in: the sign-in status bar',
+    // Since its template pass (plan step 20) sign-in has the shell app bar
+    // with the logo (kit team.login), so its status bar is the shell's.
+    testWidgets('$name: splash, then sign-in: the shell app bar\'s status bar',
         (tester) async {
       final router = await pumpApp(tester, dark: dark);
       await answer(tester, router, _signedOut);
       expect(find.byType(LoginScreen), findsOneWidget);
       expect(find.byType(SplashScreen), findsNothing);
-      _expectWorkAreaIcons(dark: dark);
+      expect(find.byType(AppBar), findsOneWidget);
+      _expectShellIcons();
     });
 
     testWidgets('$name: splash, then the shell checking access',

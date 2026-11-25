@@ -247,6 +247,7 @@ class TeamFadeButton extends StatelessWidget {
     this.block = false,
     this.busy = false,
     this.glow = false,
+    this.horizontalPadding,
   });
 
   final String label;
@@ -261,6 +262,11 @@ class TeamFadeButton extends StatelessWidget {
   final bool busy;
   final bool glow;
 
+  /// The pill's left and right padding; null is the size's
+  /// ([TeamButtonSize.horizontalPadding]). [teamButtonPairedPadding] for a
+  /// fade side by side with another button in the kit's `.hstack`.
+  final double? horizontalPadding;
+
   @override
   Widget build(BuildContext context) => _KitButton(
         kind: _Kind.fade,
@@ -271,6 +277,7 @@ class TeamFadeButton extends StatelessWidget {
         block: block,
         busy: busy,
         glow: glow,
+        horizontalPadding: horizontalPadding,
       );
 }
 

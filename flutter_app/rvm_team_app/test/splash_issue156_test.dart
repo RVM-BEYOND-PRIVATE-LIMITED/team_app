@@ -16,7 +16,6 @@ import 'package:rvm_team_app/bloc/connectivity_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
 import 'package:rvm_team_app/features/auth/login_screen.dart';
 import 'package:rvm_team_app/features/auth/splash_screen.dart';
-import 'package:rvm_team_app/widgets/team_kit.dart';
 
 import 'support/on_shell.dart';
 
@@ -210,35 +209,35 @@ void main() {
     final title = find.text('Sign in to Team RVM');
 
     /// README "Logo": clear space the height of the "r" (the logo's
-    /// height) on every side: to the card's top and sides, and to the
-    /// title below it.
-    void expectClearSpaceAllRound(WidgetTester tester) {
+    /// height) on every side. Since the sign-in template pass (plan step
+    /// 20) the logo is the shell app bar's (components.html app-bar
+    /// root-with-logo): the bar's edge and its top and bottom.
+    void expectClearSpaceInTheBar(WidgetTester tester) {
       final logo = tester.getRect(find.byType(RvmLogo));
-      final card = tester.getRect(find.byType(TeamCard));
+      final bar = tester.getRect(find.byType(AppBar));
       final space = logo.height;
-      expect(logo.top - card.top, greaterThanOrEqualTo(space), reason: 'top');
-      expect(logo.left - card.left, greaterThanOrEqualTo(space),
-          reason: 'left');
-      expect(card.right - logo.right, greaterThanOrEqualTo(space),
-          reason: 'right');
-      _expectClearSpaceAbove(tester, title);
+      expect(logo.left - bar.left, greaterThanOrEqualTo(space), reason: 'left');
+      expect(logo.top - bar.top, greaterThanOrEqualTo(space), reason: 'top');
+      expect(bar.bottom - logo.bottom, greaterThanOrEqualTo(space),
+          reason: 'bottom');
     }
 
     for (final dark in [false, true]) {
       final name = dark ? 'dark' : 'light';
 
-      testWidgets('$name: the vector logo, centred, with its clear space',
-          (tester) async {
+      testWidgets(
+          '$name: the vector logo in the shell app bar, with its '
+          'clear space', (tester) async {
         await pumpLogin(tester, dark: dark);
         expect(find.byType(Image), findsNothing);
         final logo = tester.widget<RvmLogo>(find.byType(RvmLogo));
-        expect(logo.width, RvmLogo.splash);
+        expect(logo.width, RvmLogo.compact);
         expect(logo.color, isNull, reason: 'the palette orange');
-        // Its own size in the form's stretched column, centred there.
-        final rect = tester.getRect(find.byType(RvmLogo));
-        expect(rect.width, RvmLogo.splash);
-        expect(rect.center.dx, closeTo(tester.getRect(title).center.dx, 0.5));
-        expectClearSpaceAllRound(tester);
+        expect(
+            find.descendant(
+                of: find.byType(AppBar), matching: find.byType(RvmLogo)),
+            findsOneWidget);
+        expectClearSpaceInTheBar(tester);
         expect(tester.takeException(), isNull);
       });
 
@@ -251,22 +250,22 @@ void main() {
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         await pumpLogin(tester, dark: dark);
         expect(tester.takeException(), isNull);
-        expectClearSpaceAllRound(tester);
+        // The logo does not grow with the text: the bar keeps its space.
+        expectClearSpaceInTheBar(tester);
 
         // The keyboard takes 300 of the 568.
         tester.view.viewInsets = const FakeViewPadding(bottom: 300);
         await tester.pump();
         expect(tester.takeException(), isNull);
 
-        // The logo, the title and the sign-in button are in the form's
-        // scrollable, and each scrolls into what the keyboard leaves (at
-        // x3 the test font's title is taller than that, so its top does).
+        // The title and the sign-in button are in the form's scrollable,
+        // and each scrolls into what the keyboard leaves (at x3 the test
+        // font's title is taller than that, so its top does).
         final scroll = find.byType(SingleChildScrollView);
         expect(scroll, findsOneWidget);
         final viewport = tester.getRect(scroll);
         expect(viewport.bottom, lessThanOrEqualTo(568 - 300));
         for (final f in [
-          find.byType(RvmLogo),
           title,
           find.widgetWithText(FilledButton, 'Sign in'),
         ]) {
@@ -280,12 +279,8 @@ void main() {
           expect(r.left, greaterThanOrEqualTo(0), reason: '$f left');
           expect(r.right, lessThanOrEqualTo(320), reason: '$f right');
         }
-        // The logo is short enough to show whole.
-        await tester.ensureVisible(find.byType(RvmLogo));
-        await tester.pumpAndSettle();
-        final logo = tester.getRect(find.byType(RvmLogo));
-        expect(logo.top, greaterThanOrEqualTo(viewport.top - 0.5));
-        expect(logo.bottom, lessThanOrEqualTo(viewport.bottom + 0.5));
+        // The logo stays whole in the bar above it all.
+        expectClearSpaceInTheBar(tester);
         expect(tester.takeException(), isNull);
       });
     }
