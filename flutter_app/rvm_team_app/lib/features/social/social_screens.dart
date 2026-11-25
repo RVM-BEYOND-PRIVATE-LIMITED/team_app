@@ -12,6 +12,13 @@ import '../stage2/stage2_shared.dart';
 import '../tasks/tasks_screen.dart';
 
 /// `/social` — Marketing's Needs attention or an editor's own cards (#54).
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 30; kit team.social_home):
+/// the shell app bar "Social media" keeps the marketing "Create" menu, and
+/// "Board", "Calendar" and "Refresh" become the kit's outline pills at the top
+/// of the work area (they were app-bar icons). The sections keep the order and
+/// real words they already had; each card is a kit card. No main action, so
+/// no fade.
 class SocialHomeScreen extends StatefulWidget {
   const SocialHomeScreen({super.key});
   @override
@@ -45,7 +52,7 @@ class _SocialHomeScreenState extends State<SocialHomeScreen> {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Scaffold(
-      backgroundColor: p.canvas,
+      backgroundColor: p.bg,
       appBar: AppBar(
         title: const Text('Social media'),
         actions: [
@@ -65,28 +72,17 @@ class _SocialHomeScreenState extends State<SocialHomeScreen> {
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 'card', child: Text('New card')),
                 PopupMenuItem(value: 'shoot', child: Text('Book a shoot')),
-                PopupMenuItem(value: 'accounts', child: Text('Social accounts')),
+                PopupMenuItem(
+                    value: 'accounts', child: Text('Social accounts')),
               ],
             ),
-          IconButton(
-              tooltip: 'Board',
-              onPressed: () => context.push('/social/board'),
-              icon: const Icon(Icons.view_kanban_outlined)),
-          IconButton(
-              tooltip: 'Calendar',
-              onPressed: () => context.push('/social/calendar'),
-              icon: const Icon(Icons.calendar_month_outlined)),
-          IconButton(
-              tooltip: 'Refresh',
-              onPressed: _load,
-              icon: const Icon(Icons.refresh_rounded)),
         ],
       ),
       body: FutureBuilder<(SocialMe, SocialHome?)>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const AppLoading();
+            return const AppLoading(label: 'Loading social…');
           }
           if (snapshot.hasError) {
             return stage2Failure(
@@ -94,15 +90,19 @@ class _SocialHomeScreenState extends State<SocialHomeScreen> {
                 onRetry: _load);
           }
           final (me, home) = snapshot.data!;
-          if (me.role == 'editor') return _EditorHome(me: me);
+          if (me.role == 'editor') {
+            return _EditorHome(me: me, header: _controls(context));
+          }
           if (home == null) return stage2Empty('No social access.');
           return ListView(
-            padding: const EdgeInsets.all(RvmSpacing.md),
+            padding: const EdgeInsets.all(RvmSpacing.s5),
             children: [
+              ..._controls(context),
               Stage2Section(title: 'Needs attention', children: [
                 if (home.stuck.isEmpty)
-                  TeamCard(child: Text('Nothing is stuck.')),
-                for (final card in home.stuck.take(8)) _CardTile(card: card),
+                  TeamCard(child: Text('Nothing is stuck.'))
+                else
+                  for (final card in home.stuck.take(8)) _CardTile(card: card),
               ]),
               if (home.kitty.isNotEmpty) ...[
                 const SizedBox(height: RvmSpacing.lg),
@@ -113,8 +113,7 @@ class _SocialHomeScreenState extends State<SocialHomeScreen> {
               const SizedBox(height: RvmSpacing.lg),
               Stage2Section(title: 'Today', children: [
                 for (final card in home.todayPosts) _CardTile(card: card),
-                for (final shoot in home.todayShoots)
-                  ShootCard(shoot: shoot),
+                for (final shoot in home.todayShoots) ShootCard(shoot: shoot),
               ]),
             ],
           );
@@ -122,11 +121,38 @@ class _SocialHomeScreenState extends State<SocialHomeScreen> {
       ),
     );
   }
+
+  /// The kit's three outline pills (C01 Board, C02 Calendar, C03 Refresh),
+  /// once app-bar icons.
+  List<Widget> _controls(BuildContext context) => [
+        TeamOutlineButton(
+          label: 'Board',
+          icon: Icons.view_kanban_outlined,
+          block: true,
+          onPressed: () => context.push('/social/board'),
+        ),
+        const SizedBox(height: RvmSpacing.s3),
+        TeamOutlineButton(
+          label: 'Calendar',
+          icon: Icons.calendar_month_outlined,
+          block: true,
+          onPressed: () => context.push('/social/calendar'),
+        ),
+        const SizedBox(height: RvmSpacing.s3),
+        TeamOutlineButton(
+          label: 'Refresh',
+          icon: Icons.refresh_rounded,
+          block: true,
+          onPressed: _load,
+        ),
+        const SizedBox(height: RvmSpacing.md),
+      ];
 }
 
 class _EditorHome extends StatefulWidget {
-  const _EditorHome({required this.me});
+  const _EditorHome({required this.me, this.header});
   final SocialMe me;
+  final List<Widget>? header;
   @override
   State<_EditorHome> createState() => _EditorHomeState();
 }
@@ -140,14 +166,16 @@ class _EditorHomeState extends State<_EditorHome> {
     _load();
   }
 
-  void _load() => setState(() => _future = stage2Repository().socialCards());
+  void _load() => setState(() {
+        _future = stage2Repository().socialCards();
+      });
 
   @override
   Widget build(BuildContext context) => FutureBuilder<List<SocialCard>>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const AppLoading();
+            return const AppLoading(label: 'Loading your cards…');
           }
           if (snapshot.hasError) {
             return stage2Failure(
@@ -161,8 +189,9 @@ class _EditorHomeState extends State<_EditorHome> {
               .where((c) => c.stage == 'scheduled' || c.stage == 'live')
               .toList();
           return ListView(
-            padding: const EdgeInsets.all(RvmSpacing.md),
+            padding: const EdgeInsets.all(RvmSpacing.s5),
             children: [
+              if (widget.header != null) ...widget.header!,
               for (final group in [
                 ('Today', todo),
                 ('Done', done),
@@ -189,52 +218,51 @@ class _CardTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final meta = '${card.stage}'
+        '${card.editorName == null ? '' : ' · ${card.editorName}'}'
+        '${card.accounts.isEmpty ? '' : ' · ${card.accounts.map((a) => a.name).join(', ')}'}';
     return TeamCard(
       onTap: () => context.push('/social/card/${card.id}'),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(card.title,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700)),
-                Text(
-                    '${card.stage}'
-                    '${card.editorName == null ? '' : ' · ${card.editorName}'}'
-                    '${card.accounts.isEmpty ? '' : ' · ${card.accounts.map((a) => a.name).join(', ')}'}',
-                    style: Theme.of(context).textTheme.bodySmall),
-                if (card.postDate != null)
-                  Text('Post ${card.postDate}',
-                      style: Theme.of(context)
-                          .textTheme
-                          .labelSmall
-                          ?.copyWith(color: p.muted)),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(card.title,
+                    style: RvmType.body
+                        .copyWith(fontWeight: FontWeight.w700, color: p.text)),
+              ),
+              if (card.stage == 'todo') ...[
+                const SizedBox(width: RvmSpacing.sm),
+                TeamTextButton(
+                  label: 'Done',
+                  size: TeamButtonSize.md,
+                  onPressed: () async {
+                    try {
+                      await stage2Repository().markCardDone(card.id,
+                          key: 'done-${DateTime.now().microsecondsSinceEpoch}');
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Marked Done.')));
+                      }
+                    } on Failure catch (failure) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(failure.message)));
+                      }
+                    }
+                  },
+                ),
               ],
-            ),
+            ],
           ),
-          if (card.stage == 'todo')
-            FilledButton(
-              onPressed: () async {
-                try {
-                  await stage2Repository().markCardDone(card.id,
-                      key: 'done-${DateTime.now().microsecondsSinceEpoch}');
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Marked Done.')));
-                  }
-                } on Failure catch (failure) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(failure.message)));
-                  }
-                }
-              },
-              child: const Text('Done'),
-            ),
+          const SizedBox(height: RvmSpacing.xs),
+          Text(meta, style: RvmType.bodySm.copyWith(color: p.textMuted)),
+          if (card.postDate != null)
+            Text('Post ${card.postDate}',
+                style: RvmType.caption.copyWith(color: p.textMuted)),
         ],
       ),
     );
@@ -242,6 +270,11 @@ class _CardTile extends StatelessWidget {
 }
 
 /// `/social/board` — To do, Done, Scheduled, Live; one tap moves a card.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 30; kit team.social_board):
+/// the shell app bar "Board" and the same four stages in the order they
+/// already had, each card a kit card with the same one-tap "Move to …" text
+/// action when the viewer may move it. No main action, so no fade.
 class SocialBoardScreen extends StatefulWidget {
   const SocialBoardScreen({super.key});
   @override
@@ -270,9 +303,7 @@ class _SocialBoardScreenState extends State<SocialBoardScreen> {
     final cutoff = DateTime.now().subtract(const Duration(days: 7));
     cards = cards
         .where((c) =>
-            c.stage != 'live' ||
-            c.liveAt == null ||
-            c.liveAt!.isAfter(cutoff))
+            c.stage != 'live' || c.liveAt == null || c.liveAt!.isAfter(cutoff))
         .toList();
     return (cards, me.role);
   }
@@ -285,7 +316,7 @@ class _SocialBoardScreenState extends State<SocialBoardScreen> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const AppLoading();
+            return const AppLoading(label: 'Loading the board…');
           }
           if (snapshot.hasError) {
             return stage2Failure(
@@ -295,15 +326,14 @@ class _SocialBoardScreenState extends State<SocialBoardScreen> {
           final (cards, role) = snapshot.data!;
           final canMove = role == 'marketing';
           return ListView(
-            padding: const EdgeInsets.all(RvmSpacing.md),
+            padding: const EdgeInsets.all(RvmSpacing.s5),
             children: [
               for (final stage in ['todo', 'done', 'scheduled', 'live'])
                 Stage2Section(
                   title: stage[0].toUpperCase() + stage.substring(1),
                   children: [
                     for (final card in cards.where((c) => c.stage == stage))
-                      _BoardCard(
-                          card: card, onMoved: _load, canMove: canMove),
+                      _BoardCard(card: card, onMoved: _load, canMove: canMove),
                   ],
                 ),
             ],
@@ -323,32 +353,42 @@ class _BoardCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final next = switch (card.stage) {
       'todo' => 'done',
       'done' => 'scheduled',
       _ => null,
     };
     return TeamCard(
-      onTap: () => context.push('/social/card/${card.id}').then((_) => onMoved()),
-      child: Row(
+      onTap: () =>
+          context.push('/social/card/${card.id}').then((_) => onMoved()),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: Text(card.title)),
-          if (next != null && canMove)
-            TextButton(
-              onPressed: () async {
-                try {
-                  await stage2Repository().moveCard(card.id, {'stage': next},
-                      key: 'move-${DateTime.now().microsecondsSinceEpoch}');
-                  onMoved();
-                } on Failure catch (failure) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(failure.message)));
+          Text(card.title,
+              style: RvmType.body
+                  .copyWith(fontWeight: FontWeight.w700, color: p.text)),
+          if (next != null && canMove) ...[
+            const SizedBox(height: RvmSpacing.s3),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TeamTextButton(
+                label: 'Move to $next',
+                onPressed: () async {
+                  try {
+                    await stage2Repository().moveCard(card.id, {'stage': next},
+                        key: 'move-${DateTime.now().microsecondsSinceEpoch}');
+                    onMoved();
+                  } on Failure catch (failure) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(failure.message)));
+                    }
                   }
-                }
-              },
-              child: Text('Move to $next'),
+                },
+              ),
             ),
+          ],
         ],
       ),
     );
@@ -356,6 +396,12 @@ class _BoardCard extends StatelessWidget {
 }
 
 /// `/social/card/:id` — one card with its brief, history and marketing moves.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 30; kit team.social_card):
+/// the shell app bar "Card", the title and its real stage / kind line, the
+/// editor, accounts, deadline and post in muted text, the marketing actions
+/// as the kit's outline pills, then the Brief and History sections in their
+/// cards. No main action, so no fade.
 class SocialCardScreen extends StatefulWidget {
   const SocialCardScreen({super.key, required this.cardId});
   final String cardId;
@@ -434,104 +480,128 @@ class _SocialCardScreenState extends State<SocialCardScreen> {
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Card')),
-        body: FutureBuilder<(SocialCard, List<SocialCardEvent>, String)>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const AppLoading();
-            }
-            if (snapshot.hasError) {
-              return stage2Failure(
-                  snapshot.error is Failure ? snapshot.error as Failure : null,
-                  onRetry: _load);
-            }
-            final (card, events, role) = snapshot.data!;
-            final marketing = role == 'marketing';
-            return ListView(
-              padding: const EdgeInsets.all(RvmSpacing.md),
-              children: [
-                TeamCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(card.title,
-                          style: Theme.of(context).textTheme.titleLarge),
-                      Text('${card.stage} · ${card.kind}'),
-                      if (card.editorName != null)
-                        Text('Editor: ${card.editorName}'),
-                      if (card.accounts.isNotEmpty)
-                        Text(
-                            'Accounts: ${card.accounts.map((a) => a.name).join(', ')}'),
-                      if (card.deadline != null)
-                        Text('Deadline: ${card.deadline}'),
-                      if (card.postDate != null)
-                        Text('Post: ${card.postDate}'),
-                    ],
-                  ),
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Card')),
+      body: FutureBuilder<(SocialCard, List<SocialCardEvent>, String)>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const AppLoading(label: 'Loading the card…');
+          }
+          if (snapshot.hasError) {
+            return stage2Failure(
+                snapshot.error is Failure ? snapshot.error as Failure : null,
+                onRetry: _load);
+          }
+          final (card, events, role) = snapshot.data!;
+          final marketing = role == 'marketing';
+          return ListView(
+            padding: const EdgeInsets.all(RvmSpacing.s5),
+            children: [
+              TeamCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(card.title, style: RvmType.h2.copyWith(color: p.text)),
+                    const SizedBox(height: RvmSpacing.xs),
+                    Text('${card.stage} · ${card.kind}',
+                        style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                    if (card.editorName != null)
+                      Text('Editor: ${card.editorName}',
+                          style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                    if (card.accounts.isNotEmpty)
+                      Text(
+                          'Accounts: ${card.accounts.map((a) => a.name).join(', ')}',
+                          style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                    if (card.deadline != null)
+                      Text('Deadline: ${card.deadline}',
+                          style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                    if (card.postDate != null)
+                      Text('Post: ${card.postDate}',
+                          style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                  ],
                 ),
-                if (marketing) ...[
-                  const SizedBox(height: RvmSpacing.md),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                          onPressed: () => _assignEditor(),
-                          icon: const Icon(Icons.person_outline),
-                          label: const Text('Assign editor')),
-                      OutlinedButton.icon(
-                          onPressed: () => _setPostDate(card),
-                          icon: const Icon(Icons.event_outlined),
-                          label: const Text('Set post date')),
-                      if (card.kind == 'shoot' && card.shootId != null)
-                        OutlinedButton.icon(
-                            onPressed: () => _markShot(card),
-                            icon: const Icon(Icons.movie_creation_outlined),
-                            label: const Text('Mark shot')),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: RvmSpacing.md),
-                TeamSectionHeader(title: 'Brief'),
-                const SizedBox(height: RvmSpacing.sm),
-                TeamCard(
-                  child: Text(card.brief.isEmpty
+              ),
+              if (marketing) ...[
+                const SizedBox(height: RvmSpacing.s3),
+                Wrap(
+                  spacing: RvmSpacing.sm,
+                  runSpacing: RvmSpacing.sm,
+                  children: [
+                    TeamOutlineButton(
+                        size: TeamButtonSize.md,
+                        onPressed: () => _assignEditor(),
+                        icon: Icons.person_outline,
+                        label: 'Assign editor'),
+                    TeamOutlineButton(
+                        size: TeamButtonSize.md,
+                        onPressed: () => _setPostDate(card),
+                        icon: Icons.event_outlined,
+                        label: 'Set post date'),
+                    if (card.kind == 'shoot' && card.shootId != null)
+                      TeamOutlineButton(
+                          size: TeamButtonSize.md,
+                          onPressed: () => _markShot(card),
+                          icon: Icons.movie_creation_outlined,
+                          label: 'Mark shot'),
+                  ],
+                ),
+              ],
+              const SizedBox(height: RvmSpacing.md),
+              const TeamSectionHeader(title: 'Brief'),
+              const SizedBox(height: RvmSpacing.sm),
+              TeamCard(
+                child: Text(
+                  card.brief.isEmpty
                       ? 'No brief.'
                       : card.brief.entries
                           .map((e) => '${e.key}: ${e.value}')
-                          .join('\n')),
+                          .join('\n'),
+                  style: RvmType.body.copyWith(color: p.text),
                 ),
-                const SizedBox(height: RvmSpacing.md),
-                TeamSectionHeader(title: 'History'),
-                const SizedBox(height: RvmSpacing.sm),
-                TeamCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (events.isEmpty)
-                        const Text('No history yet.')
-                      else
-                        for (final event in events)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Text(
-                                '${event.label}'
-                                '${event.actor.isEmpty ? '' : ' · ${event.actor}'}'
-                                '${event.at == null ? '' : ' · ${event.at!.toLocal()}'}'),
-                          ),
-                    ],
-                  ),
+              ),
+              const SizedBox(height: RvmSpacing.md),
+              const TeamSectionHeader(title: 'History'),
+              const SizedBox(height: RvmSpacing.sm),
+              TeamCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (events.isEmpty)
+                      Text('No history yet.',
+                          style: RvmType.bodySm.copyWith(color: p.textMuted))
+                    else
+                      for (final event in events)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                              '${event.label}'
+                              '${event.actor.isEmpty ? '' : ' · ${event.actor}'}'
+                              '${event.at == null ? '' : ' · ${event.at!.toLocal()}'}',
+                              style:
+                                  RvmType.bodySm.copyWith(color: p.textMuted)),
+                        ),
+                  ],
                 ),
-              ],
-            );
-          },
-        ),
-      );
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }
 
 /// `/social/calendar` — cards and shoots for the next 30 days (#54 item 11).
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 30; kit
+/// team.social_calendar): the shell app bar "Calendar", the account filter as
+/// the kit's "Account" dropdown (C01; it grouped the same accounts by brand as
+/// chips before), the editor row as a kit list row, then the Posts and Shoots
+/// sections in their order. Same filters, same remembered account. No main
+/// action, so no fade.
 class SocialCalendarScreen extends StatefulWidget {
   const SocialCalendarScreen({super.key});
   @override
@@ -563,10 +633,10 @@ class _SocialCalendarScreenState extends State<SocialCalendarScreen> {
         _future = _loadAll();
       });
 
-  Future<(List<SocialCard>, List<SocialShoot>, List<SocialAccount>)> _loadAll() async {
+  Future<(List<SocialCard>, List<SocialShoot>, List<SocialAccount>)>
+      _loadAll() async {
     final repo = stage2Repository();
-    final cards =
-        await repo.socialCards(account: _account, editor: _editorId);
+    final cards = await repo.socialCards(account: _account, editor: _editorId);
     final shoots = await repo.shoots();
     final accounts = await repo.socialAccounts();
     return (cards, shoots, accounts);
@@ -591,85 +661,95 @@ class _SocialCalendarScreenState extends State<SocialCalendarScreen> {
     }
   }
 
+  Future<void> _selectAccount(String? id) async {
+    final next = (id == null || id.isEmpty) ? null : id;
+    setState(() => _account = next);
+    await _rememberAccount(next);
+    _load();
+  }
+
+  void _clearEditor() {
+    setState(() {
+      _editorId = null;
+      _editorName = null;
+    });
+    _load();
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Calendar')),
-        body: FutureBuilder<(List<SocialCard>, List<SocialShoot>, List<SocialAccount>)>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const AppLoading();
-            }
-            if (snapshot.hasError) {
-              return stage2Failure(
-                  snapshot.error is Failure ? snapshot.error as Failure : null,
-                  onRetry: _load);
-            }
-            final (cards, shoots, accounts) = snapshot.data!;
-            // Group the selector by brand, as the plan asks.
-            final brands = <String>{for (final a in accounts) a.brand};
-            return ListView(
-              padding: const EdgeInsets.all(RvmSpacing.md),
-              children: [
-                for (final brand in brands) ...[
-                  Text(brand, style: Theme.of(context).textTheme.labelSmall),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      ChoiceChip(
-                        label: const Text('All'),
-                        selected: _account == null,
-                        onSelected: (_) {
-                          setState(() => _account = null);
-                          _rememberAccount(null);
-                          _load();
-                        },
-                      ),
-                      for (final a in accounts.where((a) => a.brand == brand))
-                        ChoiceChip(
-                          label: Text(a.name),
-                          selected: _account == a.id,
-                          onSelected: (_) {
-                            setState(() => _account = a.id);
-                            _rememberAccount(a.id);
-                            _load();
-                          },
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: RvmSpacing.sm),
-                ],
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.person_outline),
-                  title: const Text('Editor'),
-                  subtitle: Text(_editorName ?? 'All editors'),
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Calendar')),
+      body: FutureBuilder<
+          (List<SocialCard>, List<SocialShoot>, List<SocialAccount>)>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const AppLoading(label: 'Loading the calendar…');
+          }
+          if (snapshot.hasError) {
+            return stage2Failure(
+                snapshot.error is Failure ? snapshot.error as Failure : null,
+                onRetry: _load);
+          }
+          final (cards, shoots, accounts) = snapshot.data!;
+          final selected =
+              _account != null && accounts.any((a) => a.id == _account)
+                  ? _account!
+                  : '';
+          return ListView(
+            padding: const EdgeInsets.all(RvmSpacing.s5),
+            children: [
+              TeamField(
+                label: 'Account',
+                child: DropdownButtonFormField<String>(
+                  initialValue: selected,
+                  isExpanded: true,
+                  icon: TeamField.dropdownIcon,
+                  decoration: TeamField.dropdownDecoration,
+                  style: RvmType.body.copyWith(color: p.text),
+                  iconEnabledColor: p.textMuted,
+                  borderRadius: BorderRadius.circular(RvmRadius.md),
+                  items: [
+                    const DropdownMenuItem(
+                        value: '', child: Text('All accounts')),
+                    for (final a in accounts)
+                      DropdownMenuItem(
+                          value: a.id,
+                          child: Text('${a.brand} · ${a.name}',
+                              overflow: TextOverflow.ellipsis)),
+                  ],
+                  onChanged: _selectAccount,
+                ),
+              ),
+              const SizedBox(height: RvmSpacing.md),
+              TeamListCard(rows: [
+                TeamListRow(
+                  title: 'Editor',
+                  subtitle: _editorName ?? 'All editors',
+                  icon: Icons.person_outline,
                   trailing: _editorId == null
-                      ? const Icon(Icons.chevron_right)
+                      ? null
                       : IconButton(
                           tooltip: 'Clear editor',
-                          onPressed: () {
-                            setState(() {
-                              _editorId = null;
-                              _editorName = null;
-                            });
-                            _load();
-                          },
+                          onPressed: _clearEditor,
                           icon: const Icon(Icons.close)),
                   onTap: _pickEditor,
                 ),
-                const SizedBox(height: RvmSpacing.md),
-                Stage2Section(title: 'Posts', children: [
-                  for (final c in cards) _CardTile(card: c),
-                ]),
-                const SizedBox(height: RvmSpacing.md),
-                Stage2Section(title: 'Shoots', children: [
-                  for (final s in shoots) ShootCard(shoot: s),
-                ]),
-              ],
-            );
-          },
-        ),
-      );
+              ]),
+              const SizedBox(height: RvmSpacing.md),
+              Stage2Section(title: 'Posts', children: [
+                for (final c in cards) _CardTile(card: c),
+              ]),
+              const SizedBox(height: RvmSpacing.md),
+              Stage2Section(title: 'Shoots', children: [
+                for (final s in shoots) ShootCard(shoot: s),
+              ]),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }
