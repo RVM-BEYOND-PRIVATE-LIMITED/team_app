@@ -8,12 +8,25 @@ import '../../bloc/team_auth_bloc.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
-import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
+import '../../widgets/team_refresh.dart';
 import 'bloc/helpdesk_bloc.dart';
 import 'raise_ticket_sheet.dart';
 
 /// Phase 2B: raise a ticket, follow its thread, and (for agents) work the queue.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 28; kit team.helpdesk):
+/// the shell app bar "Helpdesk" with its back arrow, then the white work
+/// area in the kit's order: the old header's line ("Raise a ticket and
+/// follow its thread") in the muted body, one card of rows with "Refresh"
+/// first (C02, the refresh icon box) and the tickets under it (C04: the ref
+/// and subject, the category, who has it, overdue in crimson, the status as
+/// a pill under the words), then "Team queue" as a row in its own card
+/// (C01; not for an attendance-only sign-in, as before), and "Raise a
+/// ticket" as the screen's one fade (C06; it was the floating button). The
+/// fade stays pinned under the list, so it is always in reach, as the
+/// floating button was. A failed first load is the kit's error state with
+/// Retry (C03); none yet, the empty state. A pull reloads and waits.
 class HelpdeskScreen extends StatelessWidget {
   const HelpdeskScreen({super.key});
 
@@ -31,6 +44,7 @@ class _HelpdeskView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     // The team queue is a portal screen (the ESS role guard refuses an
     // attendance-only punch token), so it is not offered to that session.
     final attendance = context.select<TeamAuthBloc, bool>(
@@ -51,97 +65,125 @@ class _HelpdeskView extends StatelessWidget {
         }
       },
       builder: (context, state) => Scaffold(
+        backgroundColor: p.bg,
+        appBar: AppBar(title: const Text('Helpdesk')),
         body: Column(
           children: [
-            TeamPageHeader(
-              title: 'Helpdesk',
-              subtitle: const Text('Raise a ticket and follow its thread'),
-              actions: [
-                if (!attendance)
-                  Builder(
-                    builder: (context) => TeamHeaderAction(
-                      icon: Icons.support_agent_rounded,
-                      tooltip: 'Team queue',
-                      onPressed: () => context.push('/helpdesk/queue'),
-                    ),
-                  ),
-                Builder(
-                  builder: (context) => TeamHeaderAction(
-                    icon: Icons.refresh_rounded,
-                    tooltip: 'Refresh',
-                    onPressed: () => context
-                        .read<HelpdeskBloc>()
-                        .add(const HelpdeskRefreshed()),
-                  ),
+            Expanded(child: _body(context, state, attendance: attendance)),
+            // C06: the one fade, under the list.
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    RvmSpacing.s5, RvmSpacing.s3, RvmSpacing.s5, RvmSpacing.s3),
+                child: TeamFadeButton(
+                  label: 'Raise a ticket',
+                  icon: Icons.add,
+                  block: true,
+                  onPressed: () => showRaiseTicketSheet(context),
                 ),
-              ],
+              ),
             ),
-            Expanded(child: _body(context, state)),
           ],
-        ),
-        floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => showRaiseTicketSheet(context),
-          icon: const Icon(Icons.add),
-          label: const Text('Raise a ticket'),
         ),
       ),
     );
   }
 
-  Widget _body(BuildContext context, HelpdeskState state) {
+  Widget _body(BuildContext context, HelpdeskState state,
+      {required bool attendance}) {
+    final p = context.palette;
+    final bloc = context.read<HelpdeskBloc>();
+    void refresh() => bloc.add(const HelpdeskRefreshed());
+    final Widget tickets;
     if (state.status == LoadStatus.initial ||
         (state.status == LoadStatus.loading && state.tickets.isEmpty)) {
-      return const AppLoading();
-    }
-    if (state.status == LoadStatus.failure && state.tickets.isEmpty) {
-      return AppError(
+      tickets = const AppLoading(label: 'Loading your tickets…');
+    } else if (state.status == LoadStatus.failure && state.tickets.isEmpty) {
+      // C03.
+      tickets = AppError(
         message: state.failure?.message ?? 'Could not load your tickets.',
-        onRetry: () =>
-            context.read<HelpdeskBloc>().add(const HelpdeskRefreshed()),
+        onRetry: refresh,
       );
-    }
-    if (state.tickets.isEmpty) {
-      return const AppEmpty(
-          icon: Icons.support_agent,
-          message: 'No tickets yet.\nRaise one and it goes to the right team.');
+    } else {
+      tickets = TeamListCard(rows: [
+        // C02.
+        TeamListRow(
+            icon: Icons.refresh_rounded, title: 'Refresh', onTap: refresh),
+        // C04.
+        for (final t in state.tickets) _TicketRow(ticket: t),
+      ]);
     }
     return RefreshIndicator(
-      onRefresh: () async =>
-          context.read<HelpdeskBloc>().add(const HelpdeskRefreshed()),
-      child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(
-            RvmSpacing.md, RvmSpacing.md, RvmSpacing.md, 96),
-        itemCount: state.tickets.length,
-        separatorBuilder: (_, __) => const SizedBox(height: RvmSpacing.sm),
-        itemBuilder: (context, i) => _TicketCard(ticket: state.tickets[i]),
+      onRefresh: () => teamRefresh<HelpdeskState>(bloc,
+          reload: refresh, answered: (s) => s.status != LoadStatus.loading),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(RvmSpacing.s5),
+        children: [
+          Text('Raise a ticket and follow its thread',
+              style: RvmType.body.copyWith(color: p.textMuted)),
+          const SizedBox(height: RvmSpacing.md),
+          tickets,
+          if (state.tickets.isEmpty &&
+              (state.status == LoadStatus.empty ||
+                  state.status == LoadStatus.success))
+            const AppEmpty(
+                icon: Icons.support_agent,
+                message:
+                    'No tickets yet.\nRaise one and it goes to the right team.'),
+          if (!attendance) ...[
+            const SizedBox(height: RvmSpacing.md),
+            // C01.
+            TeamListCard(rows: [
+              TeamListRow(
+                title: 'Team queue',
+                onTap: () => context.push('/helpdesk/queue'),
+              ),
+            ]),
+          ],
+        ],
       ),
     );
   }
 }
 
-class _TicketCard extends StatelessWidget {
-  const _TicketCard({required this.ticket});
+/// One ticket as a kit row (team.helpdesk C04): the ref and subject, the
+/// category, who has it and "overdue" (crimson), the status as a pill under
+/// the words; it opens the thread.
+class _TicketRow extends StatelessWidget {
+  const _TicketRow({required this.ticket});
   final HelpdeskTicket ticket;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: ListTile(
-        onTap: () => context.push('/helpdesk/ticket/${ticket.id}'),
-        title: Row(
-          children: [
-            Expanded(
-                child: Text('${ticket.ref} · ${ticket.subject}',
-                    overflow: TextOverflow.ellipsis)),
-            _StatusPill(status: ticket.status),
-          ],
-        ),
-        subtitle: Text([
-          ticket.category.name,
-          if (ticket.assignee != null) 'with ${ticket.assignee!.fullName}',
-          if (ticket.overdue) 'overdue',
-        ].where((s) => s.isNotEmpty).join(' · ')),
-        trailing: const Icon(Icons.chevron_right),
+    final p = context.palette;
+    final (label, tone) = helpdeskStatusLook(ticket.status);
+    final line = [
+      ticket.category.name,
+      if (ticket.assignee != null) 'with ${ticket.assignee!.fullName}',
+    ].where((s) => s.isNotEmpty).join(' · ');
+    return TeamListRow(
+      title: '${ticket.ref} · ${ticket.subject}',
+      onTap: () => context.push('/helpdesk/ticket/${ticket.id}'),
+      subtitleWidget: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (line.isNotEmpty || ticket.overdue)
+            Text.rich(
+              TextSpan(children: [
+                TextSpan(text: line),
+                if (ticket.overdue) ...[
+                  if (line.isNotEmpty) const TextSpan(text: ' · '),
+                  TextSpan(text: 'overdue', style: TextStyle(color: p.danger)),
+                ],
+              ]),
+              style: RvmType.bodySm.copyWith(color: p.textMuted),
+            ),
+          const SizedBox(height: RvmSpacing.xs),
+          TeamPill(label: label, tone: tone),
+        ],
       ),
     );
   }
@@ -164,13 +206,3 @@ class _TicketCard extends StatelessWidget {
       'withdrawn' => ('Withdrawn', TeamPillTone.neutral),
       _ => (status, TeamPillTone.neutral),
     };
-
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.status});
-  final String status;
-  @override
-  Widget build(BuildContext context) {
-    final (label, tone) = helpdeskStatusLook(status);
-    return TeamPill(label: label, tone: tone);
-  }
-}

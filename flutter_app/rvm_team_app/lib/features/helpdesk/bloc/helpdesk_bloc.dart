@@ -25,7 +25,11 @@ class HelpdeskFiltered extends HelpdeskEvent {
 }
 
 class HelpdeskTicketRaised extends HelpdeskEvent {
-  const HelpdeskTicketRaised({required this.category, required this.subject, required this.body, required this.anonymous});
+  const HelpdeskTicketRaised(
+      {required this.category,
+      required this.subject,
+      required this.body,
+      required this.anonymous});
   final String category;
   final String subject;
   final String body;
@@ -54,7 +58,16 @@ class HelpdeskState extends Equatable {
   final int actionNonce;
 
   @override
-  List<Object?> get props => [status, filter, categories, tickets, failure, submitting, actionFailure, actionNonce];
+  List<Object?> get props => [
+        status,
+        filter,
+        categories,
+        tickets,
+        failure,
+        submitting,
+        actionFailure,
+        actionNonce
+      ];
 }
 
 class HelpdeskBloc extends Bloc<HelpdeskEvent, HelpdeskState> {
@@ -68,9 +81,15 @@ class HelpdeskBloc extends Bloc<HelpdeskEvent, HelpdeskState> {
   final EssRepository _repo;
 
   Future<void> _load(Emitter<HelpdeskState> emit, String? filter) async {
-    emit(HelpdeskState(status: LoadStatus.loading, filter: filter, categories: state.categories, tickets: state.tickets, actionNonce: state.actionNonce));
+    emit(HelpdeskState(
+        status: LoadStatus.loading,
+        filter: filter,
+        categories: state.categories,
+        tickets: state.tickets,
+        actionNonce: state.actionNonce));
     try {
-      final settings = state.categories.isEmpty ? await _repo.helpdeskCategories() : null;
+      final settings =
+          state.categories.isEmpty ? await _repo.helpdeskCategories() : null;
       final tickets = await _repo.myTickets(status: filter);
       emit(HelpdeskState(
         status: tickets.isEmpty ? LoadStatus.empty : LoadStatus.success,
@@ -80,18 +99,44 @@ class HelpdeskBloc extends Bloc<HelpdeskEvent, HelpdeskState> {
         actionNonce: state.actionNonce,
       ));
     } on Failure catch (f) {
-      emit(HelpdeskState(status: LoadStatus.failure, filter: filter, categories: state.categories, tickets: state.tickets, failure: f));
+      emit(HelpdeskState(
+          status: LoadStatus.failure,
+          filter: filter,
+          categories: state.categories,
+          tickets: state.tickets,
+          failure: f));
     }
   }
 
-  Future<void> _onRaise(HelpdeskTicketRaised e, Emitter<HelpdeskState> emit) async {
-    emit(HelpdeskState(status: state.status, filter: state.filter, categories: state.categories, tickets: state.tickets, submitting: true, actionNonce: state.actionNonce));
+  Future<void> _onRaise(
+      HelpdeskTicketRaised e, Emitter<HelpdeskState> emit) async {
+    emit(HelpdeskState(
+        status: state.status,
+        filter: state.filter,
+        categories: state.categories,
+        tickets: state.tickets,
+        submitting: true,
+        actionNonce: state.actionNonce));
     try {
-      await _repo.raiseTicket(category: e.category, subject: e.subject, body: e.body, anonymous: e.anonymous);
-      emit(HelpdeskState(status: state.status, filter: state.filter, categories: state.categories, tickets: state.tickets, actionNonce: state.actionNonce + 1));
+      await _repo.raiseTicket(
+          category: e.category,
+          subject: e.subject,
+          body: e.body,
+          anonymous: e.anonymous);
+      emit(HelpdeskState(
+          status: state.status,
+          filter: state.filter,
+          categories: state.categories,
+          tickets: state.tickets,
+          actionNonce: state.actionNonce + 1));
       await _load(emit, state.filter);
     } on Failure catch (f) {
-      emit(HelpdeskState(status: state.status, filter: state.filter, categories: state.categories, tickets: state.tickets, actionFailure: f));
+      emit(HelpdeskState(
+          status: state.status,
+          filter: state.filter,
+          categories: state.categories,
+          tickets: state.tickets,
+          actionFailure: f));
     }
   }
 }
