@@ -10,6 +10,11 @@
 // columns, stacking when a label would not fit; Call off for a final
 // stage; the details rows and the timeline in mono; loading and failure
 // under the app bar; and 320 x 568 at text x3 with the keyboard up.
+//
+// Added by the #156 review, the restyled actions pressed: "Call" on a stage
+// that is not final starts the call, opens the dialer and then the form;
+// "Add reference" sends the dialog's name and phone, trimmed; "Transfer to
+// me" asks first and transfers only on yes.
 
 import 'dart:async';
 
@@ -17,11 +22,13 @@ import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rvm_team_app/data/repositories/crm_repository.dart';
 import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/features/crm/crm_lead_screen.dart';
 import 'package:rvm_team_app/injection.dart';
+import 'package:rvm_team_app/platform/call_launcher.dart';
 import 'package:rvm_team_app/widgets/states.dart';
 import 'package:rvm_team_app/widgets/team_header.dart';
 import 'package:rvm_team_app/widgets/team_kit.dart';
@@ -284,6 +291,112 @@ void main() {
     reply.complete(_lead());
     await tester.pumpAndSettle();
     expect(find.byType(RefreshProgressIndicator), findsNothing);
+  });
+
+  group('the actions pressed', () {
+    /// The lead at its route, under a router whose form route is a stub
+    /// page keyed by its whole location.
+    Future<void> pumpRouted(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(390, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final router = GoRouter(initialLocation: '/crm/lead/501', routes: [
+        GoRoute(
+            path: '/crm/lead/:id',
+            builder: (_, s) =>
+                CrmLeadScreen(leadId: int.parse(s.pathParameters['id']!))),
+        GoRoute(
+            path: '/crm/lead/:id/dispose',
+            builder: (_, s) => Text('dispose ${s.pathParameters['id']}',
+                key: ValueKey(s.uri.toString()))),
+      ]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+          MaterialApp.router(theme: RvmTheme.light(), routerConfig: router));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Call starts the call, opens the dialer, then the form',
+        (tester) async {
+      final dialled = <Uri>[];
+      getIt.registerSingleton<CallLauncher>(CallLauncher(launch: (uri) async {
+        dialled.add(uri);
+        return true;
+      }));
+      when(() => crm.startCall(501, origin: 'dialer')).thenAnswer((_) async =>
+          const CrmStartedCall(
+              callId: 88,
+              leadId: 501,
+              startedAt: null,
+              mode: 'dial',
+              phone: '0000000000'));
+      await pumpRouted(tester);
+
+      // The label: the press scale's Transform is not on the hit path.
+      await tester.tap(find.text('Call'));
+      await tester.pumpAndSettle();
+      verify(() => crm.startCall(501, origin: 'dialer')).called(1);
+      expect(dialled, [Uri(scheme: 'tel', path: '0000000000')]);
+      expect(
+          find.byKey(
+              const ValueKey('/crm/lead/501/dispose?callId=88&origin=dialer')),
+          findsOneWidget);
+    });
+
+    testWidgets('Add reference sends the name and phone, trimmed',
+        (tester) async {
+      when(() => crm.addReference(501,
+              name: any(named: 'name'),
+              phone: any(named: 'phone'),
+              idempotencyKey: any(named: 'idempotencyKey')))
+          .thenAnswer((_) async => const CrmAddLeadResult(
+              lead: null, existed: false, ownerName: null, callId: null));
+      await pump(tester);
+
+      await tester.tap(find.text('Add reference'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add a reference'), findsOneWidget);
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Friend’s name'), '  Test Friend ');
+      await tester.enterText(
+          find.widgetWithText(TextField, 'Phone number'), ' 0000000000  ');
+      await tester.tap(find.text('Add'));
+      await tester.pumpAndSettle();
+
+      verify(() => crm.addReference(501,
+          name: 'Test Friend',
+          phone: '0000000000',
+          idempotencyKey: any(named: 'idempotencyKey'))).called(1);
+      expect(find.text('Reference added.'), findsOneWidget);
+    });
+
+    testWidgets('Transfer to me asks first, then transfers', (tester) async {
+      when(() => crm.transferToMe(501,
+              idempotencyKey: any(named: 'idempotencyKey')))
+          .thenAnswer((_) async {});
+      await pump(tester);
+
+      // No: nothing is sent.
+      await tester.tap(find.text('Transfer to me'));
+      await tester.pumpAndSettle();
+      expect(find.text('Transfer to me?'), findsOneWidget);
+      expect(find.text('This lead will become yours.'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      verifyNever(() => crm.transferToMe(any(),
+          idempotencyKey: any(named: 'idempotencyKey')));
+
+      // Yes: the server transfers it and the lead is read again.
+      await tester.tap(find.text('Transfer to me'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Transfer'));
+      await tester.pumpAndSettle();
+      verify(() => crm.transferToMe(501,
+          idempotencyKey: any(named: 'idempotencyKey'))).called(1);
+      // Once on opening, once after the transfer.
+      verify(() => crm.lead(501)).called(2);
+      expect(find.text('This lead is yours now.'), findsOneWidget);
+    });
   });
 
   for (final dark in [false, true]) {

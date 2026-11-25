@@ -303,43 +303,14 @@ class _LeadBody extends StatelessWidget {
   }
 
   Future<void> _addReference(BuildContext context, CrmLeadDetail lead) async {
-    final name = TextEditingController();
-    final phone = TextEditingController();
-    final result = await showTeamDialog<bool>(
+    final reference = await showTeamDialog<({String name, String phone})>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Add a reference'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-                controller: name,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Friend’s name')),
-            const SizedBox(height: 10),
-            TextField(
-                controller: phone,
-                keyboardType: TextInputType.phone,
-                maxLength: 16,
-                decoration: const InputDecoration(labelText: 'Phone number')),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Add')),
-        ],
-      ),
+      builder: (_) => const _ReferenceDialog(),
     );
-    if (result == true && context.mounted) {
-      context.read<CrmLeadBloc>().add(CrmLeadReferenceAdded(
-          name: name.text.trim(), phone: phone.text.trim()));
+    if (reference != null && context.mounted) {
+      context.read<CrmLeadBloc>().add(
+          CrmLeadReferenceAdded(name: reference.name, phone: reference.phone));
     }
-    name.dispose();
-    phone.dispose();
   }
 
   Future<void> _whatsapp(
@@ -364,6 +335,60 @@ class _LeadBody extends StatelessWidget {
       context.read<CrmLeadBloc>().add(CrmLeadWhatsappSent(chosen.id));
     }
   }
+}
+
+/// "Add a reference": a friend's name and phone, given back trimmed on Add
+/// (nothing on Cancel). The dialog owns its fields' controllers and lets
+/// them go only once it is gone: they used to be disposed as soon as the
+/// dialog answered, while its closing transition still drew the fields ("A
+/// TextEditingController was used after being disposed", found by the
+/// #156 review's press test).
+class _ReferenceDialog extends StatefulWidget {
+  const _ReferenceDialog();
+
+  @override
+  State<_ReferenceDialog> createState() => _ReferenceDialogState();
+}
+
+class _ReferenceDialogState extends State<_ReferenceDialog> {
+  final _name = TextEditingController();
+  final _phone = TextEditingController();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Add a reference'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+                controller: _name,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Friend’s name')),
+            const SizedBox(height: 10),
+            TextField(
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                maxLength: 16,
+                decoration: const InputDecoration(labelText: 'Phone number')),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.of(context)
+                  .pop((name: _name.text.trim(), phone: _phone.text.trim())),
+              child: const Text('Add')),
+        ],
+      );
 }
 
 /// One action of [_ActionGrid].
