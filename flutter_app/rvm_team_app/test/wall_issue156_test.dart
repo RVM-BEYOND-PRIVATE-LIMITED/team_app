@@ -365,6 +365,25 @@ void main() {
     });
   }
 
+  testWidgets('Wish beside the celebration, under its words at text x3',
+      (tester) async {
+    await pumpWall(tester);
+    final wish = find.text('Wish');
+    final name = find.text('Bala Test');
+    expect(
+        tester.getCenter(wish).dy,
+        moreOrLessEquals(tester.getCenter(find.byType(TeamAvatar).first).dy,
+            epsilon: 4));
+    expect(tester.getRect(wish).left, greaterThan(tester.getRect(name).right));
+
+    smallPhone(tester);
+    await tester.pumpAndSettle();
+    await reach(tester, wish);
+    expect(tester.getRect(wish).top,
+        greaterThan(tester.getRect(find.text('Birthday · 2026-11-26')).top));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('who reacted: the reason in crimson', (tester) async {
     when(() => ess.postReactions(any()))
         .thenAnswer((_) async => throw const TimeoutFailure());

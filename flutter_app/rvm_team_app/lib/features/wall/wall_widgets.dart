@@ -605,7 +605,8 @@ class _CelebrationItem {
 
 /// A celebration as a kit row (C15): the photo or initials with the kind's
 /// icon on a small disc at its corner, the name, the kind and day; then
-/// Wish (C16), or the check and "Wished" once sent.
+/// Wish (C16), or the check and "Wished" once sent, at the row's end (under
+/// the words at large text).
 class _CelebrationRow extends StatelessWidget {
   const _CelebrationRow({required this.item, required this.onTap});
   final _CelebrationItem item;
@@ -664,7 +665,27 @@ class _CelebrationRow extends StatelessWidget {
     } else {
       return row;
     }
-    return Row(children: [Expanded(child: row), end]);
+    // Beside the row while it takes under a third of the width; at large
+    // text it goes under the words, which keep the row's width (at 320 px
+    // and text x3 the day broke inside "2026-11-26").
+    return LayoutBuilder(builder: (context, box) {
+      final wish = teamButtonOneLineWidth(context, 'Wish',
+          size: TeamButtonSize.sm, horizontalPadding: RvmSpacing.sm);
+      if (wish <= box.maxWidth / 3) {
+        return Row(children: [Expanded(child: row), end]);
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          row,
+          Padding(
+            // Under the words: past the 40 px avatar and its 12 px gap.
+            padding: const EdgeInsets.only(left: 40 + RvmSpacing.s3 - 8),
+            child: end,
+          ),
+        ],
+      );
+    });
   }
 }
 
