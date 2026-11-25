@@ -610,44 +610,21 @@ class _CrmQuizCardState extends State<CrmQuizCard> {
     if (widget.hasOpenCall) return const SizedBox.shrink();
     final round = _round;
     if (round == null) return const SizedBox.shrink();
-    final p = context.palette;
     final open = round.isOpen;
+    // CRM home's highlight card (rvm-ds@1, team_app #156 step 15); the quiz
+    // came after the design's inventory: "needs design" (plan 5.3).
     return Padding(
       padding: const EdgeInsets.only(bottom: RvmSpacing.md),
-      child: TeamCard(
-        color: p.cardElevated,
-        borderColor: p.primary,
+      child: CrmNoteCard(
+        icon: Icons.quiz_outlined,
+        title: open ? 'Quiz in progress' : 'Quiz of the day',
+        subtitle: open
+            ? 'Continue before the timer ends.'
+            : 'One question. Start when you are ready.',
         onTap: () async {
           await context.push('/crm/quiz');
           _load();
         },
-        child: Row(
-          children: [
-            Icon(Icons.quiz_outlined, color: p.primary),
-            const SizedBox(width: RvmSpacing.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    open ? 'Quiz in progress' : 'Quiz of the day',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  Text(
-                    open
-                        ? 'Continue before the timer ends.'
-                        : 'One question. Start when you are ready.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right),
-          ],
-        ),
       ),
     );
   }
@@ -679,27 +656,32 @@ class _CrmQuizLinksState extends State<CrmQuizLinks> {
     } catch (_) {}
   }
 
+  /// CRM home's list rows (rvm-ds@1, team_app #156 step 15): the last
+  /// rows of its list card, a 1 px line between them.
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    final mine = TeamListRow(
+      icon: Icons.quiz_outlined,
+      title: 'My quiz',
+      subtitle: 'Today, this week and your streak',
+      onTap: () => context.push('/crm/quiz/me'),
+    );
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Divider(height: 1),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.quiz_outlined),
-          title: const Text('My quiz'),
-          subtitle: const Text('Today, this week and your streak'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push('/crm/quiz/me'),
-        ),
-        if (_canSeeResults) ...[
-          const Divider(height: 1),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.leaderboard_outlined),
-            title: const Text('Quiz results'),
-            subtitle: const Text('Your team, today and this week'),
-            trailing: const Icon(Icons.chevron_right),
+        if (!_canSeeResults)
+          mine
+        else ...[
+          DecoratedBox(
+            decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: p.border))),
+            child: mine,
+          ),
+          TeamListRow(
+            icon: Icons.leaderboard_outlined,
+            title: 'Quiz results',
+            subtitle: 'Your team, today and this week',
             onTap: () => context.push('/crm/quiz/results'),
           ),
         ],

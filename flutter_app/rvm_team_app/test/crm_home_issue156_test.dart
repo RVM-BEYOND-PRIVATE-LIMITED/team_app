@@ -1,0 +1,317 @@
+// team_app #156, build plan step 15: the hand-drawn CRM home (kit
+// team.crm_home).
+//
+// What these pin: the summary block under the app bar with the three
+// counts (each opening its bucket, the missed number in danger-on-shell)
+// and "Start calling" as the screen's one fade; the open call as the
+// highlight card; the list card, the break button whose label follows the
+// break, Auto-dial; no "On shift" pill (the CRM home has no shift data);
+// the loading blocks under the app bar and the error; a pull that waits
+// for the counts; no back arrow as the CRM tab and one when pushed; and a
+// 320 x 568 phone at text x3, light and dark, with the keyboard up.
+
+import 'dart:async';
+
+import 'package:core_network/core_network.dart';
+import 'package:core_ui/core_ui.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:rvm_team_app/data/repositories/crm_repository.dart';
+import 'package:rvm_team_app/domain/crm_models.dart';
+import 'package:rvm_team_app/domain/quiz_models.dart';
+import 'package:rvm_team_app/features/crm/crm_home_screen.dart';
+import 'package:rvm_team_app/features/crm/crm_shared.dart';
+import 'package:rvm_team_app/injection.dart';
+import 'package:rvm_team_app/widgets/states.dart';
+import 'package:rvm_team_app/widgets/team_header.dart';
+import 'package:rvm_team_app/widgets/team_kit.dart';
+
+import 'support/on_shell.dart';
+
+class _MockCrmRepository extends Mock implements CrmRepository {}
+
+CrmHome _home({CrmOpenCall? openCall, bool onBreak = false}) => CrmHome(
+      followupsDueToday: 14,
+      missed: 3,
+      callbacksWaiting: 27,
+      openCall: openCall,
+      onBreak: onBreak,
+      autoDial: false,
+    );
+
+const _me = CrmMe(
+  userId: 'u-test',
+  name: 'Test Caller',
+  level: 'counsellor',
+  capabilities: {},
+  allCampaigns: false,
+  onBreak: false,
+  openCallId: null,
+);
+
+/// The CRM routes the screen opens, as plain pages saying where they are.
+GoRouter _router({String initial = '/crm', bool asTab = false}) => GoRouter(
+      initialLocation: initial,
+      routes: [
+        GoRoute(
+            path: '/home',
+            builder: (_, __) => Scaffold(
+                  body: TextButton(
+                      onPressed: () {}, child: const Text('home body')),
+                )),
+        GoRoute(
+          path: '/crm',
+          // As the shell holds a tab: the screen as a Scaffold's body, the
+          // tab bar under it.
+          builder: (_, __) => asTab
+              ? const Scaffold(
+                  body: CrmHomeScreen(),
+                  bottomNavigationBar:
+                      SizedBox(height: 62, child: Text('the tab bar')),
+                )
+              : const CrmHomeScreen(),
+        ),
+        GoRoute(
+            path: '/crm/lead/:id/dispose',
+            builder: (_, s) => Text('dispose ${s.pathParameters['id']}')),
+        GoRoute(
+            path: '/crm/leads',
+            builder: (_, s) => Text('leads ${s.uri.query}')),
+        GoRoute(path: '/crm/add', builder: (_, __) => const Text('add')),
+        GoRoute(
+            path: '/crm/calendar', builder: (_, __) => const Text('calendar')),
+        GoRoute(path: '/crm/quiz/me', builder: (_, __) => const Text('quiz')),
+      ],
+    );
+
+void main() {
+  late _MockCrmRepository crm;
+
+  setUp(() async {
+    await getIt.reset();
+    crm = _MockCrmRepository();
+    when(() => crm.homeSafe())
+        .thenAnswer((_) async => (data: _home(), failure: null));
+    when(() => crm.quizCurrentSafe())
+        .thenAnswer((_) async => (data: const QuizCurrent(), failure: null));
+    when(() => crm.me()).thenAnswer((_) async => _me);
+    when(() => crm.setBreak(any())).thenAnswer(
+        (invocation) async => invocation.positionalArguments.first as bool);
+    getIt.registerSingleton<CrmRepository>(crm);
+  });
+
+  tearDown(() => getIt.reset());
+
+  Future<GoRouter> pump(
+    WidgetTester tester, {
+    bool dark = false,
+    Size size = const Size(390, 1400),
+    double text = 1,
+    double keyboard = 0,
+    String initial = '/crm',
+    bool asTab = false,
+    bool settle = true,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+    tester.platformDispatcher.textScaleFactorTestValue = text;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final router = _router(initial: initial, asTab: asTab);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MaterialApp.router(
+      theme: dark ? RvmTheme.dark() : RvmTheme.light(),
+      routerConfig: router,
+    ));
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+    }
+    return router;
+  }
+
+  for (final dark in [false, true]) {
+    final p = dark ? RvmPalette.dark : RvmPalette.light;
+    final name = dark ? 'dark' : 'light';
+
+    testWidgets('$name: the summary block holds the counts and Start calling',
+        (tester) async {
+      await pump(tester, dark: dark);
+      expect(tester.takeException(), isNull);
+
+      final block = find.byType(TeamSummaryBlock);
+      for (final text in [
+        '14',
+        '3',
+        '27',
+        'Due today',
+        'Missed',
+        'Callbacks'
+      ]) {
+        expect(find.descendant(of: block, matching: find.text(text)),
+            findsOneWidget,
+            reason: text);
+      }
+      // The missed number in danger-on-shell; the others on-shell.
+      expect(drawnColor(tester, find.text('3')), p.dangerOnShell);
+      expect(drawnColor(tester, find.text('14')), p.onShell);
+      // "Start calling" is the one fade, in the summary block.
+      expect(find.byType(TeamFadeButton), findsOneWidget);
+      expect(
+          find.descendant(
+              of: block,
+              matching: find.widgetWithText(TeamFadeButton, 'Start calling')),
+          findsOneWidget);
+      // The design's "On shift" has no data on the CRM home.
+      expect(find.text('On shift'), findsNothing);
+      // The list card, the break, the note, in the kit's order.
+      final order = [
+        'Auto-dial',
+        'Add a lead',
+        'Follow-up calendar',
+        'My Leads',
+        'Go on break',
+      ].map((t) => tester.getTopLeft(find.text(t)).dy).toList();
+      expect(order, [...order]..sort());
+      expect(find.textContaining('Numbers stay masked'), findsOneWidget);
+      expect(find.widgetWithText(TeamOutlineButton, 'Go on break'),
+          findsOneWidget);
+    });
+  }
+
+  testWidgets('each count opens its bucket', (tester) async {
+    final router = await pump(tester);
+    for (final (count, query) in [
+      ('14', 'bucket=follow_up'),
+      ('3', 'bucket=follow_up'),
+      ('27', 'bucket=uncontacted'),
+    ]) {
+      await tester.tap(find.text(count));
+      await tester.pumpAndSettle();
+      expect(find.text('leads $query'), findsOneWidget, reason: count);
+      router.pop();
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('as the CRM tab: no back arrow, the tab bar stays',
+      (tester) async {
+    await pump(tester, asTab: true);
+    expect(find.text('Sales CRM'), findsOneWidget);
+    expect(find.byType(BackButton), findsNothing);
+    expect(find.text('the tab bar'), findsOneWidget);
+  });
+
+  testWidgets('pushed from Home: the back arrow', (tester) async {
+    final router = await pump(tester, initial: '/home');
+    router.push('/crm');
+    await tester.pumpAndSettle();
+    expect(find.text('Sales CRM'), findsOneWidget);
+    expect(find.byType(BackButton), findsOneWidget);
+  });
+
+  testWidgets('an open call: its form opens, then the highlight card leads',
+      (tester) async {
+    when(() => crm.homeSafe()).thenAnswer((_) async => (
+          data: _home(
+              openCall: const CrmOpenCall(
+                  callId: 9001,
+                  leadId: 501,
+                  leadName: 'Test Lead',
+                  startedAt: null)),
+          failure: null,
+        ));
+    final router = await pump(tester);
+    // As before: the form left open opens by itself, once.
+    expect(find.text('dispose 501'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+
+    final card = find.ancestor(
+        of: find.text('Finish this call'), matching: find.byType(TeamCard));
+    expect(tester.widget<TeamCard>(card).variant, TeamCardVariant.highlight);
+    expect(find.descendant(of: card, matching: find.text('Test Lead')),
+        findsOneWidget);
+    expect(find.byType(CrmNoteCard), findsOneWidget);
+    // It leads the work area: above the list card.
+    expect(tester.getTopLeft(find.text('Finish this call')).dy,
+        lessThan(tester.getTopLeft(find.text('Auto-dial')).dy));
+    await tester.tap(find.text('Finish this call'));
+    await tester.pumpAndSettle();
+    expect(find.text('dispose 501'), findsOneWidget);
+  });
+
+  testWidgets('the break: its label follows it; Auto-dial switches',
+      (tester) async {
+    await pump(tester);
+    await tester.tap(find.text('Go on break'));
+    await tester.pumpAndSettle();
+    verify(() => crm.setBreak(true)).called(1);
+    expect(find.text('End break'), findsOneWidget);
+    expect(find.text('You are on a break.'), findsOneWidget);
+
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    await tester.tap(find.text('Auto-dial'));
+    await tester.pump();
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+  });
+
+  testWidgets('loading: the app bar over grey blocks, then the counts',
+      (tester) async {
+    final reply = Completer<({CrmHome? data, Failure? failure})>();
+    when(() => crm.homeSafe()).thenAnswer((_) => reply.future);
+    await pump(tester, settle: false);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Sales CRM'), findsOneWidget);
+    expect(find.byType(AppLoading), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    reply.complete((data: _home(), failure: null));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppLoading), findsNothing);
+    expect(find.text('Due today'), findsOneWidget);
+  });
+
+  testWidgets('a failed load: the app bar over the error', (tester) async {
+    when(() => crm.homeSafe()).thenAnswer((_) async =>
+        (data: null, failure: const ServerFailure('The CRM is resting.')));
+    await pump(tester);
+    expect(find.text('Sales CRM'), findsOneWidget);
+    expect(find.byType(AppError), findsOneWidget);
+    expect(find.text('The CRM is resting.'), findsOneWidget);
+  });
+
+  testWidgets('a pull reloads the counts and waits for them', (tester) async {
+    await pump(tester);
+    final reply = Completer<({CrmHome? data, Failure? failure})>();
+    when(() => crm.homeSafe()).thenAnswer((_) => reply.future);
+    await tester.fling(find.byType(ListView), const Offset(0, 800), 1000);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(RefreshProgressIndicator), findsOneWidget);
+    reply.complete((data: _home(), failure: null));
+    await tester.pumpAndSettle();
+    expect(find.byType(RefreshProgressIndicator), findsNothing);
+    verify(() => crm.homeSafe()).called(2);
+  });
+
+  for (final dark in [false, true]) {
+    testWidgets(
+        '${dark ? 'dark' : 'light'}: 320 x 568 at text x3 with the keyboard up',
+        (tester) async {
+      await pump(tester,
+          dark: dark, size: const Size(320, 568), text: 3, keyboard: 300);
+      expect(tester.takeException(), isNull);
+      for (var i = 0; i < 40; i++) {
+        await tester.drag(find.byType(ListView), const Offset(0, -150),
+            warnIfMissed: false);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
+      expect(find.textContaining('Numbers stay masked'), findsOneWidget);
+    });
+  }
+}

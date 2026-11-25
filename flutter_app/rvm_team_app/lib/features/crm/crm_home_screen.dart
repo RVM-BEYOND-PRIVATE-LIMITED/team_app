@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/crm_models.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
 import 'bloc/crm_blocs.dart';
 import 'crm_quiz_screen.dart';
@@ -13,6 +14,14 @@ import 'crm_shared.dart';
 /// `/crm` — the dialer's home (team_app #51, item 3): Start, Break, today's
 /// counts, Auto-dial and Add lead. A call left open is shown first, so a form
 /// lost to an app kill can be finished.
+///
+/// Hand-drawn in rvm-ds@1 (team_app #156, plan step 15; kit team.crm_home):
+/// the app bar, then the summary block with the three counts and "Start
+/// calling" (the one fade), then the work area: the open call as the
+/// highlight card, the list card (Auto-dial, Add a lead, Follow-up
+/// calendar, My Leads), the break button and the masking note. The same
+/// screen is the "CRM" tab: there the app bar has no back arrow (the tab
+/// cannot pop) and the shell's tab bar stays under it.
 class CrmHomeScreen extends StatelessWidget {
   const CrmHomeScreen({super.key});
 
@@ -20,9 +29,11 @@ class CrmHomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final repository = crmRepositoryOrNull();
     if (repository == null) {
-      return const Scaffold(
-        body: Center(
-            child: Text('The Sales CRM is not available in this build.')),
+      return Scaffold(
+        appBar: AppBar(title: const Text('Sales CRM')),
+        body: const AppEmpty(
+            message: 'The Sales CRM is not available in this build.',
+            icon: Icons.support_agent_outlined),
       );
     }
     return BlocProvider(
@@ -42,6 +53,19 @@ class _CrmHomeView extends StatefulWidget {
 class _CrmHomeViewState extends State<_CrmHomeView> {
   bool _openedOpenCall = false;
 
+  /// The longest a pull waits for the counts.
+  static const _refreshTimeout = Duration(seconds: 20);
+
+  /// A pull: reload, and end when the counts have answered.
+  Future<void> _refresh(BuildContext context) async {
+    final bloc = context.read<CrmHomeBloc>();
+    final answered = bloc.stream
+        .firstWhere((s) => !s.loading)
+        .then<void>((_) {}, onError: (_) {});
+    bloc.add(const CrmHomeRefreshed());
+    await answered.timeout(_refreshTimeout, onTimeout: () {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
@@ -57,12 +81,18 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
       },
       builder: (context, state) {
         final home = state.home;
-        if (state.loading && home == null) {
-          return const Scaffold(body: AppLoading(label: 'Loading the CRM…'));
+        if (home == null && state.failure == null) {
+          // The kit's loading state: the app bar over grey blocks.
+          return Scaffold(
+            backgroundColor: p.bg,
+            appBar: _bar(context),
+            body: const AppLoading(label: 'Loading the CRM…'),
+          );
         }
         if (state.failure != null && home == null) {
           return Scaffold(
-            appBar: _bar(context, 'Sales CRM'),
+            backgroundColor: p.bg,
+            appBar: _bar(context),
             body: crmFailure(state.failure,
                 onRetry: () =>
                     context.read<CrmHomeBloc>().add(const CrmHomeRefreshed())),
@@ -78,164 +108,130 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
             }
           });
         }
+        final onBreak = home?.onBreak ?? false;
+        final missed = home?.missed ?? 0;
         return Scaffold(
-          backgroundColor: p.canvas,
-          appBar: _bar(context, 'Sales CRM'),
+          backgroundColor: p.bg,
+          appBar: _bar(context),
           body: RefreshIndicator(
-            color: p.primary,
-            onRefresh: () async =>
-                context.read<CrmHomeBloc>().add(const CrmHomeRefreshed()),
+            onRefresh: () => _refresh(context),
             child: ListView(
-              padding: const EdgeInsets.all(RvmSpacing.md),
+              // A pull works however short the page is.
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.zero,
               children: [
-                if (open != null) ...[
-                  TeamCard(
-                    color: p.warningSoft,
-                    borderColor: p.warning,
-                    onTap: () => context.push('/crm/lead/${open.leadId}/dispose'
-                        '?callId=${open.callId}&origin=dialer'),
-                    child: Row(
-                      children: [
-                        Icon(Icons.phone_in_talk_outlined, color: p.warning),
-                        const SizedBox(width: RvmSpacing.sm),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Finish this call',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleSmall
-                                      ?.copyWith(fontWeight: FontWeight.w700)),
-                              Text(
-                                open.leadName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Icon(Icons.chevron_right),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: RvmSpacing.md),
-                ],
-                CrmQuizCard(hasOpenCall: open != null),
-                Row(
+                // The summary block (design.html `.hero`): the counts (C02,
+                // C03 with the missed number in danger-on-shell, C04) and
+                // "Start calling" (C05). It scrolls with the page, so a
+                // small phone at large text keeps room for the rest.
+                TeamSummaryBlock(
                   children: [
-                    Expanded(
-                      child: _CountCard(
+                    TeamStatRow(stats: [
+                      TeamStat(
+                        value: '${home?.followupsDueToday ?? 0}',
                         label: 'Due today',
-                        value: home?.followupsDueToday ?? 0,
-                        icon: Icons.today_outlined,
                         onTap: () =>
                             context.push('/crm/leads?bucket=follow_up'),
                       ),
-                    ),
-                    const SizedBox(width: RvmSpacing.sm),
-                    Expanded(
-                      child: _CountCard(
+                      TeamStat(
+                        value: '$missed',
                         label: 'Missed',
-                        value: home?.missed ?? 0,
-                        icon: Icons.alarm_off_outlined,
-                        danger: true,
+                        danger: missed > 0,
                         onTap: () =>
                             context.push('/crm/leads?bucket=follow_up'),
                       ),
-                    ),
-                    const SizedBox(width: RvmSpacing.sm),
-                    Expanded(
-                      child: _CountCard(
+                      TeamStat(
+                        value: '${home?.callbacksWaiting ?? 0}',
                         label: 'Callbacks',
-                        value: home?.callbacksWaiting ?? 0,
-                        icon: Icons.phone_callback_outlined,
                         onTap: () =>
                             context.push('/crm/leads?bucket=uncontacted'),
                       ),
+                    ]),
+                    TeamFadeButton(
+                      label: 'Start calling',
+                      icon: Icons.play_arrow_rounded,
+                      size: TeamButtonSize.xl,
+                      block: true,
+                      onPressed: state.busy
+                          ? null
+                          : () => _startNext(context, bucket: null),
                     ),
                   ],
                 ),
-                const SizedBox(height: RvmSpacing.lg),
-                FilledButton.icon(
-                  onPressed: state.busy
-                      ? null
-                      : () => _startNext(context, bucket: null),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(52),
-                    backgroundColor: p.primary,
-                    foregroundColor: p.onPrimary,
-                  ),
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: const Text('Start calling'),
-                ),
-                const SizedBox(height: RvmSpacing.sm),
-                OutlinedButton.icon(
-                  onPressed: state.busy
-                      ? null
-                      : () => context
-                          .read<CrmHomeBloc>()
-                          .add(CrmBreakToggled(!(home?.onBreak ?? false))),
-                  style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(48)),
-                  icon: Icon((home?.onBreak ?? false)
-                      ? Icons.play_circle_outline
-                      : Icons.pause_circle_outline),
-                  label: Text(
-                      (home?.onBreak ?? false) ? 'End break' : 'Go on break'),
-                ),
-                const SizedBox(height: RvmSpacing.lg),
-                TeamCard(
+                Padding(
+                  // `.body{padding:var(--space-5);gap:var(--space-4)}`.
+                  padding: const EdgeInsets.all(RvmSpacing.s5),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        value: state.autoDial,
-                        onChanged: (on) => context
-                            .read<CrmHomeBloc>()
-                            .add(CrmAutoDialToggled(on)),
-                        title: const Text('Auto-dial'),
-                        subtitle: const Text(
-                            'After saving a form, open the next lead at once.'),
+                      if (open != null) ...[
+                        _FinishCallCard(
+                          open: open,
+                          onTap: () =>
+                              context.push('/crm/lead/${open.leadId}/dispose'
+                                  '?callId=${open.callId}&origin=dialer'),
+                        ),
+                        const SizedBox(height: RvmSpacing.md),
+                      ],
+                      // Added after the design's inventory: the kit's look,
+                      // flagged "needs design" (plan 5.3).
+                      CrmQuizCard(hasOpenCall: open != null),
+                      TeamListCard(rows: [
+                        TeamListRow(
+                          icon: Icons.autorenew_rounded,
+                          title: 'Auto-dial',
+                          subtitle:
+                              'After saving a form, open the next lead at once.',
+                          trailing: Switch(
+                            value: state.autoDial,
+                            onChanged: (on) => context
+                                .read<CrmHomeBloc>()
+                                .add(CrmAutoDialToggled(on)),
+                          ),
+                          onTap: () => context
+                              .read<CrmHomeBloc>()
+                              .add(CrmAutoDialToggled(!state.autoDial)),
+                        ),
+                        TeamListRow(
+                          icon: Icons.add_rounded,
+                          title: 'Add a lead',
+                          subtitle: 'Walk-in, enquiry or a reference',
+                          onTap: () => context.push('/crm/add'),
+                        ),
+                        TeamListRow(
+                          icon: Icons.calendar_month_outlined,
+                          title: 'Follow-up calendar',
+                          onTap: () => context.push('/crm/calendar'),
+                        ),
+                        TeamListRow(
+                          icon: Icons.people_outline,
+                          title: 'My Leads',
+                          onTap: () => context.push('/crm/leads'),
+                        ),
+                        const CrmQuizLinks(),
+                      ]),
+                      const SizedBox(height: RvmSpacing.md),
+                      // C06: the break, outline-lg; its label follows it.
+                      TeamOutlineButton(
+                        label: onBreak ? 'End break' : 'Go on break',
+                        icon: onBreak
+                            ? Icons.play_arrow_rounded
+                            : Icons.pause_rounded,
+                        block: true,
+                        onPressed: state.busy
+                            ? null
+                            : () => context
+                                .read<CrmHomeBloc>()
+                                .add(CrmBreakToggled(!onBreak)),
                       ),
-                      const Divider(height: 1),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.person_add_alt_outlined),
-                        title: const Text('Add a lead'),
-                        subtitle: const Text('Walk-in, enquiry or a reference'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.push('/crm/add'),
+                      const SizedBox(height: RvmSpacing.md),
+                      Text(
+                        'Numbers stay masked until you tap Call. The server decides '
+                        'who gets the next lead and when you may call.',
+                        style: RvmType.caption.copyWith(color: p.textMuted),
                       ),
-                      const Divider(height: 1),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.calendar_month_outlined),
-                        title: const Text('Follow-up calendar'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.push('/crm/calendar'),
-                      ),
-                      const Divider(height: 1),
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.people_outline),
-                        title: const Text('My Leads'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.push('/crm/leads'),
-                      ),
-                      const CrmQuizLinks(),
                     ],
                   ),
-                ),
-                const SizedBox(height: RvmSpacing.md),
-                Text(
-                  'Numbers stay masked until you tap Call. The server decides '
-                  'who gets the next lead and when you may call.',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: p.subtle, fontSize: 11),
                 ),
               ],
             ),
@@ -245,8 +241,11 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
     );
   }
 
-  AppBar _bar(BuildContext context, String title) => AppBar(
-        title: Text(title),
+  /// The app bar: "Sales CRM" and its actions (Refresh, My Leads, Add lead:
+  /// not in the design's control map, kept, plan 5.1). The design's "On
+  /// shift" pill is not drawn: the CRM home has no shift data behind it.
+  AppBar _bar(BuildContext context) => AppBar(
+        title: const Text('Sales CRM'),
         actions: [
           IconButton(
             tooltip: 'Refresh',
@@ -291,47 +290,20 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
   }
 }
 
-class _CountCard extends StatelessWidget {
-  const _CountCard({
-    required this.label,
-    required this.value,
-    required this.icon,
-    this.danger = false,
-    this.onTap,
-  });
+/// C01 (design.html `.card.note`): the highlight card, only while a call's
+/// form is still open: a 40 px dark icon box with the phone, "Finish this
+/// call" over the lead's name, the chevron.
+class _FinishCallCard extends StatelessWidget {
+  const _FinishCallCard({required this.open, required this.onTap});
 
-  final String label;
-  final int value;
-  final IconData icon;
-  final bool danger;
-  final VoidCallback? onTap;
+  final CrmOpenCall open;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return TeamCard(
-      onTap: onTap,
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 18, color: danger ? p.danger : p.primary),
-          const SizedBox(height: 8),
-          Text('$value',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: danger && value > 0 ? p.danger : null,
-                  )),
-          const SizedBox(height: 2),
-          Text(label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context)
-                  .textTheme
-                  .labelSmall
-                  ?.copyWith(fontSize: 10.5, color: p.muted)),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => CrmNoteCard(
+        icon: Icons.call_outlined,
+        title: 'Finish this call',
+        subtitle: open.leadName,
+        onTap: onTap,
+      );
 }

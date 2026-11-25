@@ -104,6 +104,64 @@ Future<void> openWebCrmCall(
   }
 }
 
+/// The CRM's highlight card (kit `.card.note`: the orange tint, "something
+/// needs the user"; team.crm_home C01): a 40 px icon box in the dark
+/// pill's colours, the [title] in 700 over its [subtitle] in body-sm, the
+/// chevron. The open call's "Finish this call" and the quiz of the day.
+class CrmNoteCard extends StatelessWidget {
+  const CrmNoteCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return TeamCard(
+      variant: TeamCardVariant.highlight,
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: p.inverse,
+              borderRadius: BorderRadius.circular(RvmRadius.md),
+            ),
+            child: Icon(icon, size: RvmSize.iconMd, color: p.onInverse),
+          ),
+          // `.hstack{gap:var(--space-2)}`.
+          const SizedBox(width: RvmSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TeamFitText(title,
+                    style: RvmType.body
+                        .copyWith(fontWeight: FontWeight.w700, color: p.text)),
+                TeamFitText(subtitle,
+                    style: RvmType.bodySm.copyWith(color: p.text)),
+              ],
+            ),
+          ),
+          const SizedBox(width: RvmSpacing.sm),
+          Icon(Icons.chevron_right_rounded,
+              size: RvmSize.iconMd, color: p.text),
+        ],
+      ),
+    );
+  }
+}
+
 /// One lead row: masked number only, with its stage and next follow-up.
 class CrmLeadTile extends StatelessWidget {
   const CrmLeadTile({
