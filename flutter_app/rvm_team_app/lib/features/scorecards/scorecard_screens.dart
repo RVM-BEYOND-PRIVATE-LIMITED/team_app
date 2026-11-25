@@ -35,6 +35,14 @@ Color scoreColor(BuildContext context, String state) {
 
 /// `/scorecards` — the caller's own card (#55). An Admin Manager's money
 /// numbers are dropped before they can render (D9).
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 30; kit team.scorecard):
+/// the shell app bar "Scorecard" with the Branch and CEO shortcuts it
+/// already had, the kit's sliding "This week / This month" tabs (the same
+/// two periods the SegmentedButton offered), "Targets" as the kit's outline
+/// pill in the body (it was an app-bar icon), then the real numbers in the
+/// order and layout they already had — no count-up, ring or bar from #157.
+/// No main action, so no fade.
 class ScorecardScreen extends StatefulWidget {
   const ScorecardScreen({super.key});
   @override
@@ -51,8 +59,9 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
     _load();
   }
 
-  void _load() => setState(
-      () => _future = stage2Repository().myScorecard(period: _period));
+  void _load() => setState(() {
+        _future = stage2Repository().myScorecard(period: _period);
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -60,7 +69,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
     final role =
         context.watch<TeamAuthBloc>().state.identity?.role ?? AppRole.unknown;
     return Scaffold(
-      backgroundColor: p.canvas,
+      backgroundColor: p.bg,
       appBar: AppBar(
         title: const Text('Scorecard'),
         actions: [
@@ -76,26 +85,18 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) => const CeoScorecardScreen())),
                 icon: const Icon(Icons.workspace_premium_outlined)),
-          if (canSeeTargets(role))
-            IconButton(
-                tooltip: 'Targets',
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const TargetsScreen())),
-                icon: const Icon(Icons.flag_outlined)),
         ],
       ),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.all(RvmSpacing.md),
-            child: SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(value: 'week', label: Text('This week')),
-                ButtonSegment(value: 'month', label: Text('This month')),
-              ],
-              selected: {_period},
-              onSelectionChanged: (v) {
-                _period = v.first;
+            padding: const EdgeInsets.fromLTRB(
+                RvmSpacing.s5, RvmSpacing.s5, RvmSpacing.s5, 0),
+            child: TeamSegmentedTabs(
+              labels: const ['This week', 'This month'],
+              selectedIndex: _period == 'month' ? 1 : 0,
+              onChanged: (i) {
+                _period = i == 1 ? 'month' : 'week';
                 _load();
               },
             ),
@@ -105,7 +106,7 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
               future: _future,
               builder: (context, snapshot) {
                 if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const AppLoading();
+                  return const AppLoading(label: 'Loading the scorecard…');
                 }
                 if (snapshot.hasError) {
                   return stage2Failure(
@@ -113,7 +114,19 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
                       onRetry: _load);
                 }
                 final card = snapshot.data!.withoutMoneyForAdminManager();
-                return _ScoreBody(card: card);
+                return _ScoreBody(
+                  card: card,
+                  header: canSeeTargets(role)
+                      ? TeamOutlineButton(
+                          label: 'Targets',
+                          icon: Icons.flag_outlined,
+                          block: true,
+                          onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                  builder: (_) => const TargetsScreen())),
+                        )
+                      : null,
+                );
               },
             ),
           ),
@@ -124,39 +137,42 @@ class _ScorecardScreenState extends State<ScorecardScreen> {
 }
 
 class _ScoreBody extends StatelessWidget {
-  const _ScoreBody({required this.card});
+  const _ScoreBody({required this.card, this.header});
   final Scorecard card;
+  final Widget? header;
 
   @override
   Widget build(BuildContext context) {
     if (card.branches.isEmpty) return stage2Empty('No scorecard yet.');
     return ListView(
-      padding: const EdgeInsets.all(RvmSpacing.md),
+      padding: const EdgeInsets.all(RvmSpacing.s5),
       children: [
+        if (header != null) ...[
+          header!,
+          const SizedBox(height: RvmSpacing.md),
+        ],
         Text('${card.startsOn} to ${card.endsOn}',
-            style: Theme.of(context).textTheme.bodySmall),
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(color: context.palette.textMuted)),
         const SizedBox(height: RvmSpacing.md),
         for (final branch in card.branches) ...[
           TeamCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(branch.name,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                for (final n in branch.numbers)
-                  _NumberRow(number: n),
+                Text(branch.name, style: RvmType.h3.copyWith(color: context.palette.text)),
+                const SizedBox(height: RvmSpacing.sm),
+                for (final n in branch.numbers) _NumberRow(number: n),
               ],
             ),
           ),
-          const SizedBox(height: RvmSpacing.sm),
+          const SizedBox(height: RvmSpacing.s3),
         ],
         if (card.dropoutsAvailable) ...[
-          const SizedBox(height: RvmSpacing.md),
-          TeamSectionHeader(title: 'Dropouts this week'),
+          const SizedBox(height: RvmSpacing.xs),
+          const TeamSectionHeader(title: 'Dropouts this week'),
           const SizedBox(height: RvmSpacing.sm),
           TeamCard(
             child: Column(
@@ -177,7 +193,7 @@ class _ScoreBody extends StatelessWidget {
         ],
         if (card.overdueTasksAvailable) ...[
           const SizedBox(height: RvmSpacing.md),
-          TeamSectionHeader(title: "HoO's overdue tasks"),
+          const TeamSectionHeader(title: "HoO's overdue tasks"),
           const SizedBox(height: RvmSpacing.sm),
           TeamCard(
             child: Column(
@@ -212,7 +228,7 @@ class _NumberRow extends StatelessWidget {
       onTap: () => showTeamSheet<void>(
         context: context,
         builder: (_) => Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(RvmSpacing.s5),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -235,24 +251,38 @@ class _NumberRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(
           children: [
-            Expanded(child: Text(number.label)),
-            Text(scoreValue(number),
-                style: Theme.of(context)
-                    .textTheme
-                    .titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(width: 8),
+            Expanded(
+              flex: 3,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(number.label),
+                  // The target sits under its label, where it wraps at large
+                  // text instead of squeezing the value off a 320 px row.
+                  if (number.target != null)
+                    Text('target ${number.target}',
+                        style: Theme.of(context)
+                            .textTheme
+                            .labelSmall
+                            ?.copyWith(color: p.muted)),
+                ],
+              ),
+            ),
+            const SizedBox(width: RvmSpacing.sm),
+            // The value may shrink to its kit size at large text rather than
+            // push the label off the row (a 320 px phone at text x3).
+            Flexible(
+              flex: 2,
+              child: TeamFitText(
+                scoreValue(number),
+                textAlign: TextAlign.right,
+                style: RvmType.body.copyWith(
+                    fontWeight: FontWeight.w700, color: p.text),
+              ),
+            ),
+            const SizedBox(width: 6),
             Icon(scoreIcon(number.state),
                 size: 18, color: scoreColor(context, number.state)),
-            if (number.target != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 6),
-                child: Text('target ${number.target}',
-                    style: Theme.of(context)
-                        .textTheme
-                        .labelSmall
-                        ?.copyWith(color: p.muted)),
-              ),
           ],
         ),
       ),
@@ -276,17 +306,21 @@ class _BranchScorecardsScreenState extends State<BranchScorecardsScreen> {
     _load();
   }
 
-  void _load() => setState(() => _future = stage2Repository().branchScorecards());
+  void _load() => setState(() {
+        _future = stage2Repository().branchScorecards();
+      });
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Scaffold(
+      backgroundColor: p.bg,
       appBar: AppBar(title: const Text('Branch scorecards')),
       body: FutureBuilder<Scorecard>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const AppLoading();
+            return const AppLoading(label: 'Loading the branches…');
           }
           if (snapshot.hasError) {
             return stage2Failure(
@@ -301,7 +335,7 @@ class _BranchScorecardsScreenState extends State<BranchScorecardsScreen> {
           }.toList();
           return SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.all(RvmSpacing.md),
+            padding: const EdgeInsets.all(RvmSpacing.s5),
             child: DataTable(
               columns: [
                 const DataColumn(label: Text('Number')),
@@ -350,29 +384,40 @@ class _CeoScorecardScreenState extends State<CeoScorecardScreen> {
     _load();
   }
 
-  void _load() => setState(() => _future = stage2Repository().ceoScorecard());
+  void _load() => setState(() {
+        _future = stage2Repository().ceoScorecard();
+      });
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('CEO scorecard')),
-        body: FutureBuilder<Scorecard>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const AppLoading();
-            }
-            if (snapshot.hasError) {
-              return stage2Failure(
-                  snapshot.error is Failure ? snapshot.error as Failure : null,
-                  onRetry: _load);
-            }
-            return _ScoreBody(card: snapshot.data!);
-          },
-        ),
-      );
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Scaffold(
+      backgroundColor: p.bg,
+      appBar: AppBar(title: const Text('CEO scorecard')),
+      body: FutureBuilder<Scorecard>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const AppLoading(label: 'Loading the CEO card…');
+          }
+          if (snapshot.hasError) {
+            return stage2Failure(
+                snapshot.error is Failure ? snapshot.error as Failure : null,
+                onRetry: _load);
+          }
+          return _ScoreBody(card: snapshot.data!);
+        },
+      ),
+    );
+  }
 }
 
 /// Read-only targets (#55 item 10). Editing stays on the Scheduler web.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 30; kit team.targets):
+/// the shell app bar "Targets" and "Period: [period]" in the muted line, the
+/// targets as kit rows of one card, each label with its real value or "no
+/// target" at the end. Same data, same words.
 class TargetsScreen extends StatefulWidget {
   const TargetsScreen({super.key});
   @override
@@ -388,46 +433,81 @@ class _TargetsScreenState extends State<TargetsScreen> {
     _load();
   }
 
-  void _load() => setState(() => _future = stage2Repository().targets());
+  void _load() => setState(() {
+        _future = stage2Repository().targets();
+      });
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Targets')),
-        body: FutureBuilder<TargetsView>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const AppLoading();
-            }
-            if (snapshot.hasError) {
-              return stage2Failure(
-                  snapshot.error is Failure ? snapshot.error as Failure : null,
-                  onRetry: _load);
-            }
-            final view = snapshot.data!;
-            return ListView(
-              padding: const EdgeInsets.all(RvmSpacing.md),
-              children: [
-                Text('Period: ${view.period}',
-                    style: Theme.of(context).textTheme.bodySmall),
-                for (final t in view.targets)
-                  TeamCard(
-                    child: Row(
-                      children: [
-                        Expanded(
-                            child: Text(
-                                '${t.metricKey.replaceAll('_', ' ')} · branch ${t.locationId}')),
-                        Text(t.value == null ? 'no target' : '${t.value}'),
-                      ],
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-      );
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Scaffold(
+      backgroundColor: p.bg,
+      appBar: AppBar(title: const Text('Targets')),
+      body: FutureBuilder<TargetsView>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const AppLoading(label: 'Loading the targets…');
+          }
+          if (snapshot.hasError) {
+            return stage2Failure(
+                snapshot.error is Failure ? snapshot.error as Failure : null,
+                onRetry: _load);
+          }
+          final view = snapshot.data!;
+          return ListView(
+            padding: const EdgeInsets.all(RvmSpacing.s5),
+            children: [
+              Text('Period: ${view.period}',
+                  style: RvmType.bodySm.copyWith(color: p.textMuted)),
+              const SizedBox(height: RvmSpacing.md),
+              if (view.targets.isNotEmpty)
+                TeamListCard(rows: [
+                  for (final t in view.targets) _TargetRow(target: t),
+                ]),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }
 
+/// One target: its real label on the left, its real value at the end. Both
+/// shrink to their kit size at large text rather than run off a 320 px row.
+class _TargetRow extends StatelessWidget {
+  const _TargetRow({required this.target});
+  final ScoreTarget target;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: RvmSpacing.sm),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 3,
+            child: TeamFitText(
+              '${target.metricKey.replaceAll('_', ' ')} · branch ${target.locationId}',
+              style: RvmType.body
+                  .copyWith(fontWeight: FontWeight.w700, color: p.text),
+            ),
+          ),
+          const SizedBox(width: RvmSpacing.sm),
+          Flexible(
+            flex: 2,
+            child: TeamFitText(
+              target.value == null ? 'no target' : '${target.value}',
+              textAlign: TextAlign.right,
+              style: RvmType.bodySm.copyWith(color: p.textMuted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 class _ScoreCell extends StatelessWidget {
   const _ScoreCell({required this.number});
