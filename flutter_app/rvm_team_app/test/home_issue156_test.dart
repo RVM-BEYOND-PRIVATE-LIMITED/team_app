@@ -8,6 +8,12 @@
 // card's two buttons side by side only when both fit; the loading
 // skeletons; and the whole screen on a 320 x 568 phone at text x3 in light
 // and dark with the keyboard up. home_punch_timer_test keeps the strings.
+//
+// Added by the #156 review: every card kept alive across a scroll down and
+// back (each card's bloc made once, the day and the GPS fix asked once);
+// every card action leading where it did before the pass (the bell, the
+// cards, the quick actions, the faculty pair, the work-from-home sheet);
+// and a tile's count following the text size up to 1.3 times.
 
 import 'dart:async';
 
@@ -18,9 +24,11 @@ import 'package:domain/domain.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rvm_team_app/bloc/connectivity_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
+import 'package:rvm_team_app/data/repositories/ess_repository.dart';
 import 'package:rvm_team_app/domain/attendance_models.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/domain/models.dart';
@@ -39,6 +47,22 @@ class _MockPunchBloc extends MockBloc<PunchEvent, PunchState>
 class _MockConnectivityBloc
     extends MockBloc<ConnectivityEvent, ConnectivityState>
     implements ConnectivityBloc {}
+
+class _MockEssRepository extends Mock implements EssRepository {}
+
+/// Where Home's cards lead, as they did before the hand-drawn pass.
+const _cardRoutes = [
+  '/crm',
+  '/me/attendance',
+  '/work/batches',
+  '/work/indicators',
+  '/work/hod',
+  '/notifications',
+  '/work/interviews',
+  '/approvals',
+  '/requests',
+  '/security/phones',
+];
 
 const _caps = EssCapabilities(
   tabs: ['home', 'inbox', 'wall', 'team', 'me'],
@@ -60,12 +84,19 @@ const _caps = EssCapabilities(
   integrityRequired: false,
 );
 
-/// How often each Home card asked the server.
+/// How often each Home card asked the server, and how often its bloc was
+/// made (get_it's factories).
 class _Reads {
   int offWeek = 0, inbox = 0, interviews = 0, announcements = 0;
   int approvals = 0;
+  final made = <String, int>{};
 
   List<int> get all => [offWeek, inbox, interviews, announcements, approvals];
+
+  T make<T>(String name, T Function() create) {
+    made[name] = (made[name] ?? 0) + 1;
+    return create();
+  }
 }
 
 /// A day on duty since an hour ago, inside the geofence.
@@ -108,18 +139,22 @@ _MockPunchBloc _registerHome(_Reads reads,
   final punchBloc = _MockPunchBloc();
   when(() => punchBloc.state).thenReturn(punch);
   getIt
-    ..registerFactory<PunchBloc>(() => punchBloc)
-    ..registerFactory<LoadBloc<TeamOffWeek>>(
+    ..registerFactory<PunchBloc>(() => reads.make('punch', () => punchBloc))
+    ..registerFactory<LoadBloc<TeamOffWeek>>(() => reads.make(
+        'offWeek',
         () => LoadBloc<TeamOffWeek>(() async {
               reads.offWeek++;
               return const TeamOffWeek(
                   from: '2026-11-23', to: '2026-11-29', people: []);
-            }))
-    ..registerFactory<InboxBloc>(() => LoadBloc<PriorityInbox>(() async {
-          reads.inbox++;
-          return const PriorityInbox(tasks: [], outstanding: 2, unread: 1);
-        }))
-    ..registerFactory<InterviewsBloc>(
+            })))
+    ..registerFactory<InboxBloc>(() => reads.make(
+        'inbox',
+        () => LoadBloc<PriorityInbox>(() async {
+              reads.inbox++;
+              return const PriorityInbox(tasks: [], outstanding: 2, unread: 1);
+            })))
+    ..registerFactory<InterviewsBloc>(() => reads.make(
+        'interviews',
         () => LoadBloc<List<InterviewRound>>(() async {
               reads.interviews++;
               return [
@@ -130,8 +165,9 @@ _MockPunchBloc _registerHome(_Reads reads,
                   scheduledAt: DateTime(2026, 11, 25, 15, 30),
                 ),
               ];
-            }, isEmpty: (l) => l.isEmpty))
-    ..registerFactory<HomeAnnouncementsBloc>(
+            }, isEmpty: (l) => l.isEmpty)))
+    ..registerFactory<HomeAnnouncementsBloc>(() => reads.make(
+        'announcements',
         () => LoadBloc<List<TeamAnnouncement>>(() async {
               reads.announcements++;
               if (reads.announcements > 1 && hold != null) await hold.future;
@@ -139,13 +175,14 @@ _MockPunchBloc _registerHome(_Reads reads,
                 TeamAnnouncement(
                     id: 'a1', title: 'Test notice', message: 'Test message'),
               ];
-            }, isEmpty: (l) => l.isEmpty))
-    ..registerFactory<ApprovalsSummaryBloc>(
+            }, isEmpty: (l) => l.isEmpty)))
+    ..registerFactory<ApprovalsSummaryBloc>(() => reads.make(
+        'approvals',
         () => LoadBloc<ApprovalsSummary>(() async {
               reads.approvals++;
               return const ApprovalsSummary(
                   pending: 3, canApproveLeave: true, pendingPhones: 1);
-            }));
+            })));
   return punchBloc;
 }
 
@@ -251,6 +288,53 @@ void main() {
     }
   }
 
+  /// Home at `/` under a router whose other routes ([_cardRoutes]) are stub
+  /// pages that say where they are; tall enough for every card.
+  Future<GoRouter> pumpRouted(WidgetTester tester,
+      {required AppRole role}) async {
+    when(() => auth.state).thenReturn(TeamAuthState(
+      status: TeamAuthStatus.authenticated,
+      identity: StaffIdentity(
+        userId: 'u-test',
+        role: role,
+        username: 'Test Sales',
+        locationName: 'Test Branch',
+      ),
+    ));
+    tester.view.physicalSize = const Size(390, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, __) => const HomeScreen()),
+      for (final path in _cardRoutes)
+        GoRoute(
+            path: path, builder: (_, __) => Scaffold(body: Text('page $path'))),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(MultiBlocProvider(
+      providers: [
+        BlocProvider<TeamAuthBloc>.value(value: auth),
+        BlocProvider<ConnectivityBloc>.value(value: connectivity),
+        BlocProvider<CapabilitiesBloc>.value(value: caps),
+      ],
+      child: MaterialApp.router(theme: RvmTheme.light(), routerConfig: router),
+    ));
+    await tester.pumpAndSettle();
+    return router;
+  }
+
+  /// Taps [target] on Home, expects the page at [path], and comes back.
+  Future<void> expectOpens(
+      WidgetTester tester, GoRouter router, Finder target, String path) async {
+    expect(target, findsOneWidget, reason: path);
+    await tester.tap(target);
+    await tester.pumpAndSettle();
+    expect(find.text('page $path'), findsOneWidget, reason: '$target');
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(HomeScreen), findsOneWidget);
+  }
+
   group('pull to refresh', () {
     testWidgets('a pull reloads every card and ends when they have answered',
         (tester) async {
@@ -307,6 +391,70 @@ void main() {
       // the cards on screen are asked again.
       expect(reads.all, [2, 0, 0, 0, 2]);
       expect(find.byType(RefreshProgressIndicator), findsNothing);
+    });
+  });
+
+  group('the cards stay alive', () {
+    // The list builds its cards lazily. A card scrolled past the screen and
+    // its cache used to be disposed, closing its bloc, and made again on
+    // the way back: a second attendance call and GPS fix, the counts gone
+    // grey and back (#156 review).
+    testWidgets('down to the last card and back: every card loaded once',
+        (tester) async {
+      final reads = _Reads();
+      final punch = _registerHome(reads, punch: _onDuty());
+      // A common phone: the cards near the screen are built first.
+      await pumpHome(tester, role: AppRole.ceo, size: const Size(360, 740));
+      expect(tester.takeException(), isNull);
+
+      // No pull: jumps, never past either end of the list.
+      final scroll =
+          tester.state<NestedScrollViewState>(find.byType(NestedScrollView));
+      final outer = scroll.outerController;
+      final inner = scroll.innerController;
+      outer.jumpTo(outer.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      for (var y = 0.0; y < inner.position.maxScrollExtent; y += 100) {
+        inner.jumpTo(y);
+        await tester.pump();
+      }
+      inner.jumpTo(inner.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      // The last card is on screen.
+      expect(find.text('Test notice'), findsOneWidget);
+
+      for (var y = inner.position.maxScrollExtent; y > 0; y -= 100) {
+        inner.jumpTo(y);
+        await tester.pump();
+      }
+      inner.jumpTo(0);
+      outer.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Each card's bloc was made once and asked the server once.
+      expect(reads.made, {
+        'punch': 1,
+        'offWeek': 1,
+        'inbox': 1,
+        'interviews': 1,
+        'announcements': 1,
+        'approvals': 1,
+      });
+      expect(reads.all, [1, 1, 1, 1, 1]);
+      // One day and distance request: one attendance call, one GPS fix.
+      expect(verify(() => punch.add(captureAny())).captured, [
+        isA<PunchLoadRequested>()
+            .having((e) => e.withDistance, 'withDistance', isTrue),
+      ]);
+      // Back at the top every card still holds its data, those out of view
+      // as well: no grey blocks anywhere.
+      expect(find.text('Off Duty', skipOffstage: false), findsNothing);
+      expect(find.text('On Duty'), findsOneWidget);
+      expect(find.text('2 outstanding · 1 unread', skipOffstage: false),
+          findsOneWidget);
+      expect(find.text('Test notice', skipOffstage: false), findsOneWidget);
+      expect(find.byType(TeamSkeleton, skipOffstage: false), findsNothing);
     });
   });
 
@@ -578,6 +726,81 @@ void main() {
               RegExp('Approvals, Pending reviews, 3 pending')),
           findsOneWidget);
       semantics.dispose();
+    });
+
+    testWidgets('a tile count follows the text size, up to 1.3 times',
+        (tester) async {
+      _registerHome(_Reads());
+      for (final (text, growth) in [(1.0, 1.0), (1.2, 1.2), (3.0, 1.3)]) {
+        await pumpHome(tester,
+            role: AppRole.ceo, size: const Size(320, 6000), text: text);
+        expect(tester.takeException(), isNull);
+        final count = tester.widget<Text>(find.text('3'));
+        expect(count.style!.fontSize, 11);
+        expect(count.textScaler!.scale(11), closeTo(11 * growth, 0.01),
+            reason: 'text x$text');
+        // Its bubble grows with it.
+        final bubble = tester.getSize(find
+            .ancestor(of: find.text('3'), matching: find.byType(Container))
+            .first);
+        expect(bubble.height, closeTo(22 * growth, 0.01),
+            reason: 'text x$text');
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+  });
+
+  group('the card actions lead where they did', () {
+    testWidgets('a CEO: the bell, the cards and the quick actions',
+        (tester) async {
+      _registerHome(_Reads(), punch: _onDuty());
+      final router = await pumpRouted(tester, role: AppRole.ceo);
+      for (final (target, path) in [
+        (find.byTooltip('Notifications'), '/notifications'),
+        (find.text('Sales CRM'), '/crm'),
+        (find.text('View logs'), '/me/attendance'),
+        (find.text('Open'), '/work/hod'),
+        (find.text('Priority tasks'), '/notifications'),
+        (find.text('All'), '/work/interviews'),
+        (find.text('My day'), '/me/attendance'),
+        (find.text('Requests & leave'), '/requests'),
+        (find.text('Approvals'), '/approvals'),
+        (find.text('New phones'), '/security/phones'),
+        (find.text('History'), '/notifications'),
+      ]) {
+        await expectOpens(tester, router, target, path);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a head of department: the faculty card', (tester) async {
+      _registerHome(_Reads());
+      final router = await pumpRouted(tester, role: AppRole.hod);
+      await expectOpens(
+          tester, router, find.text('My batches'), '/work/batches');
+      await expectOpens(tester, router, find.text('Student attendance health'),
+          '/work/indicators');
+    });
+
+    testWidgets('the work-from-home row opens its sheet', (tester) async {
+      _registerHome(_Reads());
+      final ess = _MockEssRepository();
+      when(() => ess.myWfh()).thenAnswer((_) async => const WfhAllowance(
+          month: '2026-11',
+          enabled: false,
+          monthlyLimitDays: 0,
+          used: 0,
+          pending: 0,
+          remaining: 0));
+      getIt.registerSingleton<EssRepository>(ess);
+      await pumpRouted(tester, role: AppRole.ceo);
+      await tester.tap(find.text('Request a work-from-home day'));
+      await tester.pumpAndSettle();
+      verify(() => ess.myWfh()).called(1);
+      expect(
+          find.text('Work from home is not offered for your login. '
+              'Ask HR if it should be.'),
+          findsOneWidget);
     });
   });
 

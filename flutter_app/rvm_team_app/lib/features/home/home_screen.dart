@@ -94,14 +94,22 @@ class _HomeScreenState extends State<HomeScreen> {
                         padding: const EdgeInsets.all(RvmSpacing.s5),
                         // The cards come from the Home registry
                         // (homeCardRegistry), which holds who sees each one.
+                        // Each is kept alive once built (_KeptAlive).
                         children: [
-                          for (var i = 0; i < cards.length; i++) ...[
-                            // The interviews card often has nothing to show;
-                            // it brings its own gap when it shows.
-                            if (i > 0 && cards[i] != HomeCard.interviews)
-                              const SizedBox(height: RvmSpacing.md),
-                            _homeCard(cards[i], viewer.perms),
-                          ],
+                          for (var i = 0; i < cards.length; i++)
+                            _KeptAlive(
+                              key: ValueKey(cards[i]),
+                              child: Padding(
+                                // The interviews card often has nothing to
+                                // show; it brings its own gap when it shows.
+                                padding: EdgeInsets.only(
+                                    top:
+                                        i > 0 && cards[i] != HomeCard.interviews
+                                            ? RvmSpacing.md
+                                            : 0),
+                                child: _homeCard(cards[i], viewer.perms),
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -113,6 +121,33 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       },
     );
+  }
+}
+
+/// Keeps a Home card, and the data it has loaded, for the life of Home. The
+/// list builds its cards lazily, near the screen; without this a card
+/// scrolled past the screen and the list's cache was disposed (its bloc
+/// closed) and made again on the way back, asking the server again: a
+/// second attendance call and GPS fix, the counts gone grey and back
+/// (#156 review). The old Home held every card in one column, so none was
+/// ever disposed.
+class _KeptAlive extends StatefulWidget {
+  const _KeptAlive({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<_KeptAlive> createState() => _KeptAliveState();
+}
+
+class _KeptAliveState extends State<_KeptAlive>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }
 
@@ -1632,14 +1667,23 @@ class _QuickAction {
 /// surface-2) over its title in 11.5/15 600, centred. The kit's tile has no
 /// second line, so the action's line ("Apply vacation") and its count in
 /// words are its tooltip and what a screen reader says; the count itself
-/// sits on the icon box. A tap opens the screen and, back on Home, reloads
-/// the counts.
+/// sits on the icon box (not in the kit's `.tile`: a question for the
+/// designer, with its flat orange). A tap opens the screen and, back on
+/// Home, reloads the counts.
 class _QuickTile extends StatelessWidget {
   const _QuickTile({required this.action, this.onReturn});
   final _QuickAction action;
 
   /// `.tile{font-size:11.5px;line-height:15px;font-weight:600}`.
   static const _tileLabelSize = 11.5;
+
+  /// The count's figures at normal text, and the bubble's least size.
+  static const _countFontSize = 11.0;
+  static const _countMinSize = 22.0;
+
+  /// How far the count grows with the phone's text size, as the tab labels
+  /// do: readable at large text, never covering the 52 px icon box.
+  static const _countMaxTextScale = 1.3;
 
   /// Called after the pushed screen is popped (refreshes the Approvals count).
   final VoidCallback? onReturn;
@@ -1648,6 +1692,11 @@ class _QuickTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final count = action.count;
+    // The count follows the phone's text size up to 1.3 times; its bubble
+    // grows with it, so the figures keep their room.
+    final countScaler = MediaQuery.textScalerOf(context)
+        .clamp(maxScaleFactor: _countMaxTextScale);
+    final countGrowth = countScaler.scale(_countFontSize) / _countFontSize;
     final described = [
       action.title,
       action.subtitle,
@@ -1694,9 +1743,11 @@ class _QuickTile extends StatelessWidget {
                         top: -6,
                         right: -6,
                         child: Container(
-                          constraints:
-                              const BoxConstraints(minWidth: 22, minHeight: 22),
-                          padding: const EdgeInsets.symmetric(horizontal: 5),
+                          constraints: BoxConstraints(
+                              minWidth: _countMinSize * countGrowth,
+                              minHeight: _countMinSize * countGrowth),
+                          padding:
+                              EdgeInsets.symmetric(horizontal: 5 * countGrowth),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             color: p.primary,
@@ -1708,9 +1759,9 @@ class _QuickTile extends StatelessWidget {
                           child: Text(
                             count > 99 ? '99+' : '$count',
                             maxLines: 1,
-                            textScaler: TextScaler.noScaling,
-                            style: RvmType.pill
-                                .copyWith(fontSize: 11, color: p.onPrimary),
+                            textScaler: countScaler,
+                            style: RvmType.pill.copyWith(
+                                fontSize: _countFontSize, color: p.onPrimary),
                           ),
                         ),
                       ),
