@@ -14,7 +14,10 @@ import '../../domain/ess_models.dart';
 import '../../domain/team_stage2_models.dart';
 import '../../injection.dart';
 import '../../widgets/secure_scope.dart';
+import '../../widgets/states.dart';
+import '../../widgets/team_kit.dart';
 import '../../widgets/team_status_bar.dart';
+import '../../widgets/team_tab_bar.dart';
 import '../feedback/feedback_visibility.dart';
 import '../security/sensitive_gate.dart';
 import '../../router/module_routes.dart';
@@ -35,6 +38,11 @@ import 'tab_registry.dart';
 /// ([TeamModulesBloc], team_app #50 item 5), and asks again when the app comes
 /// back to the foreground. The answer only opens module routes; the shell
 /// itself looks the same with or without it.
+///
+/// In rvm-ds@1 (team_app #156, plan step 17): the tabs sit on the floating
+/// dark [TeamTabBar]; while it checks access the shell shows the logo and
+/// the kit's grey blocks, never a spinner; the access error and the device
+/// gate are the kit's centred state on the work area.
 class TeamShell extends StatefulWidget {
   const TeamShell({super.key});
 
@@ -134,26 +142,11 @@ class _TeamShellState extends State<TeamShell> {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
     if (_loading) {
       // The access check, the error and the device gate below have no app
       // bar or header: each asks for the work area's status bar icons, or
       // the splash's light ones stay on (#156 review).
-      return TeamWorkAreaStatusBar(
-        child: Scaffold(
-          backgroundColor: p.canvas,
-          body: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                CircularProgressIndicator(),
-                SizedBox(height: 12),
-                Text('Checking your access…', style: TextStyle(fontSize: 12)),
-              ],
-            ),
-          ),
-        ),
-      );
+      return const _ShellLoading();
     }
     final caps = _caps.state.data;
     if (_failure != null || caps == null) {
@@ -206,7 +199,7 @@ class _TeamShellState extends State<TeamShell> {
     final index = _index.clamp(0, tabs.length - 1);
     final open = {..._opened, tabs[index].id};
     final shell = Scaffold(
-      backgroundColor: p.canvas,
+      backgroundColor: p.bg,
       body: IndexedStack(
         index: index,
         children: [
@@ -216,9 +209,17 @@ class _TeamShellState extends State<TeamShell> {
                 : const SizedBox.shrink(),
         ],
       ),
-      bottomNavigationBar: _TeamBottomNav(
-        index: index,
-        tabs: tabs,
+      // The floating bar in the Scaffold's bottom slot: every tab's body
+      // ends at its top edge, so nothing is ever hidden under it.
+      bottomNavigationBar: TeamTabBar(
+        items: [
+          for (final tab in tabs)
+            TeamTabItem(
+                label: tab.label,
+                icon: tab.icon,
+                selectedIcon: tab.selectedIcon),
+        ],
+        selectedIndex: index,
         onSelected: (i) => setState(() {
           _index = i;
           _opened.add(tabs[i].id);
@@ -235,6 +236,11 @@ class _TeamShellState extends State<TeamShell> {
 /// One bound phone and one live session for the whole app (RVM App Plan 6.6).
 /// A failed check never blocks the app; the sensitive screens keep their own
 /// stricter gate.
+///
+/// Its screen has no design of its own ("needs design", plan 5.3): the kit's
+/// centred state (components.html `state`) on the work area, the phone in
+/// the 64 px circle, the reason as the h3, what to do in muted body, and
+/// "Sign out" as the danger-outline pill, as on the access error.
 class _GlobalAccessGate extends StatelessWidget {
   const _GlobalAccessGate({required this.future, required this.child});
   final Future<TeamAccess?>? future;
@@ -254,38 +260,41 @@ class _GlobalAccessGate extends StatelessWidget {
             !access.sessionSuperseded) {
           return child;
         }
+        final p = context.palette;
         return TeamWorkAreaStatusBar(
-            child: Scaffold(
-          body: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+          child: Scaffold(
+            backgroundColor: p.bg,
+            body: SafeArea(
+              child: TeamStateFrame(
+                icon: access.devicePending
+                    ? Icons.phone_android
+                    : Icons.devices_other,
                 children: [
-                  Icon(
-                      access.devicePending
-                          ? Icons.phone_android
-                          : Icons.devices_other,
-                      size: 56),
-                  const SizedBox(height: 14),
-                  Text(access.devicePending
-                      ? 'This phone is waiting for HR'
-                      : 'Signed in on another phone'),
-                  const SizedBox(height: 8),
-                  Text(access.devicePending
-                      ? 'HR has to approve this phone before the Team app opens here.'
-                      : 'This sign-in ended when you signed in on another phone.'),
-                  const SizedBox(height: 18),
-                  TextButton(
+                  TeamFitText(
+                    access.devicePending
+                        ? 'This phone is waiting for HR'
+                        : 'Signed in on another phone',
+                    textAlign: TextAlign.center,
+                    style: RvmType.h3.copyWith(color: p.text),
+                  ),
+                  Text(
+                    access.devicePending
+                        ? 'HR has to approve this phone before the Team app opens here.'
+                        : 'This sign-in ended when you signed in on another phone.',
+                    textAlign: TextAlign.center,
+                    style: RvmType.body.copyWith(color: p.textMuted),
+                  ),
+                  const SizedBox(height: RvmSpacing.sm),
+                  TeamDangerOutlineButton(
+                    label: 'Sign out',
                     onPressed: () =>
                         context.read<TeamAuthBloc>().add(const TeamSignedOut()),
-                    child: const Text('Sign out'),
                   ),
                 ],
               ),
             ),
           ),
-        ));
+        );
       },
     );
   }
@@ -299,9 +308,64 @@ Widget shellTabBody(TeamTab tab, {required bool selected}) => tab.sensitive
     ? SecureScope(enabled: selected, child: SensitiveGate(child: tab.body))
     : tab.body;
 
+/// The shell while it checks access (kit team.team_shell, loading: grey
+/// blocks pulse while data arrives, no spinner): the work area with the
+/// logo at the kit's 56 px minimum (RvmLogo.loading, its clear space kept
+/// on every side), the real "Checking your access…" in muted body, then the
+/// kit's loading blocks in the room that is left.
+class _ShellLoading extends StatelessWidget {
+  const _ShellLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return TeamWorkAreaStatusBar(
+      child: Scaffold(
+        backgroundColor: p.bg,
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                // `.body{padding:var(--space-5)}`; AppLoading keeps the same
+                // 20 at its sides, so the blocks line up under the words.
+                padding: const EdgeInsets.fromLTRB(
+                    RvmSpacing.s5, RvmSpacing.s5, RvmSpacing.s5, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const RvmLogo(width: RvmLogo.loading),
+                    const SizedBox(height: RvmSpacing.md),
+                    // Two lines at most, so a large text size on a small
+                    // phone still leaves the blocks their room.
+                    Text(
+                      'Checking your access…',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: RvmType.body.copyWith(color: p.textMuted),
+                    ),
+                  ],
+                ),
+              ),
+              const Expanded(child: AppLoading()),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Shown instead of the tabs when the ESS refuses the capabilities call. The
 /// usual case is `NOT_LINKED`: the login exists but no employee record points
 /// at it yet, so every ESS endpoint would answer the same 403.
+///
+/// rvm-ds@1 (kit team.team_shell, `_failure != null` state, a template
+/// pass): the kit's centred state on the work area, the link in the 64 px
+/// circle, "Team RVM" as the h2, the real reason in muted body, then "Try
+/// again" as the orange fade (the screen's one main action) beside "Sign
+/// out" as the danger-outline pill, one under the other when they do not
+/// both fit.
 class _AccessError extends StatelessWidget {
   const _AccessError({required this.failure, required this.onRetry});
   final Failure failure;
@@ -310,121 +374,80 @@ class _AccessError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final text = Theme.of(context).textTheme;
     return TeamWorkAreaStatusBar(
-        child: Scaffold(
-      backgroundColor: p.canvas,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 68,
-                  height: 68,
-                  decoration: BoxDecoration(
-                    color: p.shell,
-                    borderRadius: BorderRadius.circular(RvmRadii.lg),
-                  ),
-                  child:
-                      Icon(Icons.link_off_rounded, color: p.onShell, size: 32),
-                ),
-                const SizedBox(height: 20),
-                Text('Team RVM',
-                    style: text.headlineSmall
-                        ?.copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: 10),
-                Text(
-                  failure.message,
-                  textAlign: TextAlign.center,
-                  style: text.bodyMedium?.copyWith(color: p.muted),
-                ),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: onRetry,
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: const Text('Try again'),
-                    style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(48)),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                TextButton(
-                  onPressed: () =>
-                      context.read<TeamAuthBloc>().add(const TeamSignedOut()),
-                  child: const Text('Sign out'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ));
-  }
-}
-
-/// The reference's flat, airy tab bar: line icons over 10px labels, a warm
-/// clay active state and a hairline top border instead of a raised surface.
-class _TeamBottomNav extends StatelessWidget {
-  const _TeamBottomNav(
-      {required this.index, required this.tabs, required this.onSelected});
-
-  final int index;
-  final List<TeamTab> tabs;
-  final ValueChanged<int> onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final text = Theme.of(context).textTheme;
-    return Container(
-      decoration: BoxDecoration(
-        color: p.card,
-        border: Border(top: BorderSide(color: p.line)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: 62,
-          child: Row(
+      child: Scaffold(
+        backgroundColor: p.bg,
+        body: SafeArea(
+          child: TeamStateFrame(
+            icon: Icons.link_off_rounded,
             children: [
-              for (var i = 0; i < tabs.length; i++)
-                Expanded(
-                  child: InkWell(
-                    onTap: () => onSelected(i),
-                    splashColor: Colors.transparent,
-                    highlightColor: Colors.transparent,
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          i == index ? tabs[i].selectedIcon : tabs[i].icon,
-                          size: 21,
-                          color: i == index ? p.primary : p.subtle,
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          tabs[i].label,
-                          style: text.labelSmall?.copyWith(
-                            fontSize: 9.5,
-                            letterSpacing: 0.1,
-                            fontWeight:
-                                i == index ? FontWeight.w700 : FontWeight.w500,
-                            color: i == index ? p.text : p.subtle,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+              TeamFitText('Team RVM',
+                  textAlign: TextAlign.center,
+                  style: RvmType.h2.copyWith(color: p.text)),
+              Text(
+                failure.message,
+                textAlign: TextAlign.center,
+                style: RvmType.body.copyWith(color: p.textMuted),
+              ),
+              const SizedBox(height: RvmSpacing.sm),
+              _AccessErrorActions(
+                onRetry: onRetry,
+                onSignOut: () =>
+                    context.read<TeamAuthBloc>().add(const TeamSignedOut()),
+              ),
             ],
           ),
         ),
       ),
     );
+  }
+}
+
+/// "Try again" and "Sign out" side by side in equal halves, 8 apart (the
+/// kit's `.hstack>.btn{flex:1 1 0}`), or one over the other at the full
+/// width when either label would not fit its half on one line.
+class _AccessErrorActions extends StatelessWidget {
+  const _AccessErrorActions({required this.onRetry, required this.onSignOut});
+
+  final VoidCallback onRetry;
+  final VoidCallback onSignOut;
+
+  @override
+  Widget build(BuildContext context) {
+    final retry = TeamFadeButton(
+      label: 'Try again',
+      icon: Icons.refresh_rounded,
+      block: true,
+      onPressed: onRetry,
+    );
+    final signOut = TeamDangerOutlineButton(
+      label: 'Sign out',
+      block: true,
+      onPressed: onSignOut,
+    );
+    return LayoutBuilder(builder: (context, box) {
+      final half = (box.maxWidth - RvmSpacing.sm) / 2;
+      final sideBySide = teamButtonOneLineWidth(context, 'Try again',
+                  icon: Icons.refresh_rounded) <=
+              half &&
+          teamButtonOneLineWidth(context, 'Sign out') <= half;
+      if (sideBySide) {
+        return Row(
+          children: [
+            Expanded(child: retry),
+            const SizedBox(width: RvmSpacing.sm),
+            Expanded(child: signOut),
+          ],
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          retry,
+          const SizedBox(height: RvmSpacing.sm),
+          signOut,
+        ],
+      );
+    });
   }
 }

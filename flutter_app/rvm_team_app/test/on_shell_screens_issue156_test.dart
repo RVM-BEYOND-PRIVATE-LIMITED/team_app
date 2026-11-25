@@ -30,6 +30,7 @@ import 'package:rvm_team_app/features/me/id_card_screen.dart';
 import 'package:rvm_team_app/features/shell/team_shell.dart';
 import 'package:rvm_team_app/features/work/my_batches_screen.dart';
 import 'package:rvm_team_app/injection.dart';
+import 'package:rvm_team_app/widgets/team_kit.dart';
 
 import 'support/on_shell.dart';
 
@@ -258,7 +259,7 @@ void main() {
             roles: [p.shell], background: disc, min: 4.5);
       });
 
-      testWidgets('shell access error: the icon on its shell box',
+      testWidgets('shell access error: the kit state, the fade, the outline',
           (tester) async {
         final ess = _MockEssRepository();
         when(() => ess.capabilitiesSafe()).thenAnswer(
@@ -269,10 +270,17 @@ void main() {
               () => LoadBloc<EssCapabilities>(() async => _caps));
         await pump(tester, const TeamShell());
         expect(find.text('Try again'), findsOneWidget);
+        // Plan step 17: the kit's centred state on the work area (its
+        // `.center .ic`: the icon in the text colour on the soft grey
+        // circle), no longer a shell box.
         final icon = find.byIcon(Icons.link_off_rounded);
         final box = fillAbove(tester, icon);
-        expect(box, p.shell);
-        expectReads(tester, icon, roles: [p.onShell], background: box, min: 3);
+        expect(box, p.surface);
+        expectReads(tester, icon, roles: [p.text], background: box, min: 3);
+        expect(
+            find.widgetWithText(TeamFadeButton, 'Try again'), findsOneWidget);
+        expect(find.widgetWithText(TeamDangerOutlineButton, 'Sign out'),
+            findsOneWidget);
       });
 
       testWidgets('My batches: the selected status chip', (tester) async {
