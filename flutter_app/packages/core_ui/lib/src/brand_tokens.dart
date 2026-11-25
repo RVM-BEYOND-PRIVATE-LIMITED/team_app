@@ -47,6 +47,32 @@ abstract final class RvmColors {
   static const infoSoft = RvmDsLight.surface2;
 }
 
+/// The brand on the phone's own surfaces, outside the app's screens (team_app
+/// #156, build plan section 6 and step 13): the launcher and iOS app icons,
+/// the launch screen and the notifications. The phone draws these before
+/// the app runs or outside it, so they are fixed values and do not follow
+/// the app's light or dark setting (the Team app's dark mode is its own
+/// switch in Me, not the phone's). Android's resources repeat them
+/// (`res/values/colors.xml`, `drawable/ic_launcher_background.xml`) and so
+/// does iOS's launch screen; the app's icon test checks every copy.
+abstract final class RvmBrand {
+  /// The logo orange (README "Logo": "#FE7300, the same as primary").
+  static const logo = RvmDsLight.primary;
+
+  /// The plate the logo sits on in the launcher and iOS icons, and the
+  /// launch screen's colour: the kit shell (README "Dark shell"; 7.09:1
+  /// under the logo). The logo's own colour is the kit's; the plate's is the
+  /// default taken for the kit's QUESTIONS Q2 until the designer answers.
+  static const plate = RvmDsLight.shell;
+
+  /// The notification accent: Android draws the small icon (the logo's
+  /// silhouette) in it inside the notification (the status bar keeps it
+  /// white). The logo orange, the kit's colour for the logo and for icons
+  /// (README `primary`: "icons ... the logo"). The value is the default
+  /// taken until the designer answers (build plan question 10).
+  static const notificationTint = logo;
+}
+
 /// 4pt spacing scale. xs ... xl are the kit's space 1, 2, 4, 6 and 8; the
 /// s* names add the kit steps the old scale did not have (rvm-ds@1 `space`).
 abstract final class RvmSpacing {

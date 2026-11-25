@@ -5,14 +5,16 @@ import 'package:flutter_test/flutter_test.dart';
 /// Files that still keep a literal colour (rvm-ds@1 flip, team_app #156):
 ///  * the fixed-dark image cropper;
 ///  * medal/celebration artwork that is the same in both themes;
-///  * the notification small-icon tint and the TEST SERVER ribbon;
+///  * the TEST SERVER ribbon;
 ///  * the old warm tints the screen passes replace (plan steps 14-30).
 ///
 /// The list only shrinks: a file leaves it once it has no literal left
 /// (wall_widgets, punch_screen, outcome_sheet and id_card_screen left at the
 /// flip; team_header, splash_screen, team_shell and bank_details_screen
 /// when their shell bands took `p.shell`; team_kit at the kit widgets, plan
-/// step 8; app_feedback at the toast, step 11). Every other file must use
+/// step 8; app_feedback at the toast, step 11; push_service at the brand
+/// assets, step 13, its notification tint now core_ui `RvmBrand`; the
+/// splash, restyled there, keeps to the palette). Every other file must use
 /// `context.palette` or `ColorScheme`: no `RvmColors` (its legacy names hold
 /// light values that do not follow dark mode), no `Color(0x..)`,
 /// `Color.fromARGB/fromRGBO` or `Colors.*` other than `Colors.transparent`,
@@ -23,7 +25,6 @@ const _allowList = {
   'lib/features/requests/approvals_screen.dart',
   'lib/features/requests/requests_screen.dart',
   'lib/main.dart',
-  'lib/push/push_service.dart',
   'lib/widgets/badge_kit.dart',
   'lib/widgets/env_ribbon.dart',
   'lib/widgets/image_crop_screen.dart',
@@ -60,6 +61,22 @@ void main() {
     }
     expect(offenders, isEmpty,
         reason: 'Use context.palette or ColorScheme:\n${offenders.join('\n')}');
+  });
+
+  test('the fixed brand colours stay off the screens', () {
+    // core_ui RvmBrand holds the colours the phone draws outside the app
+    // (launcher icon, launch screen, notification tint, plan step 13). They
+    // do not follow the app's dark mode, so a screen reads the palette.
+    final readers = [
+      for (final entity in Directory('lib').listSync(recursive: true))
+        if (entity is File &&
+            entity.path.endsWith('.dart') &&
+            entity.readAsLinesSync().any((line) =>
+                !line.trimLeft().startsWith('//') &&
+                line.contains(RegExp(r'\bRvmBrand\.'))))
+          entity.path.replaceAll('\\', '/'),
+    ];
+    expect(readers, ['lib/push/push_service.dart']);
   });
 
   test('every allow-listed file still needs its place', () {

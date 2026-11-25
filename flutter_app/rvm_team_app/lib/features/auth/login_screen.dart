@@ -203,7 +203,9 @@ class _LoginScreenState extends State<LoginScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const _AppLogo(),
-          const SizedBox(height: RvmSpacing.lg),
+          // The logo's clear space: at least its own height (33) to the
+          // title (README "Logo").
+          const SizedBox(height: RvmSpacing.s10),
           Text('Sign in to Team RVM',
               style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: RvmSpacing.xs),
@@ -276,23 +278,17 @@ class _LoginScreenState extends State<LoginScreen> {
 
 /// The Team RVM app mark on its own, in place of the old people icon. The
 /// company line sits at the bottom of the sign-in screen (KP, 26 Oct).
+///
+/// The vector rvm logo in its orange (core_ui RvmLogo; README "Logo": the
+/// orange logo on white), as wide as the old 38-high image (134), centred
+/// in the form's stretched column. It needs no asset, so it never falls
+/// back to a typed "rvm" (team_app #156, build plan step 13).
 class _AppLogo extends StatelessWidget {
   const _AppLogo();
 
   @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return Image.asset(
-      'assets/branding/team_rvm_logo.png',
-      height: 38,
-      fit: BoxFit.contain,
-      errorBuilder: (_, __, ___) => Text('rvm',
-          style: TextStyle(
-              color: p.primary,
-              fontWeight: FontWeight.w800,
-              fontSize: 26)),
-    );
-  }
+  Widget build(BuildContext context) =>
+      const Center(child: RvmLogo(width: RvmLogo.splash));
 }
 
 class _TwoFactorStep extends StatefulWidget {

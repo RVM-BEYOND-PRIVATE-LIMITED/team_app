@@ -70,9 +70,8 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # The logo is drawn as a vector (core_ui RvmLogo), so it needs no image.
   assets:
-    - assets/branding/team_rvm_logo.png
-    - assets/branding/team_rvm_mark.png
     # SIL Open Font License texts of the bundled fonts, shown on the licence
     # page through LicenseRegistry (lib/font_licenses.dart).
     - assets/fonts/licenses/

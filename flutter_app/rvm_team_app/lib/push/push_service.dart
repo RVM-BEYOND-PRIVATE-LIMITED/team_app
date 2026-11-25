@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:core_network/core_network.dart' show Redact;
+import 'package:core_ui/core_ui.dart' show RvmBrand;
 import 'package:dio/dio.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -533,8 +534,11 @@ Future<void> _showNotification(
           : null,
       importance: Importance.max,
       priority: Priority.high,
+      // The small icon is the logo's white silhouette; Android tints it with
+      // the brand's notification accent (core_ui RvmBrand, the same value
+      // as res/values/colors.xml `notification_color`).
       icon: 'ic_notification',
-      color: const Color(0xFF35120C),
+      color: RvmBrand.notificationTint,
       largeIcon: largeIcon,
       styleInformation: style,
       visibility: NotificationVisibility.public,

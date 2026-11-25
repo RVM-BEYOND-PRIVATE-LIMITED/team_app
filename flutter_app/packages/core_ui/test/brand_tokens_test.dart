@@ -104,6 +104,18 @@ void main() {
     expect(RvmRadii.xl, RvmRadius.xl);
   });
 
+  test('RvmBrand: the logo orange on the shell plate (build plan 6)', () {
+    expect(RvmBrand.logo, const Color(0xFFFE7300));
+    expect(RvmBrand.logo, RvmPalette.light.primary);
+    expect(RvmBrand.plate, const Color(0xFF0E0D0C));
+    expect(RvmBrand.plate, RvmPalette.light.shell);
+    expect(RvmBrand.notificationTint, RvmBrand.logo);
+    // Fixed values: the phone draws them before the app picks its theme.
+    for (final c in [RvmBrand.plate, RvmBrand.logo]) {
+      expect(c.a, 1.0, reason: 'opaque');
+    }
+  });
+
   test('RvmColors legacy names hold the kit light values (build plan 2.2)',
       () {
     final light = RvmPalette.light;

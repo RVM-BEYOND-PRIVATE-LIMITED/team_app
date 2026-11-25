@@ -376,15 +376,20 @@ void main() {
             roles: [p.onShell], background: pill, min: 3);
       });
 
-      testWidgets('splash: title and spinner', (tester) async {
+      testWidgets('splash: logo and title, no spinner', (tester) async {
         await tester
             .pumpWidget(MaterialApp(theme: theme, home: const SplashScreen()));
+        await tester.pump(RvmMotion.slow);
         expectReads(tester, find.text('Team RVM'),
             roles: [p.onShell], background: p.shell, min: 4.5);
-        final spinner = tester.widget<CircularProgressIndicator>(
-            find.byType(CircularProgressIndicator));
-        expect(spinner.color, p.onShell);
-        expect(contrast(spinner.color!, p.shell), greaterThanOrEqualTo(3));
+        // The logo orange reads on the shell at full and at the bottom of
+        // its breath (plan step 13: no spinner, the logo breathes).
+        expect(contrast(p.primary, p.shell), greaterThanOrEqualTo(3));
+        final dimmest =
+            over(p.primary.withValues(alpha: SplashScreen.breathDim), p.shell);
+        expect(contrast(dimmest, p.shell), greaterThanOrEqualTo(3));
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        expect(find.byType(RvmLogo), findsOneWidget);
       });
     });
   }

@@ -44,9 +44,9 @@ class RvmLogo extends StatelessWidget {
   /// The app bar (components.html `app-bar` root-with-logo: 60 x 14.9).
   static const compact = 60.0;
 
-  /// The splash. The kit draws no logo on team.splash (a template pass), so
-  /// this keeps the footprint of today's splash mark (38 high, 608 x 172
-  /// image: 134 wide).
+  /// The splash, and the sign-in form. The kit draws no logo on team.splash
+  /// (a template pass), so this keeps the footprint of the old logo image
+  /// both used (38 high, 608 x 172 image: 134 wide).
   static const splash = 134.0;
 
   /// A loading state on the shell: the kit's minimum (loading is skeleton
