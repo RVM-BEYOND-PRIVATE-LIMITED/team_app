@@ -79,7 +79,7 @@ class MeScreen extends StatelessWidget {
                   expanded: TeamPageHeader(
                     title: title,
                     eyebrow: 'My account',
-                    subtitle: const Text('Your Profile'),
+                    subtitle: const TeamFitText('Your Profile'),
                     actions: [
                       const TeamBrandMark(),
                       Builder(
@@ -152,7 +152,7 @@ class _AttendanceMe extends StatelessWidget {
                   expanded: TeamPageHeader(
                     title: title,
                     eyebrow: 'My account',
-                    subtitle: const Text('Your Profile'),
+                    subtitle: const TeamFitText('Your Profile'),
                     actions: [const TeamBrandMark()],
                   ),
                 ),
@@ -326,11 +326,12 @@ class _ProfileHeader extends StatelessWidget {
               ],
               if (employee == null && profile?.email != null) ...[
                 const SizedBox(height: RvmSpacing.xs),
-                Text(profile!.email!,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: line),
+                // Whole at large text: an address too long for the width
+                // shrinks (to its 100 % size at most) instead of being cut.
+                TeamFitText(profile!.email!, style: line),
               ],
               if (employee == null && profile?.phoneNumber != null)
-                Text(profile!.phoneNumber!, style: line),
+                TeamFitText(profile!.phoneNumber!, style: line),
             ],
           ),
         ),

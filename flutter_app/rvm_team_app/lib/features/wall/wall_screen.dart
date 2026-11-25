@@ -107,8 +107,8 @@ class _WallView extends StatelessWidget {
                   actions: headerActions(),
                   expanded: TeamPageHeader(
                     title: 'Wall',
-                    subtitle:
-                        const Text('Company feed, praise and announcements'),
+                    subtitle: const TeamFitText(
+                        'Company feed, praise and announcements'),
                     actions: [const TeamBrandMark(), ...headerActions()],
                   ),
                 ),

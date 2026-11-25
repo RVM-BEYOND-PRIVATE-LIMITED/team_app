@@ -68,7 +68,7 @@ class MyTeamScreen extends StatelessWidget {
                   ],
                   expanded: TeamPageHeader(
                     title: 'My Team',
-                    subtitle: const Text('Reporting chain'),
+                    subtitle: const TeamFitText('Reporting chain'),
                     actions: [
                       const TeamBrandMark(),
                       Builder(

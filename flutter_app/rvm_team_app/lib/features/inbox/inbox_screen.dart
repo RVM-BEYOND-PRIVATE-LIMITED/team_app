@@ -61,7 +61,7 @@ class InboxScreen extends StatelessWidget {
               expanded: TeamPageHeader(
                 title: 'Inbox',
                 eyebrow: 'Priority tasks',
-                subtitle: const Text('Priority tasks assigned to you'),
+                subtitle: const TeamFitText('Priority tasks assigned to you'),
                 actions: [
                   const TeamBrandMark(),
                   Builder(

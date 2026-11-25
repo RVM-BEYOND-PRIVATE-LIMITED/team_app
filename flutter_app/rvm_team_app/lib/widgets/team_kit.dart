@@ -407,7 +407,8 @@ class _Recoloured extends StatelessWidget {
 
 /// Section heading (components.html `.sect`): an h3 title (Outfit 18/22
 /// 600), an optional leading dot, count pill and muted caption, and a
-/// trailing action such as a text-sm button ("History").
+/// trailing action such as a text-sm button ("History"). The title wraps
+/// between words at large text instead of being cut.
 class TeamSectionHeader extends StatelessWidget {
   const TeamSectionHeader({
     super.key,
@@ -456,10 +457,12 @@ class TeamSectionHeader extends StatelessWidget {
               ),
               const SizedBox(width: RvmSpacing.sm),
             ],
+            // Whole words at large text: the title wraps between words,
+            // and a word too long for the width shrinks (to its 100 % size
+            // at most), instead of an ellipsis cutting it ("Celebra…" on
+            // the Wall at 320 px and text x3).
             Flexible(
-              child: Text(title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              child: TeamFitText(title,
                   style: titleStyle ?? RvmType.h3.copyWith(color: p.text)),
             ),
             if (count != null) ...[

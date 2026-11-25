@@ -347,11 +347,13 @@ class TeamPageHeader extends StatelessWidget {
               ],
               Row(
                 children: [
+                  // Whole words at large text: the title wraps between
+                  // words, and a word too long for the room shrinks (to its
+                  // 100 % size at most), instead of an ellipsis ("In…",
+                  // "My…" on the tabs at 320 px and text x3).
                   Flexible(
-                    child: Text(
+                    child: TeamFitText(
                       title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: RvmType.h2.copyWith(color: p.onShell),
                     ),
                   ),
@@ -795,7 +797,8 @@ enum _Tight {
 /// actions left the title 32 px and "Wall" drew no letter).
 ///
 /// The title has room when it gets its whole natural width, or at least
-/// half the row ([_Tight.stack]) / a quarter of it ([_Tight.dropBrand]).
+/// half the row and its longest word ([_Tight.stack]) / a quarter of the
+/// row ([_Tight.dropBrand]).
 /// It answers intrinsic and dry layout.
 class _TitleActionsRow
     extends SlottedMultiChildRenderObjectWidget<_HeaderSlot, RenderBox> {
@@ -895,8 +898,13 @@ class _RenderTitleActionsRow extends RenderBox
       final room = width -
           (brand == null ? 0 : _gap + brandWidth) -
           (actions == null ? 0 : _gap + actionsWidth);
+      // Beside the logo and actions while the title gets its natural
+      // width or half the row, and never less than its longest word (at
+      // large text "Inbox" alone is wider than half a 320 px row: then the
+      // title goes under them, with the whole width).
+      final titleMin = title?.getMinIntrinsicWidth(double.infinity) ?? 0;
       final inline = (brand == null && actions == null) ||
-          room >= math.min(titleNatural, width * 0.5);
+          (room >= math.min(titleNatural, width * 0.5) && room >= titleMin);
       if (inline) {
         final t = lay(title, tightWidth(room));
         final b = lay(brand, loose(brandWidth));

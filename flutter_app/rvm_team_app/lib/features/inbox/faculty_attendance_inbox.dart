@@ -53,7 +53,8 @@ class FacultyAttendanceInbox extends StatelessWidget {
               expanded: TeamPageHeader(
                 title: 'Mark attendance',
                 eyebrow: 'Faculty',
-                subtitle: const Text("Today's batches and student attendance"),
+                subtitle:
+                    const TeamFitText("Today's batches and student attendance"),
                 actions: [
                   const TeamBrandMark(),
                   Builder(
