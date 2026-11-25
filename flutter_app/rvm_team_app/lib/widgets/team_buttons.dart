@@ -66,13 +66,22 @@ enum TeamButtonSize {
 /// components.html), 8 px from the label (`.btn{gap:var(--space-2)}`).
 const double _iconSize = 18;
 
+/// The sides of a kit button that shares a row with another in a `.hstack`
+/// (`.hstack>.btn{flex:1 1 0;min-width:0;padding:0 var(--space-2)}`): 8 px
+/// instead of its size's 20 (team.crm_leads draws "Find by number" and
+/// "Refresh" so, side by side on its 390 px phone).
+const double teamButtonPairedPadding = RvmSpacing.sm;
+
 /// The width a kit button of [size] needs to show [label] and its [icon] on
 /// one line at the user's text size: its words, the icon and its gap, and
-/// the pill's two sides. Buttons laid out side by side stack instead when
-/// one would not fit its slot at this width (Home's faculty pair, the CRM
-/// lead's actions), so a label is never squeezed into broken lines.
+/// the pill's two sides ([horizontalPadding], or the size's). Buttons laid
+/// out side by side stack instead when one would not fit its slot at this
+/// width (Home's faculty pair, the CRM lead's actions, My Leads' pair), so
+/// a label is never squeezed into broken lines.
 double teamButtonOneLineWidth(BuildContext context, String label,
-    {IconData? icon, TeamButtonSize size = TeamButtonSize.lg}) {
+    {IconData? icon,
+    TeamButtonSize size = TeamButtonSize.lg,
+    double? horizontalPadding}) {
   final painter = TextPainter(
     text: TextSpan(text: label, style: size.textStyle),
     textDirection: Directionality.of(context),
@@ -83,7 +92,7 @@ double teamButtonOneLineWidth(BuildContext context, String label,
   painter.dispose();
   return words +
       (icon == null ? 0 : _iconSize + RvmSpacing.sm) +
-      2 * size.horizontalPadding;
+      2 * (horizontalPadding ?? size.horizontalPadding);
 }
 
 /// Marks a subtree as drawn on the shell, so the kit's dark and outline
@@ -311,6 +320,7 @@ class TeamOutlineButton extends StatelessWidget {
     this.size = TeamButtonSize.lg,
     this.block = false,
     this.busy = false,
+    this.horizontalPadding,
   });
 
   final String label;
@@ -319,6 +329,11 @@ class TeamOutlineButton extends StatelessWidget {
   final TeamButtonSize size;
   final bool block;
   final bool busy;
+
+  /// The pill's left and right padding; null is the size's
+  /// ([TeamButtonSize.horizontalPadding]). [teamButtonPairedPadding] for a
+  /// button side by side with another in the kit's `.hstack`.
+  final double? horizontalPadding;
 
   @override
   Widget build(BuildContext context) => _KitButton(
@@ -329,6 +344,7 @@ class TeamOutlineButton extends StatelessWidget {
         size: size,
         block: block,
         busy: busy,
+        horizontalPadding: horizontalPadding,
       );
 }
 
@@ -578,6 +594,7 @@ class _KitButton extends StatefulWidget {
     this.glow = false,
     this.fill,
     this.minHeight,
+    this.horizontalPadding,
   });
 
   final _Kind kind;
@@ -592,6 +609,10 @@ class _KitButton extends StatefulWidget {
 
   /// Overrides [TeamButtonSize.height] (TeamPrimaryButton's `height`).
   final double? minHeight;
+
+  /// Overrides [TeamButtonSize.horizontalPadding] (a paired outline
+  /// button's [teamButtonPairedPadding]).
+  final double? horizontalPadding;
 
   @override
   State<_KitButton> createState() => _KitButtonState();
@@ -658,7 +679,9 @@ class _KitButtonState extends State<_KitButton> {
     final minimum =
         Size(widget.block ? double.infinity : RvmSize.tapMin, height);
     final padding = EdgeInsets.symmetric(
-        horizontal: kind == _Kind.text ? RvmSpacing.sm : size.horizontalPadding,
+        horizontal: kind == _Kind.text
+            ? RvmSpacing.sm
+            : widget.horizontalPadding ?? size.horizontalPadding,
         vertical: RvmSpacing.sm);
     final textStyle = kind == _Kind.text
         ? size.textStyle.copyWith(decoration: TextDecoration.underline)

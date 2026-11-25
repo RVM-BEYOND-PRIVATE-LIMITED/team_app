@@ -210,18 +210,23 @@ typedef _PairButton = ({
 });
 
 /// Two outline buttons (kit `.hstack`): side by side in equal halves 8
-/// apart (`.hstack>.btn{flex:1 1 0}`) when each label fits its half on one
-/// line, otherwise one under the other, 12 apart (`.stack`), so a label is
-/// never broken into lines inside its pill (a 320 px phone, large text).
+/// apart with the kit's 8 px sides (`.hstack>.btn{flex:1 1 0;min-width:0;
+/// padding:0 var(--space-2)}`, [teamButtonPairedPadding]) when each label
+/// fits its half on one line, as on the kit's 390 px phone; otherwise one
+/// under the other, 12 apart (`.stack`), full-width pills with the standard
+/// sides, so a label is never broken into lines inside its pill (a 320 px
+/// phone, large text).
 class _ButtonPair extends StatelessWidget {
   const _ButtonPair({required this.buttons});
 
   final List<_PairButton> buttons;
 
-  Widget _button(_PairButton b) => TeamOutlineButton(
+  Widget _button(_PairButton b, {double? horizontalPadding}) =>
+      TeamOutlineButton(
         label: b.label,
         icon: b.icon,
         block: true,
+        horizontalPadding: horizontalPadding,
         onPressed: b.onPressed,
       );
 
@@ -230,7 +235,9 @@ class _ButtonPair extends StatelessWidget {
     return LayoutBuilder(builder: (context, box) {
       final half = (box.maxWidth - RvmSpacing.sm) / 2;
       final sideBySide = buttons.every((b) =>
-          teamButtonOneLineWidth(context, b.label, icon: b.icon) <= half);
+          teamButtonOneLineWidth(context, b.label,
+              icon: b.icon, horizontalPadding: teamButtonPairedPadding) <=
+          half);
       if (!sideBySide) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -246,7 +253,10 @@ class _ButtonPair extends StatelessWidget {
         children: [
           for (var i = 0; i < buttons.length; i++) ...[
             if (i > 0) const SizedBox(width: RvmSpacing.sm),
-            Expanded(child: _button(buttons[i])),
+            Expanded(
+              child: _button(buttons[i],
+                  horizontalPadding: teamButtonPairedPadding),
+            ),
           ],
         ],
       );
@@ -258,6 +268,11 @@ class _ButtonPair extends StatelessWidget {
 /// on Cancel, nor while it is shorter than ten). The dialog owns its
 /// field's controller and lets it go only once the dialog is gone, after
 /// its closing fade.
+///
+/// The title and the field scroll between the pinned actions
+/// (`scrollable`): the field takes the focus as the dialog opens, so the
+/// keyboard is up, and on a 320 x 568 phone the dialog overflowed by 23 px
+/// at text x1.5 and by 252 px at x3 (#156 review).
 class _LookupDialog extends StatefulWidget {
   const _LookupDialog();
 
@@ -276,6 +291,7 @@ class _LookupDialogState extends State<_LookupDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
         title: const Text('Find by exact number'),
         content: TeamField(
           label: 'Full phone number',

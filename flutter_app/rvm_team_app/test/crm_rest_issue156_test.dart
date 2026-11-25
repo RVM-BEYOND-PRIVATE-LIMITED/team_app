@@ -8,8 +8,12 @@
 //   number" and "Refresh", which the kit moves out of the app bar); no fade;
 //   an overdue follow-up in crimson; only masked numbers; the row and its
 //   Call kept apart; a bucket chip; the lookup dialog (Cancel, too short,
-//   Find) whose field lives through its closing fade; Refresh and a pull
-//   that waits; the loading blocks before the answer; the error.
+//   Find) whose field lives through its closing fade, and which scrolls
+//   instead of overflowing on a 320 x 568 phone at text x1 to x3 with the
+//   keyboard up or down (Find still answers at x3); Refresh and a pull
+//   that waits; the loading blocks before the answer; the error. (The pair
+//   "Find by number" / "Refresh" side by side at the kit's 390 px is in
+//   real_fonts/crm_leads_fit_issue156_test: the test font is too wide.)
 // - Add a lead: the labels above the 56 px boxes; "Add and call" as the one
 //   fade; the checks before sending; the lead created and its form opened;
 //   "Saving…"; a number on file in the sheet; the loading blocks under the
@@ -230,10 +234,16 @@ void main() {
       {required String initial,
       required String path,
       required Widget Function(GoRouterState state) screen,
+      Size size = const Size(390, 1400),
+      double text = 1,
+      double keyboard = 0,
       bool settle = true}) async {
-    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
+    tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+    tester.platformDispatcher.textScaleFactorTestValue = text;
     addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     Widget stub(GoRouterState s) =>
         Text('at ${s.uri}', key: ValueKey(s.uri.toString()));
     final router = GoRouter(initialLocation: initial, routes: [
@@ -471,6 +481,72 @@ void main() {
         await tester.pump(const Duration(milliseconds: 30));
         expect(tester.takeException(), isNull);
       }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      verify(() => crm.lookup('0000000000',
+          idempotencyKey: any(named: 'idempotencyKey'))).called(1);
+      expect(find.byKey(const ValueKey('/crm/lead/501')), findsOneWidget);
+    });
+
+    testWidgets(
+        'Find by number on a 320 x 568 phone: no overflow at text x1 to x3, '
+        'the keyboard up or down (#156 review)', (tester) async {
+      for (final text in [1.0, 1.5, 2.0, 3.0]) {
+        // The field takes the focus as the dialog opens, so the keyboard
+        // is up in normal use.
+        for (final keyboard in [0.0, 300.0]) {
+          final at = 'x$text, keyboard $keyboard';
+          await pump(tester, const CrmLeadsScreen(),
+              size: const Size(320, 568), text: text, keyboard: keyboard);
+          await tester.scrollUntilVisible(find.text('Find by number'), 100,
+              scrollable: find.byType(Scrollable).first);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Find by number'));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: at);
+          expect(find.text('Find by exact number'), findsOneWidget, reason: at);
+          // The title and the field scroll between the pinned actions.
+          final scroll = find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(SingleChildScrollView));
+          expect(scroll, findsOneWidget, reason: at);
+          await tester.drag(scroll, const Offset(0, -300));
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: at);
+          // Both actions stay on the dialog, inside the phone.
+          for (final action in ['Cancel', 'Find']) {
+            final rect = tester.getRect(find.text(action));
+            expect(rect.bottom, lessThanOrEqualTo(568 - keyboard),
+                reason: '$action, $at');
+          }
+          await tester.pumpWidget(const SizedBox());
+        }
+      }
+    });
+
+    testWidgets(
+        'Find by number at text x3 with the keyboard up: the number typed '
+        'and Find still open the lead', (tester) async {
+      when(() => crm.lookup('0000000000',
+              idempotencyKey: any(named: 'idempotencyKey')))
+          .thenAnswer((_) async => CrmLookupResult(
+              lead: _detail(), ownerName: null, grantedUntil: null));
+      await pumpRouted(tester,
+          initial: '/crm/leads',
+          path: '/crm/leads',
+          screen: (_) => const CrmLeadsScreen(),
+          size: const Size(320, 568),
+          text: 3,
+          keyboard: 300);
+      await tester.scrollUntilVisible(find.text('Find by number'), 100,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Find by number'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '0000000000');
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Find'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       verify(() => crm.lookup('0000000000',

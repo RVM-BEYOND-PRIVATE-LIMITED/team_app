@@ -169,6 +169,14 @@ class CrmNoteCard extends StatelessWidget {
 /// .s`); an overdue follow-up is crimson and 700 (kit `.bad`). Only the
 /// masked number is ever shown.
 ///
+/// No avatar, as drawn (design.html and preview-phone.png), although the
+/// kit's own team.crm_leads/meta.json lists `team.cmp.TeamAvatar` in
+/// `uses_components`. The two sources disagree; every template pass whose
+/// meta lists TeamAvatar (approvals, hr_wfh_allowances, me, profile) draws
+/// none either, so the list looks carried over from the inventory, where
+/// this row had a 40 px initial avatar. Needs design: the drawn look stays
+/// until the designer answers (#156 review).
+///
 /// The row opens the lead ([onTap]); [onCall] is its own 48 px icon button
 /// at the end, in the text colour (the orange is 2.5:1 on the card, under
 /// the 3:1 an icon needs). The two stay apart for screen readers: the row
