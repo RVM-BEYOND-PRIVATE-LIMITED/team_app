@@ -20,7 +20,7 @@ const _p = RvmPalette.light;
 final _signalColors = <Color>{
   _p.successSoft,
   _p.danger,
-  _p.dangerSoft,
+  _p.dangerTint,
 };
 
 Future<void> _pump(
@@ -118,7 +118,7 @@ void main() {
       final colors = _paintedColors(tester);
       expect(colors, containsAll([_p.success, _p.successSoft]));
       expect(colors, isNot(contains(_p.danger)));
-      expect(colors, isNot(contains(_p.dangerSoft)));
+      expect(colors, isNot(contains(_p.dangerTint)));
       // Good news is the yellow tint with dark words, never green (green is
       // WhatsApp-only; kit README "Colours").
       expect(_p.successSoft, _p.accentTint);
@@ -134,9 +134,8 @@ void main() {
       expect(find.text('Off target'), findsOneWidget);
       expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
       final colors = _paintedColors(tester);
-      expect(colors, containsAll([_p.danger, _p.dangerSoft]));
+      expect(colors, containsAll([_p.danger, _p.dangerTint]));
       expect(colors, isNot(contains(_p.successSoft)));
-      expect(_p.dangerSoft, _p.dangerTint);
     });
 
     testWidgets('none: no color, a neutral pill with "No target"',

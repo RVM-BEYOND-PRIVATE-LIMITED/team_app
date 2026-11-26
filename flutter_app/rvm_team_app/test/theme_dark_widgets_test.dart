@@ -128,7 +128,7 @@ void main() {
     final context = tester.element(find.text('Today'));
     final palette = Theme.of(context).extension<RvmPalette>();
     expect(palette, RvmPalette.dark);
-    expect(Theme.of(context).cardColor, RvmPalette.dark.card);
+    expect(Theme.of(context).cardColor, RvmPalette.dark.surface);
     expect(Theme.of(context).textTheme.bodyMedium?.color, RvmPalette.dark.ink);
     expect(tester.getSize(find.byType(TeamCard)).width, lessThanOrEqualTo(320));
   });

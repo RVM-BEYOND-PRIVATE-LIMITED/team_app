@@ -207,29 +207,17 @@ void main() {
         // old name: (what it reads, the kit role it must be)
         final aliases = <String, (Color, Color)>{
           'canvas': (p.canvas, p.bg),
-          'background': (p.background, p.bg),
-          'card': (p.card, p.surface),
           'cardElevated': (p.cardElevated, p.surface2),
-          'surfaceElevated': (p.surfaceElevated, p.surface2),
           'sand': (p.sand, p.surface2),
           'ink': (p.ink, p.text),
-          'inkSecondary': (p.inkSecondary, p.text),
           'muted': (p.muted, p.textMuted),
           'subtle': (p.subtle, p.textMuted),
           'secondary': (p.secondary, p.primary),
-          'onSecondary': (p.onSecondary, p.onPrimary),
-          'brand': (p.brand, p.shell),
-          'header': (p.header, p.shell),
-          'onBrand': (p.onBrand, p.onShell),
-          'onHeader': (p.onHeader, p.onShell),
           'success': (p.success, p.text),
           'successSoft': (p.successSoft, p.accentTint),
           'warning': (p.warning, p.text),
           'warningSoft': (p.warningSoft, p.bg),
-          'dangerSoft': (p.dangerSoft, p.dangerTint),
           'infoSoft': (p.infoSoft, p.surface2),
-          'line': (p.line, p.border),
-          'outline': (p.outline, p.border),
         };
         for (final e in aliases.entries) {
           expect(e.value.$1, e.value.$2, reason: '$name ${e.key}');
@@ -240,12 +228,12 @@ void main() {
     test('the work area is white and grey, the primary orange', () {
       final light = RvmPalette.light;
       expect(light.canvas, const Color(0xFFFFFFFF));
-      expect(light.card, const Color(0xFFF4F5F7));
+      expect(light.surface, const Color(0xFFF4F5F7));
       expect(light.primary, const Color(0xFFFE7300));
       expect(light.onPrimary, const Color(0xFF14100F));
-      expect(light.brand, const Color(0xFF0E0D0C));
+      expect(light.shell, const Color(0xFF0E0D0C));
       expect(RvmPalette.dark.canvas, const Color(0xFF121110));
-      expect(RvmPalette.dark.brand, const Color(0xFF070606));
+      expect(RvmPalette.dark.shell, const Color(0xFF070606));
     });
 
     test('the old status pairs still read on their fills', () {
@@ -254,11 +242,11 @@ void main() {
       for (final p in [RvmPalette.light, RvmPalette.dark]) {
         expect(contrast(p.success, p.successSoft), greaterThanOrEqualTo(4.5));
         expect(contrast(p.warning, p.warningSoft), greaterThanOrEqualTo(4.5));
-        expect(contrast(p.danger, p.dangerSoft), greaterThanOrEqualTo(4.5));
+        expect(contrast(p.danger, p.dangerTint), greaterThanOrEqualTo(4.5));
         expect(contrast(p.info, p.infoSoft), greaterThanOrEqualTo(4.5));
-        expect(contrast(p.onBrand, p.brand), greaterThanOrEqualTo(4.5));
-        expect(contrast(p.ink, p.card), greaterThanOrEqualTo(4.5));
-        expect(contrast(p.subtle, p.card), greaterThanOrEqualTo(4.5));
+        expect(contrast(p.onShell, p.shell), greaterThanOrEqualTo(4.5));
+        expect(contrast(p.ink, p.surface), greaterThanOrEqualTo(4.5));
+        expect(contrast(p.subtle, p.surface), greaterThanOrEqualTo(4.5));
       }
     });
   });

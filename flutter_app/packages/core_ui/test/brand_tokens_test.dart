@@ -116,36 +116,10 @@ void main() {
     }
   });
 
-  test('RvmColors legacy names hold the kit light values (build plan 2.2)',
-      () {
+  test('RvmColors: the names a call site still reads (build plan 2.2)', () {
     final light = RvmPalette.light;
-    final expected = <String, (Color, Color)>{
-      'brand': (RvmColors.brand, light.primary),
-      'teamSeed': (RvmColors.teamSeed, light.primary),
-      'clay': (RvmColors.clay, light.primary),
-      'clayDark': (RvmColors.clayDark, light.primaryHover),
-      'claySoft': (RvmColors.claySoft, light.primaryTint),
-      'ironwood': (RvmColors.ironwood, light.shell),
-      'ironwoodEnd': (RvmColors.ironwoodEnd, light.shell),
-      'ivory': (RvmColors.ivory, light.bg),
-      'cream': (RvmColors.cream, light.surface2),
-      'sand': (RvmColors.sand, light.surface2),
-      'line': (RvmColors.line, light.border),
-      'ink': (RvmColors.ink, light.text),
-      'muted': (RvmColors.muted, light.textMuted),
-      'subtle': (RvmColors.subtle, light.textMuted),
-      'danger': (RvmColors.danger, light.danger),
-      'dangerSoft': (RvmColors.dangerSoft, light.dangerSoft),
-      'success': (RvmColors.success, light.success),
-      'successSoft': (RvmColors.successSoft, light.successSoft),
-      'warning': (RvmColors.warning, light.warning),
-      'warningSoft': (RvmColors.warningSoft, light.warningSoft),
-      'info': (RvmColors.info, light.info),
-      'infoSoft': (RvmColors.infoSoft, light.infoSoft),
-    };
-    for (final e in expected.entries) {
-      expect(e.value.$1, e.value.$2, reason: e.key);
-    }
+    expect(RvmColors.clay, light.primary);
+    expect(RvmColors.danger, light.danger);
     expect(RvmColors.white, const Color(0xFFFFFFFF));
     // The other apps' seeds are not part of the Team look.
     expect(RvmColors.studentSeed, const Color(0xFF1E5EFF));

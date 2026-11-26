@@ -2,49 +2,26 @@ import 'package:flutter/material.dart';
 
 import 'rvm_ds_tokens.g.dart';
 
-/// Legacy brand constants, kept so old call sites compile while the screens
-/// move onto `RvmPalette` (team_app #156, build plan 2.2). Each name now
-/// holds the rvm-ds@1 LIGHT value of the kit role that replaced it, so a
-/// constant does not follow dark mode: read `context.palette` instead. Plan
-/// step 31 removes the names nothing reads.
+/// Legacy brand constants, kept so the call sites that still need them
+/// compile while the screens move onto `RvmPalette` (team_app #156, build
+/// plan 2.2). Each remaining name holds the rvm-ds@1 LIGHT value of the kit
+/// role that replaced it, so a constant does not follow dark mode: read
+/// `context.palette` instead. Plan step 31 removed the names with no reader
+/// left.
 ///
 /// [studentSeed] and [staffSeed] are the other apps' seed colours, not part
 /// of the Team look, and keep their values.
 abstract final class RvmColors {
-  // The old clay / forge-orange accents are the kit primary orange.
-  static const brand = RvmDsLight.primary;
-  static const teamSeed = RvmDsLight.primary;
+  // The old clay / forge-orange accent is the kit primary orange; the theme
+  // still takes it as its seed.
   static const clay = RvmDsLight.primary;
-  static const clayDark = RvmDsLight.primaryHover;
-  static const claySoft = RvmDsLight.primaryTint;
 
   static const studentSeed = Color(0xFF1E5EFF);
   static const staffSeed = Color(0xFF0F766E);
 
-  // The old ironwood header band (and its gradient end) is the flat shell.
-  static const ironwood = RvmDsLight.shell;
-  static const ironwoodEnd = RvmDsLight.shell;
-
-  // Surfaces and text.
-  static const ivory = RvmDsLight.bg;
-  static const cream = RvmDsLight.surface2;
-  static const sand = RvmDsLight.surface2;
-  static const line = RvmDsLight.border;
-  static const ink = RvmDsLight.text;
-  static const muted = RvmDsLight.textMuted;
-  static const subtle = RvmDsLight.textMuted;
+  // The TEST SERVER ribbon's fixed colours.
   static const white = Color(0xFFFFFFFF);
-
-  // Status colours, as RvmPalette maps them (build plan 2.2; success and
-  // warning are foreground text, their "soft" fills carry the meaning).
   static const danger = RvmDsLight.danger;
-  static const dangerSoft = RvmDsLight.dangerTint;
-  static const success = RvmDsLight.text;
-  static const successSoft = RvmDsLight.accentTint;
-  static const warning = RvmDsLight.text;
-  static const warningSoft = RvmDsLight.bg;
-  static const info = RvmDsLight.info;
-  static const infoSoft = RvmDsLight.surface2;
 }
 
 /// The brand on the phone's own surfaces, outside the app's screens (team_app

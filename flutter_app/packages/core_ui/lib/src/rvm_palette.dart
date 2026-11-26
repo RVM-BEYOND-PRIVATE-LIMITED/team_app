@@ -247,15 +247,12 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
   // ── Legacy names (build plan 2.2) ───────────────────────────────────────
   //
   // The roles the app used before rvm-ds@1, each an alias of the kit role
-  // that replaces it. New code reads the kit name; the screen passes move
-  // the old reads over and plan step 31 removes the aliases nobody reads.
+  // that replaces it. New code reads the kit name. Plan step 31 removed the
+  // aliases with no reader left; these are the ones the screens and the
+  // palette tests still read.
 
   /// Page background. Alias of [bg].
   Color get canvas => bg;
-
-  /// Card and input surface. Alias of [surface]: cards are the soft grey,
-  /// with no border (kit README "Cards").
-  Color get card => surface;
 
   /// A tinted box on a card (icon boxes, the selected segment). Alias of
   /// [surface2].
@@ -266,9 +263,6 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
 
   /// Primary text. Alias of [text].
   Color get ink => text;
-
-  /// Secondary text that still needs AA contrast. Alias of [text].
-  Color get inkSecondary => text;
 
   /// Muted body text and labels. Alias of [textMuted].
   Color get muted => textMuted;
@@ -281,15 +275,6 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
   /// (the kit `secondary` is a different role: [inverse]). Links on white
   /// take [text] instead (kit README rule 2).
   Color get secondary => primary;
-
-  /// Alias of [onPrimary].
-  Color get onSecondary => onPrimary;
-
-  /// The old ironwood header band. Alias of [shell].
-  Color get brand => shell;
-
-  /// Alias of [onShell].
-  Color get onBrand => onShell;
 
   /// Good as a foreground (a tick, "Approved"). Alias of [text].
   ///
@@ -311,29 +296,8 @@ class RvmPalette extends ThemeExtension<RvmPalette> {
   /// (build plan 2.2).
   Color get warningSoft => bg;
 
-  /// The bad fill. Alias of [dangerTint].
-  Color get dangerSoft => dangerTint;
-
   /// The info fill. Alias of [surface2].
   Color get infoSoft => surface2;
-
-  /// Hairline card border. Alias of [border].
-  Color get line => border;
-
-  /// Stronger control border. Alias of [border].
-  Color get outline => border;
-
-  /// Alias of [bg].
-  Color get background => bg;
-
-  /// Alias of [shell].
-  Color get header => shell;
-
-  /// Alias of [onShell].
-  Color get onHeader => onShell;
-
-  /// Alias of [surface2].
-  Color get surfaceElevated => surface2;
 
   static const light = RvmPalette(
     bg: RvmDsLight.bg,
