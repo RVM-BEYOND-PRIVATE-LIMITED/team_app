@@ -286,6 +286,25 @@ class CrmSetup extends Equatable {
     ];
   }
 
+  /// Every stage a connected call may be disposed to (team_app #160): all the
+  /// pipeline's stages except Not connected, by position. The lead's current
+  /// stage stays in the list when the setup carries it. The not-connected
+  /// branch never reads this.
+  List<CrmStage> connectedStages(int currentStageId) {
+    final allowed = [
+      for (final stage in stages)
+        if (stage.kind != CrmStageKind.notConnected) stage,
+    ];
+    final current = stage(currentStageId);
+    if (current != null &&
+        current.kind != CrmStageKind.notConnected &&
+        !allowed.any((stage) => stage.id == current.id)) {
+      allowed.add(current);
+    }
+    allowed.sort((a, b) => a.position.compareTo(b.position));
+    return allowed;
+  }
+
   static CrmSetup fromJson(Map<String, dynamic> json) {
     final stages = [
       for (final s in (json['stages'] as List? ?? const []))
@@ -801,8 +820,7 @@ class CrmTimelinePage extends Equatable {
   final List<CrmTimelineEvent> events;
   final String? next;
 
-  static CrmTimelinePage fromJson(Map<String, dynamic> json) =>
-      CrmTimelinePage(
+  static CrmTimelinePage fromJson(Map<String, dynamic> json) => CrmTimelinePage(
         events: [
           for (final e in (json['events'] as List? ?? const []))
             if (CrmTimelineEvent.tryParse(e) case final parsed?) parsed,
@@ -923,7 +941,8 @@ class CrmFollowup extends Equatable {
   }
 
   @override
-  List<Object?> get props => [leadId, name, phoneMasked, at, overdue, stage, tag];
+  List<Object?> get props =>
+      [leadId, name, phoneMasked, at, overdue, stage, tag];
 }
 
 class CrmAddLeadResult extends Equatable {
@@ -1007,6 +1026,38 @@ class CrmWaTemplate extends Equatable {
   List<Object?> get props => [id, name, language, purpose, approved, preview];
 }
 
+/// The course catalog for the disposition form (team_app #160). The public
+/// `GET /courses` rows carry a price; only their names leave this class, so a
+/// screen can never show or store the price.
+abstract final class CrmCourses {
+  /// Used only when `GET /courses` cannot be read. Names from the Scheduler
+  /// course catalog, the courses the sales team most often calls about; no
+  /// prices.
+  static const fallback = <String>[
+    'AutoCAD Mechanical',
+    'CATIA',
+    'CNC',
+    'Revit Architecture',
+    'SolidWorks',
+    'VMC',
+  ];
+
+  /// The trimmed, de-duplicated, sorted `name` values of the endpoint's rows.
+  static List<String> namesFrom(Object? body) {
+    if (body is! List) throw const FormatException('Expected a course list.');
+    final names = <String>{};
+    for (final row in body) {
+      if (row is! Map) continue;
+      final name = row['name'];
+      if (name is! String) continue;
+      final trimmed = name.trim();
+      if (trimmed.isNotEmpty) names.add(trimmed);
+    }
+    final sorted = names.toList()..sort();
+    return sorted;
+  }
+}
+
 /// The disposition form's answers, and the rules the server enforces. Kept
 /// out of the widget so the rules are tested without a phone.
 class CrmDispositionDraft extends Equatable {
@@ -1040,6 +1091,7 @@ class CrmDispositionDraft extends Equatable {
     bool? connected,
     int? stageId,
     int? tagId,
+    bool clearTag = false,
     String? remark,
     String? education,
     String? workExperience,
@@ -1053,7 +1105,7 @@ class CrmDispositionDraft extends Equatable {
       CrmDispositionDraft(
         connected: connected ?? this.connected,
         stageId: stageId ?? this.stageId,
-        tagId: tagId ?? this.tagId,
+        tagId: clearTag ? null : (tagId ?? this.tagId),
         remark: remark ?? this.remark,
         education: education ?? this.education,
         workExperience: workExperience ?? this.workExperience,
@@ -1108,8 +1160,7 @@ class CrmDispositionDraft extends Equatable {
             if (coursePackage.trim().isNotEmpty)
               'course_package': coursePackage.trim(),
           },
-        if (nextFollowupAt != null)
-          'next_followup_at': _iso(nextFollowupAt!),
+        if (nextFollowupAt != null) 'next_followup_at': _iso(nextFollowupAt!),
       };
     }
     return {

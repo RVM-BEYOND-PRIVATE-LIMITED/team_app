@@ -314,6 +314,7 @@ void main() {
         final crm = _MockCrmRepository();
         when(() => crm.setup()).thenAnswer((_) async => _setup);
         when(() => crm.lead(501)).thenAnswer((_) async => _lead);
+        when(() => crm.courseNames()).thenAnswer((_) async => const []);
         getIt.registerSingleton<CrmRepository>(crm);
         await pump(
             tester, const CrmDispositionScreen(leadId: 501, callId: 9001),

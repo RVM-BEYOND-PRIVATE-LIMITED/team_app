@@ -474,13 +474,17 @@ class CrmDispositionBloc
     });
     on<CrmDispositionStage>((event, emit) {
       final finalStage = event.stage.kind.isFinal;
+      // The Tag list is rebuilt from the chosen stage. Keep the tag only when
+      // it belongs to that stage; the server still refuses TAG_NOT_IN_STAGE.
+      final keepTag = state.draft.tagId != null &&
+          event.stage.tags.any((tag) => tag.id == state.draft.tagId);
       emit(state.copyWith(
         draft: state.draft.copyWith(
           stageId: event.stage.id,
           stageIsFinal: finalStage,
-          // The server refuses a tag from another stage; a final stage also
-          // needs no follow-up.
-          tagId: null,
+          tagId: keepTag ? state.draft.tagId : null,
+          clearTag: !keepTag,
+          // A final stage also needs no follow-up.
           clearFollowup: finalStage,
         ),
       ));

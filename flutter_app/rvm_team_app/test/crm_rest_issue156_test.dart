@@ -124,8 +124,24 @@ final _setup = CrmSetup.fromJson({
         {'id': 11, 'name': 'Diploma lead'}
       ],
     },
-    {'id': 3, 'name': 'In progress', 'kind': 'in_progress', 'position': 2},
-    {'id': 4, 'name': 'Converted', 'kind': 'converted', 'position': 3},
+    {
+      'id': 2,
+      'name': 'Not connected',
+      'kind': 'not_connected',
+      'position': 2,
+      'tags': [],
+    },
+    {
+      'id': 3,
+      'name': 'In progress',
+      'kind': 'in_progress',
+      'position': 3,
+      'tags': [
+        {'id': 31, 'name': 'Warm'}
+      ],
+    },
+    {'id': 4, 'name': 'Converted', 'kind': 'converted', 'position': 4},
+    {'id': 5, 'name': 'Lost', 'kind': 'lost', 'position': 5},
   ],
   'moves': [
     {'from_stage_id': 1, 'to_stage_id': 3},
@@ -212,6 +228,8 @@ void main() {
         (i) async => _page(i.positionalArguments.first as CrmBucket));
     when(() => crm.setup()).thenAnswer((_) async => _setup);
     when(() => crm.lead(501)).thenAnswer((_) async => _detail());
+    when(() => crm.courseNames()).thenAnswer(
+        (_) async => const ['AutoCAD Mechanical', 'Diploma', 'SolidWorks']);
     when(() => crm.followups(from: any(named: 'from'), to: any(named: 'to')))
         .thenAnswer((_) async => _followups());
     getIt.registerSingleton<CrmRepository>(crm);
@@ -1389,6 +1407,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
     }
 
+    /// The labels of [field]'s dropdown, in its own order.
+    List<String> dropdownLabels(WidgetTester tester, String field) {
+      final dropdown = tester.widget<DropdownButton<dynamic>>(find.descendant(
+          of: find.widgetWithText(TeamField, field),
+          matching: find.byWidgetPredicate((w) => w is DropdownButton)));
+      return [
+        for (final item in dropdown.items!) ((item.child as Text).data ?? ''),
+      ];
+    }
+
     /// "Set next follow-up" or "Pick date and time": OK in the date picker,
     /// then OK in the time picker.
     Future<void> pickFollowup(WidgetTester tester, String button) async {
@@ -1424,13 +1452,14 @@ void main() {
           of: find.widgetWithText(TeamField, label),
           matching: find.byType(TextField));
       await tester.enterText(box('Remark (required)'), 'Wants the diploma');
-      // The script answers (C06 to C08).
+      // The script answers (C06 to C08): the dropdowns, with Other's box.
       await tester.tap(find.text('Script answers (optional)'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.enterText(box('Education'), 'ITI');
+      await choose(tester, 'Education', 'ITI');
+      await choose(tester, 'Work experience', 'Other');
       await tester.enterText(box('Work experience'), 'Two years');
-      await tester.enterText(box('Course package'), 'Diploma');
+      await choose(tester, 'Course package', 'Diploma');
       // C09: the date picker, then the time picker; the button then says
       // when.
       final before = DateTime.now();
@@ -1517,6 +1546,173 @@ void main() {
       expect(draft.reason, 'busy');
       expect(draft.nextTry, 'pick');
       expect(draft.toJson()['next_followup_at'], isNotNull);
+    });
+
+    testWidgets(
+        'a LOST lead on a connected call may go to every stage except '
+        'Not connected (#160)', (tester) async {
+      when(() => crm.lead(501)).thenAnswer((_) async =>
+          _detail(stageId: 5, stageName: 'Lost', stageKind: 'lost'));
+      await open(tester);
+      await tester.tap(find.text('Connected'));
+      await tester.pump();
+      expect(dropdownLabels(tester, 'Stage'),
+          ['Open', 'In progress', 'Converted', 'Lost']);
+      expect(dropdownLabels(tester, 'Stage'), isNot(contains('Not connected')));
+      await close(tester);
+    });
+
+    testWidgets(
+        'changing the stage rebuilds Tag and clears one that no longer '
+        'belongs (#160)', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Connected'));
+      await tester.pump();
+      await choose(tester, 'Tag', 'Diploma lead');
+      expect(find.text('Diploma lead'), findsOneWidget);
+
+      await choose(tester, 'Stage', 'In progress');
+      expect(dropdownLabels(tester, 'Tag'), ['Warm']);
+      final tag = tester.widget<DropdownButton<dynamic>>(find.descendant(
+          of: find.widgetWithText(TeamField, 'Tag'),
+          matching: find.byWidgetPredicate((w) => w is DropdownButton)));
+      expect(tag.value, isNull);
+      await close(tester);
+    });
+
+    testWidgets(
+        'education and work experience offer the web presets and their '
+        'Other box (#160)', (tester) async {
+      await open(tester);
+      await tester.tap(find.text('Connected'));
+      await tester.pump();
+      await tester.tap(find.text('Script answers (optional)'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(dropdownLabels(tester, 'Education'), [
+        '10th',
+        '12th',
+        'ITI',
+        'Diploma',
+        'B.Tech / B.E.',
+        'B.Sc',
+        'B.Com',
+        'BA',
+        'M.Tech',
+        'MBA',
+        'Other',
+      ]);
+      expect(dropdownLabels(tester, 'Work experience'), [
+        'Fresher',
+        '0–1 year',
+        '1–3 years',
+        '3–5 years',
+        '5–10 years',
+        '10+ years',
+        'Other',
+      ]);
+
+      await choose(tester, 'Education', 'Other');
+      final education = find.descendant(
+          of: find.widgetWithText(TeamField, 'Education'),
+          matching: find.byType(TextField));
+      expect(education, findsOneWidget);
+      await tester.enterText(education, 'Diploma in mechanical');
+      await tester.pump();
+      expect(tester.widget<TextField>(education).controller!.text,
+          'Diploma in mechanical');
+      await close(tester);
+    });
+
+    testWidgets(
+        'course package comes from the server, with Other to type (#160)',
+        (tester) async {
+      when(() => crm.courseNames())
+          .thenAnswer((_) async => const ['SolidWorks', 'AutoCAD']);
+      await open(tester);
+      await tester.tap(find.text('Connected'));
+      await tester.pump();
+      await tester.tap(find.text('Script answers (optional)'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(dropdownLabels(tester, 'Course package'),
+          ['AutoCAD', 'SolidWorks', 'Other (type below)']);
+
+      await choose(tester, 'Course package', 'Other (type below)');
+      final course = find.descendant(
+          of: find.widgetWithText(TeamField, 'Course package'),
+          matching: find.byType(TextField));
+      expect(course, findsOneWidget);
+      await tester.enterText(course, 'Custom course');
+      await tester.pump();
+      expect(
+          tester.widget<TextField>(course).controller!.text, 'Custom course');
+      await close(tester);
+    });
+
+    testWidgets(
+        'an unreachable course catalog keeps the fallback and still lets a '
+        'course be typed and sent (#160)', (tester) async {
+      when(() => crm.courseNames())
+          .thenAnswer((_) async => throw const NoConnectionFailure());
+      await openRouted(tester);
+      await tester.tap(find.text('Connected'));
+      await tester.pump();
+      await tester.enterText(
+          find.descendant(
+              of: find.widgetWithText(TeamField, 'Remark (required)'),
+              matching: find.byType(TextField)),
+          'Wants a course');
+      await tester.tap(find.text('Script answers (optional)'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(dropdownLabels(tester, 'Course package'),
+          [...CrmCourses.fallback, 'Other (type below)']);
+
+      await choose(tester, 'Course package', 'Other (type below)');
+      await tester.enterText(
+          find.descendant(
+              of: find.widgetWithText(TeamField, 'Course package'),
+              matching: find.byType(TextField)),
+          'Diploma in design');
+      await tester.pump();
+      await pickFollowup(tester, 'Set next follow-up (required)');
+      await tester.tap(find.text('Save and finish'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(sent().coursePackage, 'Diploma in design');
+    });
+
+    testWidgets(
+        'dark 320 x 568 at text x3 with the keyboard: the script dropdowns '
+        'and Other box fit (#160)', (tester) async {
+      await open(tester,
+          dark: true, size: const Size(320, 568), text: 3, keyboard: 300);
+      final list = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.text('Connected'), 100,
+          scrollable: list);
+      final chip = find.widgetWithText(ChoiceChip, 'Connected');
+      await tester.ensureVisible(chip);
+      await tester.pump();
+      await tester.tap(chip);
+      await tester.pump();
+      await tester.scrollUntilVisible(
+          find.text('Script answers (optional)'), 100,
+          scrollable: list);
+      await tester.ensureVisible(find.text('Script answers (optional)'));
+      await tester.pump();
+      await tester.tap(find.text('Script answers (optional)'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      for (final field in ['Education', 'Work experience', 'Course package']) {
+        await tester.scrollUntilVisible(
+            find.widgetWithText(TeamField, field), 100,
+            scrollable: list);
+        await tester.pump();
+      }
+      await scrollThrough(tester);
+      expect(tester.takeException(), isNull);
+      await close(tester);
     });
 
     testWidgets(

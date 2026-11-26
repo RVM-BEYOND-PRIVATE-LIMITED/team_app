@@ -136,6 +136,7 @@ void main() {
           'attempts': 2,
           'open_call_id': 9001,
         })!);
+    when(() => crm.courseNames()).thenAnswer((_) async => const []);
     when(() => crm.quizCurrentSafe()).thenAnswer((_) async => (
           data: const QuizCurrent(
             round: QuizRound(

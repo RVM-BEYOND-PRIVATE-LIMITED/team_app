@@ -68,6 +68,17 @@ class CrmRemoteDataSource with DioExecutor {
         return CrmSetup.fromJson(_map(bodyOf(res)));
       });
 
+  /// The Scheduler's public course catalog, names only (team_app #160). The
+  /// rows also carry a price; it is dropped here. The read is not a CRM
+  /// module route, so it carries no module switch.
+  Future<List<String>> courseNames() => guard(() async {
+        final res = await _dio.get<Object?>(
+          '/courses',
+          options: _options(module: false),
+        );
+        return CrmCourses.namesFrom(bodyOf(res));
+      });
+
   /// The person's CRM tabs (#161). A 404 `NOT_FOUND` is the module off: the
   /// caller hides the CRM entries and shows no error.
   Future<CrmModule> module() => guard(() async {

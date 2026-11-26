@@ -13,6 +13,32 @@ import 'bloc/crm_blocs.dart';
 import 'crm_shared.dart';
 import 'voice_remarks.dart';
 
+/// The script answer choices (team_app #160), the same words as the web form.
+const _educationOptions = <String>[
+  '10th',
+  '12th',
+  'ITI',
+  'Diploma',
+  'B.Tech / B.E.',
+  'B.Sc',
+  'B.Com',
+  'BA',
+  'M.Tech',
+  'MBA',
+];
+
+const _workExperienceOptions = <String>[
+  'Fresher',
+  '0–1 year',
+  '1–3 years',
+  '3–5 years',
+  '5–10 years',
+  '10+ years',
+];
+
+const _otherOption = 'Other';
+const _courseOtherOption = 'Other (type below)';
+
 /// `/crm/lead/:id/dispose?callId=&origin=` — the mandatory form after a call
 /// (team_app #51, items 9–11). It reads the setup and the lead again, so a form
 /// lost to an app kill comes back exactly as the server has it.
@@ -58,6 +84,7 @@ class _CrmDispositionScreenState extends State<CrmDispositionScreen> {
   CrmSetup? _setup;
   CrmLeadDetail? _lead;
   CrmDispositionBloc? _bloc;
+  List<String> _courseNames = CrmCourses.fallback;
 
   @override
   void initState() {
@@ -76,6 +103,9 @@ class _CrmDispositionScreenState extends State<CrmDispositionScreen> {
       _loading = true;
       _failure = null;
     });
+    // The public course catalog is a convenience: the form opens from the
+    // setup and the lead, and keeps the fallback when this read fails.
+    _loadCourses();
     try {
       final results = await Future.wait([
         crmRepository().setup(),
@@ -107,6 +137,16 @@ class _CrmDispositionScreenState extends State<CrmDispositionScreen> {
     }
   }
 
+  Future<void> _loadCourses() async {
+    try {
+      final names = await crmRepository().courseNames();
+      if (!mounted) return;
+      setState(() => _courseNames = names);
+    } catch (_) {
+      // The fallback stays; a course can still be picked or typed.
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
@@ -130,6 +170,7 @@ class _CrmDispositionScreenState extends State<CrmDispositionScreen> {
       child: _CrmDispositionForm(
         setup: _setup!,
         lead: _lead!,
+        courseNames: _courseNames,
         origin: widget.origin,
         autoDial: widget.autoDial,
       ),
@@ -141,12 +182,14 @@ class _CrmDispositionForm extends StatefulWidget {
   const _CrmDispositionForm({
     required this.setup,
     required this.lead,
+    required this.courseNames,
     required this.origin,
     required this.autoDial,
   });
 
   final CrmSetup setup;
   final CrmLeadDetail lead;
+  final List<String> courseNames;
   final String origin;
   final bool autoDial;
 
@@ -162,6 +205,9 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
   Timer? _ticker;
   Duration _open = Duration.zero;
   bool _handledSaved = false;
+  bool _educationOther = false;
+  bool _experienceOther = false;
+  bool _courseOther = false;
 
   @override
   void initState() {
@@ -195,7 +241,8 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
       builder: (context, state) {
         final draft = state.draft;
         final connected = draft.connected;
-        final stages = widget.setup.nextStages(widget.lead.summary.stageId);
+        final stages =
+            widget.setup.connectedStages(widget.lead.summary.stageId);
         final stage =
             draft.stageId == null ? null : widget.setup.stage(draft.stageId!);
         final tags = stage?.tags ?? const <CrmTag>[];
@@ -343,34 +390,41 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
                           duration: RvmMotion.base, curve: RvmMotion.curve),
                   title: TeamFitText('Script answers (optional)', style: muted),
                   children: [
-                    TeamField(
+                    _scriptAnswer(
                       label: 'Education',
-                      child: TextField(
-                        controller: _education,
-                        maxLength: 300,
-                        buildCounter: TeamField.limitCounter,
-                        onChanged: (value) => _script(),
-                      ),
+                      value: draft.education,
+                      other: _educationOther,
+                      options: _educationOptions,
+                      otherLabel: _otherOption,
+                      controller: _education,
+                      onValue: (value) => _chooseScript(education: value),
+                      onTyped: (value) => _typeScript(education: value),
+                      onOther: _otherEducation,
                     ),
                     const SizedBox(height: RvmSpacing.s3),
-                    TeamField(
+                    _scriptAnswer(
                       label: 'Work experience',
-                      child: TextField(
-                        controller: _experience,
-                        maxLength: 300,
-                        buildCounter: TeamField.limitCounter,
-                        onChanged: (value) => _script(),
-                      ),
+                      value: draft.workExperience,
+                      other: _experienceOther,
+                      options: _workExperienceOptions,
+                      otherLabel: _otherOption,
+                      controller: _experience,
+                      onValue: (value) => _chooseScript(workExperience: value),
+                      onTyped: (value) => _typeScript(workExperience: value),
+                      onOther: _otherExperience,
                     ),
                     const SizedBox(height: RvmSpacing.s3),
-                    TeamField(
+                    _scriptAnswer(
                       label: 'Course package',
-                      child: TextField(
-                        controller: _course,
-                        maxLength: 300,
-                        buildCounter: TeamField.limitCounter,
-                        onChanged: (value) => _script(),
-                      ),
+                      value: draft.coursePackage,
+                      other: _courseOther,
+                      options: _courseOptions(
+                          _courseOther ? '' : draft.coursePackage),
+                      otherLabel: _courseOtherOption,
+                      controller: _course,
+                      onValue: (value) => _chooseScript(coursePackage: value),
+                      onTyped: (value) => _typeScript(coursePackage: value),
+                      onOther: _otherCourse,
                     ),
                     const SizedBox(height: RvmSpacing.xs),
                   ],
@@ -508,12 +562,149 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
         ),
       );
 
-  void _script() {
+  /// One script answer (C06 to C08): the kit's dropdown over the shared
+  /// "Other" text box. A preset is sent as its own words; Other opens the
+  /// box, whose trimmed value (at most 300 letters) is sent instead.
+  Widget _scriptAnswer({
+    required String label,
+    required String value,
+    required bool other,
+    required List<String> options,
+    required String otherLabel,
+    required TextEditingController controller,
+    required ValueChanged<String> onValue,
+    required ValueChanged<String> onTyped,
+    required VoidCallback onOther,
+  }) {
+    final p = context.palette;
+    final showOther = other || (value.isNotEmpty && !options.contains(value));
+    final selected = showOther ? otherLabel : (value.isEmpty ? null : value);
+    final choices = [...options];
+    if (!choices.contains(otherLabel)) choices.add(otherLabel);
+    return TeamField(
+      label: label,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DropdownButtonFormField<String>(
+            initialValue: selected,
+            isExpanded: true,
+            icon: TeamField.dropdownIcon,
+            decoration: TeamField.dropdownDecoration,
+            style: RvmType.body.copyWith(color: p.text),
+            iconEnabledColor: p.textMuted,
+            borderRadius: BorderRadius.circular(RvmRadius.md),
+            hint: const Text('Choose'),
+            items: [
+              for (final choice in choices)
+                DropdownMenuItem(
+                    value: choice,
+                    child: Text(choice, overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: (next) {
+              if (next == null) return;
+              if (next == otherLabel) {
+                onOther();
+              } else {
+                onValue(next);
+              }
+            },
+          ),
+          if (showOther) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            TextField(
+              controller: controller,
+              maxLength: 300,
+              buildCounter: TeamField.limitCounter,
+              decoration: const InputDecoration(hintText: 'Type here'),
+              onChanged: onTyped,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// The course names the server sent, plus a current value that the catalog
+  /// no longer lists. "Other (type below)" is added by [_scriptAnswer].
+  List<String> _courseOptions(String current) {
+    final names = <String>{...widget.courseNames};
+    if (current.isNotEmpty && current != _courseOtherOption) names.add(current);
+    final sorted = names.toList()..sort();
+    return sorted;
+  }
+
+  /// A preset chosen in a script dropdown. Leaving Other hides and clears its
+  /// box, so a stale typed value is never sent.
+  void _chooseScript({
+    String? education,
+    String? workExperience,
+    String? coursePackage,
+  }) {
+    if (education != null) {
+      setState(() {
+        _educationOther = false;
+        _education.clear();
+      });
+    }
+    if (workExperience != null) {
+      setState(() {
+        _experienceOther = false;
+        _experience.clear();
+      });
+    }
+    if (coursePackage != null) {
+      setState(() {
+        _courseOther = false;
+        _course.clear();
+      });
+    }
     context.read<CrmDispositionBloc>().add(CrmDispositionScript(
-          education: _education.text,
-          workExperience: _experience.text,
-          coursePackage: _course.text,
+          education: education,
+          workExperience: workExperience,
+          coursePackage: coursePackage,
         ));
+  }
+
+  /// Text typed in an Other box. The box is already open, so this only sends
+  /// the answer; the draft trims it and leaves a blank out.
+  void _typeScript({
+    String? education,
+    String? workExperience,
+    String? coursePackage,
+  }) {
+    context.read<CrmDispositionBloc>().add(CrmDispositionScript(
+          education: education,
+          workExperience: workExperience,
+          coursePackage: coursePackage,
+        ));
+  }
+
+  void _otherEducation() {
+    if (_educationOther) return;
+    setState(() => _educationOther = true);
+    _education.clear();
+    context
+        .read<CrmDispositionBloc>()
+        .add(const CrmDispositionScript(education: ''));
+  }
+
+  void _otherExperience() {
+    if (_experienceOther) return;
+    setState(() => _experienceOther = true);
+    _experience.clear();
+    context
+        .read<CrmDispositionBloc>()
+        .add(const CrmDispositionScript(workExperience: ''));
+  }
+
+  void _otherCourse() {
+    if (_courseOther) return;
+    setState(() => _courseOther = true);
+    _course.clear();
+    context
+        .read<CrmDispositionBloc>()
+        .add(const CrmDispositionScript(coursePackage: ''));
   }
 
   Future<void> _speak(TextEditingController controller) async {
