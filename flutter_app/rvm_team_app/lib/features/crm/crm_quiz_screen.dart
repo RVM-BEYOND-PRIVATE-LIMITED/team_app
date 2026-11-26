@@ -10,6 +10,7 @@ import '../../domain/quiz_models.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
 import 'crm_module_access.dart';
+import 'crm_knowledge_base_screen.dart';
 import 'crm_shared.dart';
 
 /// The widest a quiz row's end (a status, a percentage) may grow: about a
@@ -934,19 +935,15 @@ class _CrmQuizLinksState extends State<CrmQuizLinks> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final entries = _module.entriesAllowed
-        ? crmHubEntriesFor(_module.tabs)
-        : const <CrmHubEntry>[];
-    if (entries.isEmpty) return const SizedBox.shrink();
+    if (!_module.entriesAllowed) return const SizedBox.shrink();
+    final entries = crmHubEntriesFor(_module.tabs);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (var i = 0; i < entries.length; i++)
           DecoratedBox(
-            decoration: i == entries.length - 1
-                ? const BoxDecoration()
-                : BoxDecoration(
-                    border: Border(bottom: BorderSide(color: p.border))),
+            decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: p.border))),
             child: TeamListRow(
               icon: entries[i].icon,
               title: entries[i].title,
@@ -954,6 +951,9 @@ class _CrmQuizLinksState extends State<CrmQuizLinks> {
               onTap: () => context.push(entries[i].route),
             ),
           ),
+        // #158: the Knowledge Base is not a /crm/module tab; its own endpoint
+        // says whether its switch is open, and a 404 hides this row quietly.
+        CrmKnowledgeBaseLink(hasAbove: entries.isNotEmpty),
       ],
     );
   }

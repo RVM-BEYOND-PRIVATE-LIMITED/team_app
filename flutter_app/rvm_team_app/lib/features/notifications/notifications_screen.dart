@@ -207,6 +207,8 @@ class _NotificationRow extends StatelessWidget {
         'crm_lead_assigned' => Icons.person_add_alt_outlined,
         'crm_followup' => Icons.event_repeat_outlined,
         'crm_alert' => Icons.campaign_outlined,
+        'crm_one_on_one' => Icons.event_repeat_outlined,
+        'crm_training' => Icons.school_outlined,
         _ => Icons.notifications_none,
       };
 

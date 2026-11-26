@@ -253,6 +253,12 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
           appBar: AppBar(
             title: const Text('Call form'),
             actions: [
+              // #158: the Sales Knowledge Base while this call is open.
+              IconButton(
+                tooltip: 'Knowledge Base',
+                onPressed: () => context.push('/crm/knowledge-base'),
+                icon: const Icon(Icons.menu_book_outlined),
+              ),
               Padding(
                 padding: const EdgeInsets.only(right: RvmSpacing.md),
                 child: Center(

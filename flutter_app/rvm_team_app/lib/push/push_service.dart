@@ -398,12 +398,29 @@ bool isSalesQuiz(Map<String, dynamic> data) {
 String? quizRouteFor(Map<String, dynamic> data) =>
     isSalesQuiz(data) ? '/crm/quiz' : null;
 
+/// The six Sales performance notice kinds (team_app #159). They are checked
+/// before the CRM category switch, the way the sales quiz is, because a queue
+/// row may carry the general `crm_alert` category: the kind decides.
+const crmScheduleKinds = {
+  'crm_one_on_one_scheduled',
+  'crm_one_on_one_changed',
+  'crm_one_on_one_reminder',
+  'crm_training_invite',
+  'crm_training_changed',
+  'crm_training_reminder',
+};
+
+@visibleForTesting
+String? crmScheduleRouteFor(Map<String, dynamic> data) =>
+    crmScheduleKinds.contains(_text(data['kind'])) ? '/crm/training' : null;
+
 String _routeFrom(Map<String, dynamic> data) {
   for (final key in const ['route', 'link', 'url', 'deep_link', 'screen']) {
     final route = _inAppRoute(_text(data[key]));
     if (route != null) return route;
   }
   return quizRouteFor(data) ??
+      crmScheduleRouteFor(data) ??
       crmRouteFor(data) ??
       securityRouteFor(data) ??
       requestRouteFor(data) ??
@@ -432,6 +449,7 @@ String? notificationRowRoute(String category, Map<String, dynamic> data) {
   final withCategory = {'category': category, ...data};
   final route = _inAppRoute(_text(data['route'])) ??
       quizRouteFor(withCategory) ??
+      crmScheduleRouteFor(withCategory) ??
       crmRouteFor(withCategory) ??
       securityRouteFor(withCategory) ??
       requestRouteFor(withCategory);

@@ -628,6 +628,25 @@ void main() {
       expect(find.byType(AppError), findsOneWidget);
     });
 
+    testWidgets('a phone HR has not bound: the blocked state, no throw',
+        (tester) async {
+      when(() => crm.myLeads(any())).thenAnswer((_) async => const CrmLeadPage(
+            leads: [],
+            next: null,
+            failure: ForbiddenFailure(
+                'This phone is not your registered phone. Use your registered '
+                'phone, or ask HR to approve this one.',
+                'DEVICE_NOT_BOUND'),
+          ));
+      await pump(tester, const CrmLeadsScreen());
+      expect(tester.takeException(), isNull);
+      expect(find.text('My Leads'), findsOneWidget);
+      expect(find.text('This phone is not approved'), findsOneWidget);
+      expect(find.textContaining('ask HR to approve this one'),
+          findsOneWidget);
+      expect(find.byType(AppError), findsNothing);
+    });
+
     for (final dark in [false, true]) {
       testWidgets(
           '${dark ? 'dark' : 'light'}: 320 x 568 at text x3 with the '
@@ -1265,6 +1284,22 @@ void main() {
         await close(tester);
       });
     }
+
+    testWidgets('a call from Not connected picks a valid Stage on Connected',
+        (tester) async {
+      when(() => crm.lead(501)).thenAnswer((_) async => _detail(
+          stageKind: 'not_connected',
+          stageId: 2,
+          stageName: 'Not connected'));
+      await open(tester);
+      await tester.tap(find.text('Connected'));
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      // Not connected is not a stage a connected call may be saved to; the
+      // first allowed stage is chosen so the dropdown has its own value.
+      expect(find.text('Open'), findsOneWidget);
+    });
 
     testWidgets(
         'connected: the labels above, the script answers folded, the '

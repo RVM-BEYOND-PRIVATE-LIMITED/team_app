@@ -10,6 +10,7 @@ import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
 import 'bloc/crm_blocs.dart';
 import 'crm_module_access.dart';
+import 'crm_performance_home.dart';
 import 'crm_quiz_screen.dart';
 import 'crm_shared.dart';
 
@@ -201,6 +202,9 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
                 ),
                 const SizedBox(height: RvmSpacing.md),
               ],
+              // #159: the caller's numbers under the dialer block, only when
+              // the server has them; hides itself otherwise.
+              const CrmPerformanceCards(),
               // Added after the design's inventory: the kit's look,
               // flagged "needs design" (plan 5.3).
               CrmQuizCard(hasOpenCall: open != null),

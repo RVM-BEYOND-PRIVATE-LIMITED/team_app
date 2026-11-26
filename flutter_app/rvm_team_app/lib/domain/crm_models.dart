@@ -1,3 +1,4 @@
+import 'package:core_network/core_network.dart';
 import 'package:equatable/equatable.dart';
 
 /// The Sales CRM in the Team app (team_app #51). The shapes come from the
@@ -736,10 +737,16 @@ class CrmLeadDetail extends Equatable {
 }
 
 class CrmLeadPage extends Equatable {
-  const CrmLeadPage({required this.leads, required this.next});
+  const CrmLeadPage({required this.leads, required this.next, this.failure});
 
   final List<CrmLeadSummary> leads;
   final String? next;
+
+  /// A refusal the list read came back as a value instead of an exception
+  /// (a 403 `DEVICE_NOT_BOUND` on a phone HR has not bound), so the screen
+  /// shows its blocked state without the debugger stopping on a thrown
+  /// [Failure].
+  final Failure? failure;
 
   static CrmLeadPage fromJson(Map<String, dynamic> json) => CrmLeadPage(
         leads: [
@@ -750,7 +757,7 @@ class CrmLeadPage extends Equatable {
       );
 
   @override
-  List<Object?> get props => [leads, next];
+  List<Object?> get props => [leads, next, failure];
 }
 
 class CrmTimelineEvent extends Equatable {
@@ -1187,6 +1194,150 @@ class CrmDispositionDraft extends Equatable {
         nextTry,
         stageIsFinal,
       ];
+}
+
+/// A Heading 1 or Heading 2 of the Sales Knowledge Base (contract 0.32.0,
+/// `KnowledgeBase.sections`). [id] is the anchor in the cleaned HTML, [code]
+/// its numbering (`A`, `C1`) when it has one, [parent] the Heading 2's Heading
+/// 1 code, and [hash] the section's words' fingerprint.
+class CrmKnowledgeSection extends Equatable {
+  const CrmKnowledgeSection({
+    required this.id,
+    required this.title,
+    required this.level,
+    required this.code,
+    required this.parent,
+    required this.hash,
+  });
+
+  final String id;
+  final String title;
+  final int level;
+  final String? code;
+  final String? parent;
+  final String? hash;
+
+  static CrmKnowledgeSection? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final id = value['id'];
+    final title = value['title'];
+    final level = _int(value['level']);
+    if (id is! String || id.isEmpty || title is! String) return null;
+    if (level != 1 && level != 2) return null;
+    return CrmKnowledgeSection(
+      id: id,
+      title: title,
+      level: level!,
+      code: value['code'] is String ? value['code'] as String : null,
+      parent: value['parent'] is String ? value['parent'] as String : null,
+      hash: value['hash'] is String ? value['hash'] as String : null,
+    );
+  }
+
+  @override
+  List<Object?> get props => [id, title, level, code, parent, hash];
+}
+
+/// The Sales Knowledge Base, view only (contract 0.32.0, `KnowledgeBase`).
+/// The HTML is already cleaned by the server: headings, paragraphs, lists,
+/// tables, bold, italic, underline and line breaks, with no Doc link. It is
+/// kept in memory by the panel only; nothing writes it to disk.
+class CrmKnowledgeBase extends Equatable {
+  const CrmKnowledgeBase({
+    required this.configured,
+    required this.docName,
+    required this.html,
+    required this.sections,
+    required this.docModifiedAt,
+    required this.fetchedAt,
+    required this.source,
+    this.reason,
+  });
+
+  final bool configured;
+  final String? docName;
+  final String? html;
+  final List<CrmKnowledgeSection> sections;
+  final DateTime? docModifiedAt;
+  final DateTime? fetchedAt;
+
+  /// `live`, `last_good`, or null while not set up.
+  final String? source;
+
+  /// Why Google could not be read; only in the refresh reply.
+  final String? reason;
+
+  bool get isSavedCopy => source == 'last_good';
+
+  static CrmKnowledgeBase? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final configured = value['configured'];
+    if (configured is! bool) return null;
+    final source = value['source'];
+    if (source != null && source != 'live' && source != 'last_good') {
+      return null;
+    }
+    return CrmKnowledgeBase(
+      configured: configured,
+      docName: value['doc_name'] is String ? value['doc_name'] as String : null,
+      html: value['html'] is String ? value['html'] as String : null,
+      sections: [
+        for (final section in (value['sections'] as List? ?? const []))
+          if (CrmKnowledgeSection.tryParse(section) case final parsed?) parsed,
+      ],
+      docModifiedAt: _date(value['doc_modified_at']),
+      fetchedAt: _date(value['fetched_at']),
+      source: source as String?,
+      reason: value['reason'] is String ? value['reason'] as String : null,
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+        configured,
+        docName,
+        html,
+        sections,
+        docModifiedAt,
+        fetchedAt,
+        source,
+        reason,
+      ];
+}
+
+/// How a Knowledge Base read ended, so the panel can tell a `304` (keep the
+/// copy it holds), the switch off (`404`, hide the entry) and the quiz lock
+/// from a real failure without reading a HTTP status itself.
+enum CrmKnowledgeBaseOutcome {
+  ok,
+  notModified,
+  notFound,
+  quizInProgress,
+  unavailable,
+  failed,
+}
+
+class CrmKnowledgeBaseResult extends Equatable {
+  const CrmKnowledgeBaseResult(
+    this.outcome, {
+    this.data,
+    this.etag,
+    this.message,
+  });
+
+  final CrmKnowledgeBaseOutcome outcome;
+
+  /// The copy on [CrmKnowledgeBaseOutcome.ok]; null on a `304`.
+  final CrmKnowledgeBase? data;
+
+  /// The weak `ETag` the reply carried, when it carried one.
+  final String? etag;
+
+  /// A failure's staff-readable message, when the read failed.
+  final String? message;
+
+  @override
+  List<Object?> get props => [outcome, data, etag, message];
 }
 
 int? _int(Object? value) => switch (value) {

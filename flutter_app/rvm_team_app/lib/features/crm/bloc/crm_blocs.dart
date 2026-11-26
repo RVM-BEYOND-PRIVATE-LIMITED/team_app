@@ -174,13 +174,23 @@ class CrmLeadsBloc extends Bloc<CrmLeadsEvent, CrmLeadsState> {
       final results = await Future.wait([
         for (final bucket in CrmBucket.values) _repository.myLeads(bucket),
       ]);
+      // A refusal (403 DEVICE_NOT_BOUND) comes back on the page, so the screen
+      // draws its blocked state without a thrown Failure stopping the debugger.
+      Failure? refusal;
+      for (final page in results) {
+        refusal ??= page.failure;
+      }
+      final answered = results.any((page) => page.failure == null);
       emit(CrmLeadsState(
         loading: false,
         bucket: state.bucket,
-        byBucket: {
-          for (var i = 0; i < CrmBucket.values.length; i++)
-            CrmBucket.values[i]: results[i].leads,
-        },
+        byBucket: answered
+            ? {
+                for (var i = 0; i < CrmBucket.values.length; i++)
+                  CrmBucket.values[i]: results[i].leads,
+              }
+            : const {},
+        failure: refusal,
       ));
     } on Failure catch (failure) {
       emit(CrmLeadsState(
@@ -463,9 +473,24 @@ class CrmDispositionBloc
           ),
         )) {
     on<CrmDispositionConnected>((event, emit) {
+      // A call can start from the Not connected stage. That stage is not one
+      // a connected call may be saved to, so choose the pipeline's first
+      // allowed stage as soon as Connected is picked; otherwise the Stage
+      // dropdown would hold a value it does not list and fail to build.
+      var stageId = state.draft.stageId;
+      var stageIsFinal = state.draft.stageIsFinal;
+      if (event.connected) {
+        final allowed = setup.connectedStages(stageId ?? lead.summary.stageId);
+        if (allowed.isNotEmpty && !allowed.any((s) => s.id == stageId)) {
+          stageId = allowed.first.id;
+          stageIsFinal = allowed.first.kind.isFinal;
+        }
+      }
       emit(state.copyWith(
         draft: state.draft.copyWith(
           connected: event.connected,
+          stageId: stageId,
+          stageIsFinal: stageIsFinal,
           clearFollowup: !event.connected,
         ),
         clearFailure: true,

@@ -23,10 +23,15 @@ import '../features/crm/crm_call_screen.dart';
 import '../features/crm/crm_calendar_screen.dart';
 import '../features/crm/crm_disposition_screen.dart';
 import '../features/crm/crm_home_screen.dart';
+import '../features/crm/crm_knowledge_base_screen.dart';
 import '../features/crm/crm_lead_screen.dart';
 import '../features/crm/crm_leads_screen.dart';
-import '../features/crm/crm_next_screens.dart';
+import '../features/crm/crm_one_on_one_screens.dart';
+import '../features/crm/crm_performance_home.dart';
+import '../features/crm/crm_performance_team_screens.dart';
 import '../features/crm/crm_quiz_screen.dart';
+import '../features/crm/crm_skill_test_screens.dart';
+import '../features/crm/crm_training_screens.dart';
 import '../features/design_preview/metrics_preview_screen.dart';
 import '../domain/crm_models.dart';
 import '../features/auth/forgot_password_screen.dart';
@@ -314,6 +319,10 @@ GoRouter createRouter(TeamAuthBloc authBloc,
           builder: (_, state) =>
               _screen(state, const CrmHomeScreen(), roster: secureRoster)),
       GoRoute(
+          path: '/crm/knowledge-base',
+          builder: (_, state) => _screen(
+              state, const CrmKnowledgeBaseScreen(), roster: secureRoster)),
+      GoRoute(
         path: '/crm/leads',
         builder: (_, state) => _screen(
           state,
@@ -375,20 +384,59 @@ GoRouter createRouter(TeamAuthBloc authBloc,
           path: '/crm/quiz/results',
           builder: (_, state) => _screen(state, const CrmQuizResultsScreen(),
               roster: secureRoster)),
-      // #161 shows these entries when /crm/module lists the tab; #163 adds
-      // the real Performance, Training and Skill test screens here.
+      // #159, #162, #163, #164: the performance, one-on-one, training and
+      // skill-test screens, shown only for the tabs /crm/module lists.
       GoRoute(
           path: '/crm/performance',
           builder: (_, state) => _screen(state, const CrmPerformanceScreen(),
               roster: secureRoster)),
       GoRoute(
+        path: '/crm/performance/people/:id',
+        builder: (_, state) => _screen(
+          state,
+          CrmPerfPersonScreen(
+              employeeId: state.pathParameters['id'] ?? ''),
+          roster: secureRoster,
+        ),
+      ),
+      GoRoute(
+          path: '/crm/performance/one-on-ones',
+          builder: (_, state) => _screen(
+              state, const CrmOneOnOneWeekScreen(), roster: secureRoster)),
+      GoRoute(
+        path: '/crm/performance/one-on-ones/:id',
+        builder: (_, state) => _screen(
+          state,
+          CrmOneOnOneMarkScreen(
+              id: int.tryParse(state.pathParameters['id'] ?? '') ?? 0),
+          roster: secureRoster,
+        ),
+      ),
+      GoRoute(
+          path: '/crm/performance/training/matrix',
+          builder: (_, state) => _screen(
+              state, const CrmTrainingMatrixScreen(), roster: secureRoster)),
+      GoRoute(
+          path: '/crm/performance/training/sessions',
+          builder: (_, state) => _screen(
+              state, const CrmTrainingSessionsScreen(), roster: secureRoster)),
+      GoRoute(
           path: '/crm/training',
           builder: (_, state) =>
-              _screen(state, const CrmTrainingScreen(), roster: secureRoster)),
+              _screen(state, const CrmMyScheduleScreen(), roster: secureRoster)),
       GoRoute(
           path: '/crm/skill-tests',
           builder: (_, state) => _screen(state, const CrmSkillTestsScreen(),
               roster: secureRoster)),
+      GoRoute(
+        path: '/crm/skill-tests/:id',
+        builder: (_, state) => _screen(
+          state,
+          CrmSkillTestMarkScreen(
+              id: int.tryParse(state.pathParameters['id'] ?? '') ?? 0),
+          roster: secureRoster,
+        ),
+      ),
       GoRoute(
           path: '/work/batches', builder: (_, __) => const MyBatchesScreen()),
       GoRoute(

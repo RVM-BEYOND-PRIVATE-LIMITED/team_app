@@ -2202,6 +2202,8 @@ class NotificationCategorySetting extends Equatable {
         'crm_lead_assigned' || 'crm_lead_assign' => 'CRM lead assigned',
         'crm_followup' || 'crm_follow_up' => 'CRM follow-ups',
         'crm_alert' => 'CRM alerts',
+        'crm_one_on_one' => 'CRM one-on-ones',
+        'crm_training' => 'CRM training',
         'leave' => 'Leave',
         'attendance' => 'Attendance',
         'fees' => 'Fees',

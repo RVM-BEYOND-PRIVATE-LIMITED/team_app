@@ -2,6 +2,7 @@ import 'package:core_network/core_network.dart';
 import 'package:dio/dio.dart';
 
 import '../../domain/crm_models.dart';
+import '../../domain/crm_performance_models.dart';
 import '../../domain/quiz_models.dart';
 import '../../router/module_routes.dart';
 import '../dio_executor.dart';
@@ -87,6 +88,78 @@ class CrmRemoteDataSource with DioExecutor {
             (throw const ParseFailure());
       });
 
+  /// The Sales Knowledge Base (contract 0.32.0). [opened] is sent once, when
+  /// the panel opens, so that read alone is logged. [etag] is the weak ETag
+  /// of the copy the panel holds: while it is current the reply is `304` and
+  /// [CrmKnowledgeBaseResult.data] is null. A `404` is the switch off, not an
+  /// error, and a `409` is the quiz lock.
+  Future<CrmKnowledgeBaseResult> knowledgeBase({
+    bool opened = false,
+    String? etag,
+  }) async {
+    try {
+      final res = await _dio.get<Object?>(
+        '/crm/knowledge-base',
+        queryParameters: {if (opened) 'opened': '1'},
+        options: Options(
+          headers: {if (etag != null) 'If-None-Match': etag},
+          extra: TeamModule.crm.requestOptions.extra,
+          // A refusal is a screen state here: 304/404/409/503 come back as
+          // values, while a 401 still throws so the kept sign-in can renew.
+          validateStatus: (status) => status != 401,
+        ),
+      );
+      final status = res.statusCode ?? 0;
+      final replyEtag = res.headers.value('etag');
+      if (status == 304) {
+        return CrmKnowledgeBaseResult(
+          CrmKnowledgeBaseOutcome.notModified,
+          etag: replyEtag ?? etag,
+        );
+      }
+      if (status == 404) {
+        return const CrmKnowledgeBaseResult(CrmKnowledgeBaseOutcome.notFound);
+      }
+      if (status == 409) {
+        return const CrmKnowledgeBaseResult(
+            CrmKnowledgeBaseOutcome.quizInProgress);
+      }
+      if (status == 503) {
+        return const CrmKnowledgeBaseResult(
+            CrmKnowledgeBaseOutcome.unavailable);
+      }
+      if (status < 200 || status >= 300) {
+        final failure = failureFromResponse(status, res.data);
+        return CrmKnowledgeBaseResult(
+          CrmKnowledgeBaseOutcome.failed,
+          message: failure.message,
+        );
+      }
+      final data = CrmKnowledgeBase.tryParse(res.data);
+      if (data == null) throw const ParseFailure();
+      return CrmKnowledgeBaseResult(
+        CrmKnowledgeBaseOutcome.ok,
+        data: data,
+        etag: replyEtag,
+      );
+    } on DioException catch (e) {
+      return CrmKnowledgeBaseResult(
+        CrmKnowledgeBaseOutcome.failed,
+        message: Failure.fromDio(e).message,
+      );
+    } on Failure catch (failure) {
+      return CrmKnowledgeBaseResult(
+        CrmKnowledgeBaseOutcome.failed,
+        message: failure.message,
+      );
+    } catch (_) {
+      return const CrmKnowledgeBaseResult(
+        CrmKnowledgeBaseOutcome.failed,
+        message: 'Could not read the Knowledge Base.',
+      );
+    }
+  }
+
   Future<CrmHome> home() => guard(() async {
         final res =
             await _dio.get<Object?>('/crm/dialer/home', options: _options());
@@ -139,23 +212,47 @@ class CrmRemoteDataSource with DioExecutor {
         );
       });
 
+  /// The five buckets (team_app #51). A refusal is a value on the page, not a
+  /// thrown [Failure]: on a phone HR has not bound the Scheduler answers
+  /// `403 DEVICE_NOT_BOUND`, and My Leads must draw its blocked state without
+  /// the debugger stopping on the throw.
   Future<CrmLeadPage> myLeads(
     CrmBucket bucket, {
     String? cursor,
     int limit = 50,
-  }) =>
-      guard(() async {
-        final res = await _dio.get<Object?>(
-          '/crm/my/leads',
-          queryParameters: {
-            'bucket': bucket.wire,
-            'limit': limit,
-            if (cursor != null) 'cursor': cursor,
-          },
-          options: _options(),
+  }) async {
+    try {
+      final res = await _dio.get<Object?>(
+        '/crm/my/leads',
+        queryParameters: {
+          'bucket': bucket.wire,
+          'limit': limit,
+          if (cursor != null) 'cursor': cursor,
+        },
+        options: _options(soft: true),
+      );
+      final status = res.statusCode ?? 0;
+      if (status < 200 || status >= 300) {
+        return CrmLeadPage(
+          leads: const [],
+          next: null,
+          failure: responseFailure(res),
         );
-        return CrmLeadPage.fromJson(_map(bodyOf(res)));
-      });
+      }
+      return CrmLeadPage.fromJson(_map(res.data));
+    } on DioException catch (e) {
+      final failure = Failure.fromDio(e);
+      // A spent session still goes through the sign-in's renewal.
+      if (failure is UnauthorizedFailure) throw failure;
+      return CrmLeadPage(leads: const [], next: null, failure: failure);
+    } on Failure catch (failure) {
+      if (failure is UnauthorizedFailure) rethrow;
+      return CrmLeadPage(leads: const [], next: null, failure: failure);
+    } catch (_) {
+      return const CrmLeadPage(
+          leads: [], next: null, failure: UnknownFailure());
+    }
+  }
 
   Future<CrmLeadDetail> lead(int leadId) => guard(() async {
         final res =
@@ -407,4 +504,356 @@ class CrmRemoteDataSource with DioExecutor {
         );
         return QuizResults.fromJson(_map(bodyOf(res)));
       });
+
+  // ── performance (#159, #162, #163, #164) ────────────────────────────────
+
+  Future<CrmPerformanceMe> performanceMe({required String period}) =>
+      guard(() async {
+        final res = await _dio.get<Object?>(
+          '/crm/performance/me',
+          queryParameters: {'period': period},
+          options: _options(),
+        );
+        return CrmPerformanceMe.parse(bodyOf(res));
+      });
+
+  Future<CrmPerformanceLeaderboard> performanceLeaderboard(
+          {required String period}) =>
+      guard(() async {
+        final res = await _dio.get<Object?>(
+          '/crm/performance/leaderboard',
+          queryParameters: {'period': period},
+          options: _options(),
+        );
+        return CrmPerformanceLeaderboard.parse(bodyOf(res));
+      });
+
+  Future<CrmPerfSettings> performanceSettings() => guard(() async {
+        final res = await _dio.get<Object?>(
+          '/crm/performance/settings',
+          options: _options(),
+        );
+        return CrmPerfSettings.parse(bodyOf(res));
+      });
+
+  Future<CrmMySchedule> mySchedule({required int days}) => guard(() async {
+        final res = await _dio.get<Object?>(
+          '/crm/performance/my-schedule',
+          queryParameters: {'days': '$days'},
+          options: _options(),
+        );
+        return CrmMySchedule.parse(bodyOf(res));
+      });
+
+  Future<CrmPerformanceTeam> performanceTeam({
+    String? from,
+    String? to,
+    String? branchId,
+    String? verdict,
+    String? topic,
+    bool opened = false,
+  }) =>
+      guard(() async {
+        final res = await _dio.get<Object?>(
+          '/crm/performance/team',
+          queryParameters: {
+            if (from != null) 'from': from,
+            if (to != null) 'to': to,
+            if (branchId != null) 'branch_id': branchId,
+            if (verdict != null) 'verdict': verdict,
+            if (topic != null) 'topic': topic,
+            if (opened) 'opened': '1',
+          },
+          options: _options(),
+        );
+        return CrmPerformanceTeam.parse(bodyOf(res));
+      });
+
+  Future<CrmPerfPersonDetail> performancePerson(
+    String employeeId, {
+    String? from,
+    String? to,
+    bool opened = false,
+  }) =>
+      guard(() async {
+        final res = await _dio.get<Object?>(
+          '/crm/performance/people/$employeeId',
+          queryParameters: {
+            if (from != null) 'from': from,
+            if (to != null) 'to': to,
+            if (opened) 'opened': '1',
+          },
+          options: _options(),
+        );
+        return CrmPerfPersonDetail.parse(bodyOf(res),
+            employeeId: employeeId);
+      });
+
+  Future<CrmOneOnOneWeek> oneOnOnes({String? week}) => guard(() async {
+        final res = await _dio.get<Object?>(
+          '/crm/performance/one-on-ones',
+          queryParameters: {if (week != null) 'week': week},
+          options: _options(),
+        );
+        return CrmOneOnOneWeek.parse(bodyOf(res));
+      });
+
+  Future<CrmOneOnOneDetail> oneOnOne(int id, {bool opened = false}) =>
+      guard(() async {
+        final res = await _dio.get<Object?>(
+          '/crm/performance/one-on-ones/$id',
+          queryParameters: {if (opened) 'opened': '1'},
+          options: _options(),
+        );
+        return CrmOneOnOneDetail.parse(bodyOf(res), id: id);
+      });
+
+  Future<CrmOneOnOneDetail> oneOnOneStart(int id,
+          {String? idempotencyKey}) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+          '/crm/performance/one-on-ones/$id/start',
+          data: const <String, dynamic>{},
+          options: _options(idempotencyKey: idempotencyKey),
+        );
+        final body = perfMap(bodyOf(res));
+        return CrmOneOnOneDetail.parse(
+            body['one_on_one'] ?? body['meeting'] ?? body,
+            id: id);
+      });
+
+  Future<void> oneOnOneClose(
+    int id, {
+    required String status,
+    String? reason,
+    String? idempotencyKey,
+  }) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+          '/crm/performance/one-on-ones/$id/close',
+          data: {
+            'status': status,
+            if (reason != null && reason.trim().isNotEmpty)
+              'reason': reason.trim(),
+          },
+          options: _options(idempotencyKey: idempotencyKey),
+        );
+        bodyOf(res);
+      });
+
+  Future<void> oneOnOneMove(
+    int id, {
+    required DateTime at,
+    required String reason,
+    String? idempotencyKey,
+  }) =>
+      guard(() async {
+        final res = await _dio.patch<Object?>(
+          '/crm/performance/one-on-ones/$id',
+          data: {'scheduled_at': _iso(at), 'reason': reason.trim()},
+          options: _options(idempotencyKey: idempotencyKey),
+        );
+        bodyOf(res);
+      });
+
+  Future<void> oneOnOneItem(
+    int id, {
+    required int qNo,
+    double? score,
+    bool skipped = false,
+    String? remark,
+    String? reason,
+    String? idempotencyKey,
+  }) =>
+      guard(() async {
+        final res = await _dio.put<Object?>(
+          '/crm/performance/one-on-ones/$id/items',
+          data: {
+            'items': [
+              {
+                'q_no': qNo,
+                if (skipped) 'skipped': true else 'score': score,
+                if (remark != null && remark.trim().isNotEmpty)
+                  'remark': remark.trim(),
+              },
+            ],
+            if (reason != null && reason.trim().isNotEmpty)
+              'reason': reason.trim(),
+          },
+          options: _options(idempotencyKey: idempotencyKey),
+        );
+        bodyOf(res);
+      });
+
+  Future<void> oneOnOneRedraw(int id, int qNo, {String? idempotencyKey}) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+          '/crm/performance/one-on-ones/$id/items/$qNo/redraw',
+          data: const <String, dynamic>{},
+          options: _options(idempotencyKey: idempotencyKey),
+        );
+        bodyOf(res);
+      });
+
+  Future<void> oneOnOneFinish(
+    int id, {
+    required List<String> topics,
+    String? remark,
+    List<String> actionItems = const [],
+    String? idempotencyKey,
+  }) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+          '/crm/performance/one-on-ones/$id/finish',
+          data: {
+            'topics_covered': topics,
+            if (remark != null && remark.trim().isNotEmpty)
+              'private_remark': remark.trim(),
+            if (actionItems.isNotEmpty) 'action_items': actionItems,
+          },
+          options: _options(idempotencyKey: idempotencyKey),
+        );
+        bodyOf(res);
+      });
+
+  Future<List<CrmPerfRosterPerson>> performanceRoster() => guard(() async {
+        final res = await _dio.get<Object?>(
+          '/crm/performance/roster',
+          options: _options(),
+        );
+        final body = _map(bodyOf(res));
+        return [
+          for (final person in perfList(body['people'] ?? body['roster']))
+            if (CrmPerfRosterPerson.parse(person) case final parsed?) parsed,
+        ];
+      });
+
+  Future<CrmSkillTestSummary> startSkillTest({
+    required String employeeId,
+    required String mode,
+    String? idempotencyKey,
+  }) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+          '/crm/performance/skill-tests',
+          data: {'employee_id': employeeId, 'mode': mode},
+          options: _options(idempotencyKey: idempotencyKey),
+        );
+        final body = perfMap(bodyOf(res));
+        final test =
+            CrmSkillTestSummary.parse(body['skill_test'] ?? body['test'] ?? body);
+        if (test == null) throw const ParseFailure();
+        return test;
+      });
+
+  Future<List<CrmSkillTestSummary>> skillTests() => guard(() async {
+        final res = await _dio.get<Object?>(
+          '/crm/performance/skill-tests',
+          options: _options(),
+        );
+        final body = _map(bodyOf(res));
+        return [
+          for (final test in perfList(
+              body['rows'] ?? body['tests'] ?? body['skill_tests']))
+            if (CrmSkillTestSummary.parse(test) case final parsed?) parsed,
+        ];
+      });
+
+  Future<CrmSkillTestDetail> skillTest(int id, {bool opened = false}) =>
+      guard(() async {
+        final res = await _dio.get<Object?>(
+          '/crm/performance/skill-tests/$id',
+          queryParameters: {if (opened) 'opened': '1'},
+          options: _options(),
+        );
+        return CrmSkillTestDetail.parse(bodyOf(res), id: id);
+      });
+
+  Future<void> skillTestItem(
+    int id, {
+    required int qNo,
+    double? score,
+    bool skipped = false,
+    String? remark,
+    String? idempotencyKey,
+  }) =>
+      guard(() async {
+        final res = await _dio.put<Object?>(
+          '/crm/performance/skill-tests/$id/items',
+          data: {
+            'items': [
+              {
+                'q_no': qNo,
+                if (skipped) 'skipped': true else 'score': score,
+                if (remark != null && remark.trim().isNotEmpty)
+                  'remark': remark.trim(),
+              },
+            ],
+          },
+          options: _options(idempotencyKey: idempotencyKey),
+        );
+        bodyOf(res);
+      });
+
+  Future<void> skillTestFinish(
+    int id, {
+    String? remark,
+    String? idempotencyKey,
+  }) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+          '/crm/performance/skill-tests/$id/finish',
+          data: {
+            if (remark != null && remark.trim().isNotEmpty)
+              'private_remark': remark.trim(),
+          },
+          options: _options(idempotencyKey: idempotencyKey),
+        );
+        bodyOf(res);
+      });
+
+  Future<CrmTrainingMatrix> trainingMatrix({
+    String? branchId,
+    String? topic,
+    bool needsOnly = false,
+  }) =>
+      guard(() async {
+        final res = await _dio.get<Object?>(
+          '/crm/performance/training/matrix',
+          queryParameters: {
+            if (branchId != null) 'branch_id': branchId,
+            if (topic != null) 'topic': topic,
+            if (needsOnly) 'needs_only': '1',
+          },
+          options: _options(),
+        );
+        return CrmTrainingMatrix.parse(bodyOf(res));
+      });
+
+  Future<List<CrmTrainingSession>> trainingSessions({
+    String? from,
+    String? to,
+    String? topic,
+    String? status,
+  }) =>
+      guard(() async {
+        final res = await _dio.get<Object?>(
+          '/crm/performance/training/sessions',
+          queryParameters: {
+            if (from != null) 'from': from,
+            if (to != null) 'to': to,
+            if (topic != null) 'topic': topic,
+            if (status != null) 'status': status,
+          },
+          options: _options(),
+        );
+        final body = _map(bodyOf(res));
+        return [
+          for (final session in perfList(
+              body['rows'] ?? body['sessions']))
+            if (CrmTrainingSession.parse(session) case final parsed?) parsed,
+        ];
+      });
+
+  static String _iso(DateTime value) => value.toUtc().toIso8601String();
 }
