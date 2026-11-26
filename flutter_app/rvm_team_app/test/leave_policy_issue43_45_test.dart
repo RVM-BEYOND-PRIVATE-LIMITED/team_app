@@ -11,6 +11,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:rvm_team_app/data/datasources/my_attendance_remote_data_source.dart';
 import 'package:rvm_team_app/data/repositories/ess_repository.dart';
 import 'package:rvm_team_app/data/repositories/leave_repository.dart';
+import 'package:rvm_team_app/data/repositories/team_stage2_repository.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/features/requests/approvals_screen.dart';
 import 'package:rvm_team_app/features/requests/approvals_summary.dart';
@@ -30,6 +31,9 @@ import 'fixtures/scheduler_leave_fixtures.dart';
 class _MockEssRepository extends Mock implements EssRepository {}
 
 class _MockLeaveRepository extends Mock implements LeaveRepository {}
+
+class _MockStage2Repository extends Mock
+    implements TeamStage2Repository {}
 
 class _MockCapabilitiesBloc extends Mock implements LoadBloc<EssCapabilities> {}
 
@@ -558,6 +562,21 @@ void main() {
       final summary = await loadApprovalsSummary(ess, leave);
       expect(summary.pending, 2); // 1 attendance + approvals_count 1
       expect(summary.canApproveLeave, isTrue);
+    });
+
+    test('a non-admin never calls the HR-only phone endpoint', () async {
+      final ess = _MockEssRepository();
+      final leave = _MockLeaveRepository();
+      final stage2 = _MockStage2Repository();
+      getIt.registerSingleton<TeamStage2Repository>(stage2);
+      when(() => ess.approvals(status: any(named: 'status')))
+          .thenThrow(const ForbiddenFailure('Not an approver'));
+      when(() => leave.overviewSafe(month: any(named: 'month'))).thenAnswer(
+          (_) async => (data: null, failure: const UnknownFailure()));
+      final summary =
+          await loadApprovalsSummary(ess, leave, includePhones: false);
+      expect(summary.pendingPhones, 0);
+      verifyNever(() => stage2.deviceRequests());
     });
 
     test('a mapping approver with no reports still gets the count', () async {

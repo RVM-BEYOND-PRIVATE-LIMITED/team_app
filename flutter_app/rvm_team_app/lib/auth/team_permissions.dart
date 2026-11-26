@@ -220,18 +220,20 @@ bool canSeeCeoScorecard(AppRole role) =>
 bool canSeeTargets(AppRole role) =>
     role == AppRole.ceo || role == AppRole.superAdmin;
 
-/// New-phone approvals and the security alerts (6.6): HR, HR Executive,
-/// Super Admin and (everything) the CEO.
-bool canApprovePhones(AppRole role) => switch (role) {
-      AppRole.hr ||
-      AppRole.hrExecutive ||
-      AppRole.ceo ||
-      AppRole.superAdmin =>
-        true,
+/// Attendance administration (registered phones, security alerts): mirrors
+/// Scheduler_Backend `config/hrPolicy.js` ATTENDANCE_ADMIN_ROLES — HR, the CEO
+/// and a super admin. HR Executive is deliberately excluded by the backend,
+/// which answers 403 ATTENDANCE_OVERRIDE_DENIED; the app must not offer the
+/// screen or call `/hr/attendance-admin/device-requests` for it.
+bool canAdministerAttendance(AppRole? role) => switch (role) {
+      AppRole.hr || AppRole.ceo || AppRole.superAdmin => true,
       _ => false,
     };
 
-bool canSeeSecurityAlerts(AppRole role) => canApprovePhones(role);
+/// New-phone approvals and the security alerts (6.6), on the same backend gate.
+bool canApprovePhones(AppRole role) => canAdministerAttendance(role);
+
+bool canSeeSecurityAlerts(AppRole role) => canAdministerAttendance(role);
 
 /// True when [location] is one of the finer role-only screens above and
 /// [role] may not open it. The router sends such a location to `/home`, like a

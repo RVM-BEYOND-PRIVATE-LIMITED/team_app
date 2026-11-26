@@ -9,7 +9,8 @@ import '../stage2/stage2_shared.dart';
 /// an expiring kept sign-in), then the Scheduler's leave queue. Either half
 /// failing counts as nothing waiting there rather than hiding the entry.
 Future<ApprovalsSummary> loadApprovalsSummary(
-    EssRepository ess, LeaveRepository leave) async {
+    EssRepository ess, LeaveRepository leave,
+    {bool includePhones = true}) async {
   var essPending = 0;
   try {
     final inbox = await ess.approvals();
@@ -23,15 +24,20 @@ Future<ApprovalsSummary> loadApprovalsSummary(
   }
   final overview = (await leave.overviewSafe()).data;
   var pendingPhones = 0;
-  try {
-    final rows = await stage2RepositoryOrNull()?.deviceRequests() ?? const [];
-    pendingPhones = rows
-        .where((row) =>
-            (row['status']?.toString().trim().toLowerCase() ?? 'pending') ==
-            'pending')
-        .length;
-  } catch (_) {
-    // Not an HR/Super Admin, or the Scheduler is down: no phone count.
+  // `/hr/attendance-admin/device-requests` is HR, CEO and super admin only
+  // (403 ATTENDANCE_OVERRIDE_DENIED for everyone else). Do not call it at all
+  // for the other roles: the refusal must never reach the debugger.
+  if (includePhones) {
+    try {
+      final rows = await stage2RepositoryOrNull()?.deviceRequests() ?? const [];
+      pendingPhones = rows
+          .where((row) =>
+              (row['status']?.toString().trim().toLowerCase() ?? 'pending') ==
+              'pending')
+          .length;
+    } catch (_) {
+      // Not an HR/Super Admin, or the Scheduler is down: no phone count.
+    }
   }
   return ApprovalsSummary(
     pending: essPending + (overview?.approvalsCount ?? 0),

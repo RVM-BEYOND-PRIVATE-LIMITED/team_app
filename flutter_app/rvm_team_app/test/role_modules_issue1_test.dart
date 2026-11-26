@@ -247,13 +247,15 @@ void main() {
     test('HR gets the phone approvals and security alerts', () {
       for (final role in [
         AppRole.hr,
-        AppRole.hrExecutive,
         AppRole.superAdmin,
         AppRole.ceo,
       ]) {
         expect(canApprovePhones(role), isTrue, reason: '$role');
         expect(canSeeSecurityAlerts(role), isTrue, reason: '$role');
       }
+      // The backend's ATTENDANCE_ADMIN_ROLES excludes HR Executive.
+      expect(canApprovePhones(AppRole.hrExecutive), isFalse);
+      expect(canSeeSecurityAlerts(AppRole.hrExecutive), isFalse);
       expect(canApprovePhones(AppRole.adminManager), isFalse);
       expect(canApprovePhones(AppRole.hoo), isFalse);
       expect(roleBlockedLocation('/security/phones', AppRole.adminManager),

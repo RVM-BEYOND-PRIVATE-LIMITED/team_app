@@ -7,6 +7,7 @@ import 'package:get_it/get_it.dart';
 
 import 'bloc/connectivity_bloc.dart';
 import 'bloc/forgot_password_bloc.dart';
+import 'auth/team_permissions.dart';
 import 'bloc/team_auth_bloc.dart';
 import 'bloc/team_modules_bloc.dart';
 import 'data/datasources/announcements_remote_data_source.dart';
@@ -326,7 +327,9 @@ void configureDependencies(AuthSession session) {
     // ── Team RVM ESS (1C: requests, leave, approvals) ─────────────────────
     ..registerFactory<ApprovalsSummaryBloc>(
         () => LoadBloc<ApprovalsSummary>(() => loadApprovalsSummary(
-            getIt<EssRepository>(), getIt<LeaveRepository>())))
+            getIt<EssRepository>(), getIt<LeaveRepository>(),
+            includePhones: canAdministerAttendance(
+                getIt<TeamAuthBloc>().state.identity?.role))))
     ..registerFactory<RequestsBloc>(() => RequestsBloc(getIt(), getIt()))
     ..registerFactory<ApprovalsBloc>(() => ApprovalsBloc(getIt(), getIt()))
     // ── Team RVM ESS (1D: notifications) ─────────────────────────────────
