@@ -9,7 +9,9 @@ import '../../auth/team_permissions.dart';
 import '../../bloc/team_auth_bloc.dart';
 import '../../domain/models.dart';
 import '../../injection.dart';
-import '../../widgets/team_overlays.dart';
+import '../../widgets/states.dart';
+import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
 import 'bloc/hod_write_bloc.dart';
 
 /// The HOD / Faculty Development work area: the to-do list, pending interview
@@ -20,7 +22,8 @@ class HodScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final role = context.read<TeamAuthBloc>().state.identity?.role ?? AppRole.unknown;
+    final role =
+        context.read<TeamAuthBloc>().state.identity?.role ?? AppRole.unknown;
     final canWrite = TeamPermissions.forRole(role).canWriteHod;
     return MultiBlocProvider(
       providers: [
@@ -32,24 +35,22 @@ class HodScreen extends StatelessWidget {
                 getIt<HodInterviewsBloc>()..add(const LoadRequested())),
       ],
       child: Builder(
-        builder: (context) => Scaffold(
-          appBar: AppBar(
-            title: const Text('Faculty Development'),
-            actions: [
-              if (canWrite) ...[
-                IconButton(
-                  tooltip: 'New risk log / 1-on-1',
-                  onPressed: () => _openRiskLog(context),
-                  icon: const Icon(Icons.health_and_safety_outlined),
-                ),
-                IconButton(
-                  tooltip: 'Comment on a team member',
-                  onPressed: () => _openComment(context),
-                  icon: const Icon(Icons.rate_review_outlined),
-                ),
-              ],
+        builder: (context) => TeamScaffold(
+          title: 'Faculty Development',
+          actions: [
+            if (canWrite) ...[
+              TeamHeaderAction(
+                icon: Icons.health_and_safety_outlined,
+                tooltip: 'New risk log / 1-on-1',
+                onPressed: () => _openRiskLog(context),
+              ),
+              TeamHeaderAction(
+                icon: Icons.rate_review_outlined,
+                tooltip: 'Comment on a team member',
+                onPressed: () => _openComment(context),
+              ),
             ],
-          ),
+          ],
           body: RefreshIndicator(
             onRefresh: () async {
               context.read<HodOverviewBloc>().add(const LoadRefreshed());
@@ -76,7 +77,8 @@ class HodScreen extends StatelessWidget {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => BlocProvider(create: (_) => getIt<HodWriteBloc>(), child: const _RiskLogSheet()),
+      builder: (_) => BlocProvider(
+          create: (_) => getIt<HodWriteBloc>(), child: const _RiskLogSheet()),
     );
   }
 
@@ -85,7 +87,8 @@ class HodScreen extends StatelessWidget {
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (_) => BlocProvider(create: (_) => getIt<HodWriteBloc>(), child: const _CommentSheet()),
+      builder: (_) => BlocProvider(
+          create: (_) => getIt<HodWriteBloc>(), child: const _CommentSheet()),
     );
   }
 
@@ -96,7 +99,10 @@ class HodScreen extends StatelessWidget {
       isScrollControlled: true,
       builder: (_) => BlocProvider(
         create: (_) => getIt<HodWriteBloc>(),
-        child: _VerdictSheet(interview: interview, onDone: () => context.read<HodInterviewsBloc>().add(const LoadRefreshed())),
+        child: _VerdictSheet(
+            interview: interview,
+            onDone: () =>
+                context.read<HodInterviewsBloc>().add(const LoadRefreshed())),
       ),
     );
   }
@@ -109,17 +115,15 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(RvmSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: RvmSpacing.sm),
-            child,
-          ],
-        ),
+    final p = context.palette;
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: RvmType.h3.copyWith(color: p.text)),
+          const SizedBox(height: RvmSpacing.s3),
+          child,
+        ],
       ),
     );
   }
@@ -132,29 +136,34 @@ class _OverviewSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocBuilder<HodOverviewBloc, LoadState<HodOverview>>(
       builder: (context, state) {
+        final p = context.palette;
         return _SectionCard(
           title: 'To-do this month',
           child: switch (state.status) {
-            LoadStatus.loading || LoadStatus.initial =>
-              const SizedBox(height: 40, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-            LoadStatus.failure => Text(state.failure?.message ?? 'Could not load the overview.'),
-            LoadStatus.empty => const Text('Nothing outstanding.'),
+            LoadStatus.loading ||
+            LoadStatus.initial =>
+              const AppLoading(label: 'Loading the overview'),
+            LoadStatus.failure => Text(
+                state.failure?.message ?? 'Could not load the overview.',
+                style: RvmType.bodySm.copyWith(color: p.danger)),
+            LoadStatus.empty => Text('Nothing outstanding.',
+                style: RvmType.bodySm.copyWith(color: p.textMuted)),
             LoadStatus.success => state.data!.actions.isEmpty
-                ? const Text('Nothing outstanding.')
-                : Column(
-                    children: [
+                ? Text('Nothing outstanding.',
+                    style: RvmType.bodySm.copyWith(color: p.textMuted))
+                : TeamListCard(
+                    rows: [
                       for (final a in state.data!.actions)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: CircleAvatar(
-                            backgroundColor: switch (a.severity) {
-                              'high' => Theme.of(context).colorScheme.errorContainer,
-                              _ => Theme.of(context).colorScheme.surfaceContainerHighest,
-                            },
-                            child: Text('${a.count}', style: const TextStyle(fontSize: 13)),
+                        TeamListRow(
+                          title: a.label,
+                          subtitle: a.detail,
+                          trailing: TeamPill(
+                            label: '${a.count}',
+                            dense: true,
+                            tone: a.severity == 'high'
+                                ? TeamPillTone.danger
+                                : TeamPillTone.neutral,
                           ),
-                          title: Text(a.label),
-                          subtitle: a.detail == null ? null : Text(a.detail!, maxLines: 2, overflow: TextOverflow.ellipsis),
                         ),
                     ],
                   ),
@@ -174,31 +183,47 @@ class _InterviewsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocBuilder<HodInterviewsBloc, LoadState<List<HodInterview>>>(
       builder: (context, state) {
+        final p = context.palette;
         return _SectionCard(
           title: 'Interview verdicts',
           child: switch (state.status) {
-            LoadStatus.loading || LoadStatus.initial =>
-              const SizedBox(height: 40, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
-            LoadStatus.failure => Text(state.failure?.message ?? 'Could not load interviews.'),
-            LoadStatus.empty => const Text('No interviews routed to you.'),
-            LoadStatus.success => Column(
-                children: [
+            LoadStatus.loading ||
+            LoadStatus.initial =>
+              const AppLoading(label: 'Loading interviews'),
+            LoadStatus.failure => Text(
+                state.failure?.message ?? 'Could not load interviews.',
+                style: RvmType.bodySm.copyWith(color: p.danger)),
+            LoadStatus.empty => Text('No interviews routed to you.',
+                style: RvmType.bodySm.copyWith(color: p.textMuted)),
+            LoadStatus.success => TeamListCard(
+                rows: [
                   for (final i in state.data!)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(i.candidateName ?? 'Candidate'),
-                      subtitle: Text([
+                    TeamListRow(
+                      title: i.candidateName ?? 'Candidate',
+                      subtitle: [
                         if (i.position != null) i.position!,
                         if (i.interviewDate != null) i.interviewDate!,
                         if (i.slaBreached) 'SLA breached',
-                      ].join(' · ')),
+                      ].join(' · '),
                       trailing: i.pending
                           ? (canWrite
-                              ? FilledButton.tonal(onPressed: () => onVerdict(i), child: const Text('Verdict'))
-                              : const Chip(visualDensity: VisualDensity.compact, label: Text('PENDING', style: TextStyle(fontSize: 10))))
-                          : Chip(
-                              visualDensity: VisualDensity.compact,
-                              label: Text((i.verdict ?? '').toUpperCase(), style: const TextStyle(fontSize: 10)),
+                              ? TeamDarkButton(
+                                  label: 'Verdict',
+                                  size: TeamButtonSize.md,
+                                  onPressed: () => onVerdict(i),
+                                )
+                              : const TeamPill(
+                                  label: 'PENDING',
+                                  tone: TeamPillTone.warning,
+                                  dense: true))
+                          : TeamPill(
+                              label: (i.verdict ?? '').toUpperCase(),
+                              tone: switch ((i.verdict ?? '').toLowerCase()) {
+                                'reject' || 'no_show' => TeamPillTone.danger,
+                                '' => TeamPillTone.neutral,
+                                _ => TeamPillTone.success,
+                              },
+                              dense: true,
                             ),
                     ),
                 ],
@@ -226,7 +251,12 @@ class _FacultyDropdown extends StatelessWidget {
             initialValue: value,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Faculty'),
-            items: [for (final f in options) DropdownMenuItem(value: f.id, child: Text(f.name, overflow: TextOverflow.ellipsis))],
+            items: [
+              for (final f in options)
+                DropdownMenuItem(
+                    value: f.id,
+                    child: Text(f.name, overflow: TextOverflow.ellipsis))
+            ],
             onChanged: onChanged,
           );
         },
@@ -271,25 +301,32 @@ class _RiskLogSheetState extends State<_RiskLogSheet> {
       builder: (context, s) {
         final busy = s.status == WriteStatus.submitting;
         return Padding(
-          padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+          padding: EdgeInsets.fromLTRB(
+              20, 0, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Risk log / 1-on-1', style: Theme.of(context).textTheme.titleLarge),
+                Text('Risk log / 1-on-1',
+                    style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: RvmSpacing.md),
-                _FacultyDropdown(value: _facultyId, onChanged: (v) => setState(() => _facultyId = v)),
+                _FacultyDropdown(
+                    value: _facultyId,
+                    onChanged: (v) => setState(() => _facultyId = v)),
                 const SizedBox(height: RvmSpacing.sm),
                 DropdownButtonFormField<String>(
                   initialValue: _entryType,
                   decoration: const InputDecoration(labelText: 'Entry type'),
                   items: const [
-                    DropdownMenuItem(value: 'one_on_one', child: Text('1-on-1')),
-                    DropdownMenuItem(value: 'observation', child: Text('Observation')),
+                    DropdownMenuItem(
+                        value: 'one_on_one', child: Text('1-on-1')),
+                    DropdownMenuItem(
+                        value: 'observation', child: Text('Observation')),
                     DropdownMenuItem(value: 'meeting', child: Text('Meeting')),
                   ],
-                  onChanged: (v) => setState(() => _entryType = v ?? 'one_on_one'),
+                  onChanged: (v) =>
+                      setState(() => _entryType = v ?? 'one_on_one'),
                 ),
                 const SizedBox(height: RvmSpacing.sm),
                 DropdownButtonFormField<String>(
@@ -304,9 +341,17 @@ class _RiskLogSheetState extends State<_RiskLogSheet> {
                   onChanged: (v) => setState(() => _riskLevel = v ?? 'none'),
                 ),
                 const SizedBox(height: RvmSpacing.sm),
-                TextField(controller: _signal, maxLines: 2, decoration: const InputDecoration(labelText: 'Signal observed')),
+                TextField(
+                    controller: _signal,
+                    maxLines: 2,
+                    decoration:
+                        const InputDecoration(labelText: 'Signal observed')),
                 const SizedBox(height: RvmSpacing.sm),
-                TextField(controller: _action, maxLines: 2, decoration: const InputDecoration(labelText: 'Action taken')),
+                TextField(
+                    controller: _action,
+                    maxLines: 2,
+                    decoration:
+                        const InputDecoration(labelText: 'Action taken')),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('Escalated'),
@@ -321,8 +366,12 @@ class _RiskLogSheetState extends State<_RiskLogSheet> {
                             facultyId: _facultyId!,
                             entryType: _entryType,
                             riskLevel: _riskLevel,
-                            signal: _signal.text.trim().isEmpty ? null : _signal.text.trim(),
-                            actionTaken: _action.text.trim().isEmpty ? null : _action.text.trim(),
+                            signal: _signal.text.trim().isEmpty
+                                ? null
+                                : _signal.text.trim(),
+                            actionTaken: _action.text.trim().isEmpty
+                                ? null
+                                : _action.text.trim(),
                             escalated: _escalated,
                           )),
                   child: const Text('Save log'),
@@ -367,23 +416,34 @@ class _CommentSheetState extends State<_CommentSheet> {
       builder: (context, s) {
         final busy = s.status == WriteStatus.submitting;
         return Padding(
-          padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+          padding: EdgeInsets.fromLTRB(
+              20, 0, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Comment on a team member', style: Theme.of(context).textTheme.titleLarge),
+              Text('Comment on a team member',
+                  style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: RvmSpacing.md),
-              _FacultyDropdown(value: _facultyId, onChanged: (v) => setState(() => _facultyId = v)),
+              _FacultyDropdown(
+                  value: _facultyId,
+                  onChanged: (v) => setState(() => _facultyId = v)),
               const SizedBox(height: RvmSpacing.sm),
-              TextField(controller: _comment, maxLines: 3, decoration: const InputDecoration(labelText: 'What happened today')),
+              TextField(
+                  controller: _comment,
+                  maxLines: 3,
+                  decoration:
+                      const InputDecoration(labelText: 'What happened today')),
               const SizedBox(height: RvmSpacing.md),
               FilledButton(
-                onPressed: busy || _facultyId == null || _comment.text.trim().isEmpty
-                    ? null
-                    : () => context.read<HodWriteBloc>().add(
-                          FacultyCommentSubmitted(facultyId: _facultyId!, comment: _comment.text.trim()),
-                        ),
+                onPressed:
+                    busy || _facultyId == null || _comment.text.trim().isEmpty
+                        ? null
+                        : () => context.read<HodWriteBloc>().add(
+                              FacultyCommentSubmitted(
+                                  facultyId: _facultyId!,
+                                  comment: _comment.text.trim()),
+                            ),
                 child: const Text('Save comment'),
               ),
             ],
@@ -429,14 +489,17 @@ class _VerdictSheetState extends State<_VerdictSheet> {
       builder: (context, s) {
         final busy = s.status == WriteStatus.submitting;
         return Padding(
-          padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+          padding: EdgeInsets.fromLTRB(
+              20, 0, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Interview verdict', style: Theme.of(context).textTheme.titleLarge),
+              Text('Interview verdict',
+                  style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 4),
-              Text(widget.interview.candidateName ?? 'Candidate', style: Theme.of(context).textTheme.bodySmall),
+              Text(widget.interview.candidateName ?? 'Candidate',
+                  style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(height: RvmSpacing.md),
               DropdownButtonFormField<String>(
                 initialValue: _verdict,
@@ -453,7 +516,8 @@ class _VerdictSheetState extends State<_VerdictSheet> {
               TextField(
                 controller: _feedback,
                 maxLines: 3,
-                decoration: const InputDecoration(labelText: 'One line of technical justification'),
+                decoration: const InputDecoration(
+                    labelText: 'One line of technical justification'),
               ),
               const SizedBox(height: RvmSpacing.md),
               FilledButton(

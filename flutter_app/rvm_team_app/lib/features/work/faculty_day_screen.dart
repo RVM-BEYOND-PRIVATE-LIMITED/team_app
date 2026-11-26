@@ -9,6 +9,7 @@ import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
 import '../stage2/stage2_shared.dart';
 
 /// Phase 2D, H7: the faculty "my day" — today's sessions (owned or covered), the indicators card
@@ -86,32 +87,28 @@ class _FacultyDayScreenState extends State<FacultyDayScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Column(
-        children: [
-          TeamPageHeader(
-            title: 'My day',
-            subtitle: Text(_dateIso),
-            actions: [
-              TeamHeaderAction(
-                  icon: Icons.event_rounded,
-                  tooltip: 'Pick a date',
-                  onPressed: _pickDate),
-              TeamHeaderAction(
-                  icon: Icons.refresh_rounded,
-                  tooltip: 'Refresh',
-                  onPressed: _load),
-            ],
-          ),
-          Expanded(child: _body()),
+    return TeamScaffold(
+      header: TeamPageHeader(
+        title: 'My day',
+        subtitle: Text(_dateIso),
+        actions: [
+          TeamHeaderAction(
+              icon: Icons.event_rounded,
+              tooltip: 'Pick a date',
+              onPressed: _pickDate),
+          TeamHeaderAction(
+              icon: Icons.refresh_rounded,
+              tooltip: 'Refresh',
+              onPressed: _load),
         ],
       ),
+      body: _body(),
     );
   }
 
   Widget _body() {
     final p = context.palette;
-    if (_loading) return const AppLoading();
+    if (_loading) return const AppLoading(label: 'Loading your day');
     if (_failure != null) {
       return AppError(message: _failure!.message, onRetry: _load);
     }
@@ -119,91 +116,111 @@ class _FacultyDayScreenState extends State<FacultyDayScreen> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.all(RvmSpacing.md),
+        padding: const EdgeInsets.all(RvmSpacing.s5),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(RvmSpacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Indicators',
-                      style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: RvmSpacing.sm),
-                  _row('Sessions today', '${day.sessionsToday}'),
-                  _row('Marked today',
-                      '${day.markedToday} (${day.todayPercentage}%)'),
-                  _row('This month',
-                      '${day.monthMarked}/${day.monthExpected} (${day.monthPercentage}%)'),
-                  _row('Active students',
-                      '${day.activeStudents}/${day.totalStudents}'),
-                  _row('Sessions without attendance',
-                      '${day.sessionsWithoutAttendance}'),
-                  if (day.pendingRemarks > 0)
-                    _row('Remarks still due', '${day.pendingRemarks}'),
-                ],
-              ),
+          TeamCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Indicators', style: RvmType.h3.copyWith(color: p.text)),
+                const SizedBox(height: RvmSpacing.sm),
+                TeamInfoRow(
+                    label: 'Sessions today', value: '${day.sessionsToday}'),
+                TeamInfoRow(
+                    label: 'Marked today',
+                    value: '${day.markedToday} (${day.todayPercentage}%)'),
+                TeamInfoRow(
+                    label: 'This month',
+                    value:
+                        '${day.monthMarked}/${day.monthExpected} (${day.monthPercentage}%)'),
+                TeamInfoRow(
+                    label: 'Active students',
+                    value: '${day.activeStudents}/${day.totalStudents}'),
+                TeamInfoRow(
+                    label: 'Sessions without attendance',
+                    value: '${day.sessionsWithoutAttendance}'),
+                if (day.pendingRemarks > 0)
+                  TeamInfoRow(
+                      label: 'Remarks still due',
+                      value: '${day.pendingRemarks}'),
+              ],
             ),
           ),
           const SizedBox(height: RvmSpacing.md),
-          Text('Sessions', style: Theme.of(context).textTheme.titleMedium),
+          TeamSectionHeader(title: 'Sessions'),
           const SizedBox(height: RvmSpacing.sm),
           if (day.sessions.isEmpty)
-            const Text('No sessions on this day.')
+            Text('No sessions on this day.',
+                style: RvmType.bodySm.copyWith(color: p.textMuted))
           else
             for (final s in day.sessions) ...[
-              Card(
-                child: ListTile(
-                  leading: Icon(s.marked ? Icons.check_circle : Icons.schedule,
-                      color: s.marked ? p.success : p.warning),
-                  title: Text(s.name),
-                  subtitle: Text([
-                    if (s.startTime != null)
-                      '${s.startTime}${s.endTime != null ? '–${s.endTime}' : ''}',
-                    if (s.locationName != null) s.locationName!,
-                    '${s.students} students',
-                    if (s.covered) 'covered',
-                  ].join(' · ')),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if ((_meetLinks[s.id] ?? s.meetLink ?? '').isNotEmpty)
-                        TextButton(
-                          onPressed: () async {
-                            final link = _meetLinks[s.id] ?? s.meetLink!;
-                            await launchUrl(Uri.parse(link),
-                                mode: LaunchMode.externalApplication);
-                          },
-                          child: const Text('Join'),
+              TeamCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        TeamIconBadge(
+                            icon: s.marked
+                                ? Icons.check_circle_rounded
+                                : Icons.schedule_rounded),
+                        const SizedBox(width: RvmSpacing.s3),
+                        Expanded(
+                          child: Text(s.name,
+                              style: RvmType.body.copyWith(
+                                  fontWeight: FontWeight.w700, color: p.text)),
                         ),
-                      IconButton(
-                        tooltip: 'Test marks',
-                        onPressed: () => context.push(
-                            '/work/batch/${s.id}/marks',
-                            extra: s.name),
-                        icon: const Icon(Icons.grade_outlined),
-                      ),
-                      Text(s.marked ? 'Marked' : 'Not marked',
-                          style: TextStyle(
-                              color: s.marked ? p.success : p.warning)),
-                    ],
-                  ),
+                      ],
+                    ),
+                    const SizedBox(height: RvmSpacing.xs),
+                    Text(
+                        [
+                          if (s.startTime != null)
+                            '${s.startTime}${s.endTime != null ? '–${s.endTime}' : ''}',
+                          if (s.locationName != null) s.locationName!,
+                          '${s.students} students',
+                          if (s.covered) 'covered',
+                        ].join(' · '),
+                        style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                    const SizedBox(height: RvmSpacing.s3),
+                    Wrap(
+                      spacing: RvmSpacing.sm,
+                      runSpacing: RvmSpacing.sm,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if ((_meetLinks[s.id] ?? s.meetLink ?? '').isNotEmpty)
+                          TeamTextButton(
+                            label: 'Join',
+                            size: TeamButtonSize.md,
+                            onPressed: () async {
+                              final link = _meetLinks[s.id] ?? s.meetLink!;
+                              await launchUrl(Uri.parse(link),
+                                  mode: LaunchMode.externalApplication);
+                            },
+                          ),
+                        TeamOutlineButton(
+                          label: 'Test marks',
+                          icon: Icons.grade_outlined,
+                          size: TeamButtonSize.md,
+                          onPressed: () => context
+                              .push('/work/batch/${s.id}/marks', extra: s.name),
+                        ),
+                        TeamPill(
+                          label: s.marked ? 'Marked' : 'Not marked',
+                          tone: s.marked
+                              ? TeamPillTone.success
+                              : TeamPillTone.warning,
+                          dense: true,
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: RvmSpacing.sm),
+              const SizedBox(height: RvmSpacing.s3),
             ],
         ],
       ),
     );
   }
-
-  Widget _row(String label, String value) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          children: [
-            Expanded(child: Text(label)),
-            Text(value, style: const TextStyle(fontWeight: FontWeight.w600)),
-          ],
-        ),
-      );
 }

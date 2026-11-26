@@ -10,6 +10,7 @@ import '../../app_feedback.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
 import 'bloc/absent_remark_bloc.dart';
 import 'bloc/mark_attendance_bloc.dart';
@@ -62,34 +63,31 @@ class MarkAttendanceScreen extends StatelessWidget {
           }
         },
         child: _RefreshOnReturn(
-          builder: (context) => Scaffold(
-            appBar: AppBar(
-              title: Text(_batchTitle(batchName)),
-              actions: [
-                IconButton(
-                  tooltip: 'Online attendance',
-                  onPressed: () => context.push(
-                      '/work/batch/$batchId/online-attendance'
-                      '${batchName == null ? '' : '?name=${Uri.encodeQueryComponent(batchName!)}'}'),
-                  icon: const Icon(Icons.video_camera_front_outlined),
+          builder: (context) => TeamScaffold(
+            title: _batchTitle(batchName),
+            actions: [
+              TeamHeaderAction(
+                icon: Icons.video_camera_front_outlined,
+                tooltip: 'Online attendance',
+                onPressed: () => context.push(
+                    '/work/batch/$batchId/online-attendance'
+                    '${batchName == null ? '' : '?name=${Uri.encodeQueryComponent(batchName!)}'}'),
+              ),
+              BlocBuilder<MarkAttendanceBloc, MarkAttendanceState>(
+                buildWhen: (a, b) => a.canEdit != b.canEdit,
+                builder: (context, state) => TeamHeaderAction(
+                  icon: Icons.done_all,
+                  tooltip: 'All present',
+                  // A header action keeps no disabled colour of its own: shown
+                  // locked, it is drawn in the shell-muted role.
+                  onPressed: state.canEdit
+                      ? () => context
+                          .read<MarkAttendanceBloc>()
+                          .add(const MarkAllPresent())
+                      : null,
                 ),
-                BlocBuilder<MarkAttendanceBloc, MarkAttendanceState>(
-                  buildWhen: (a, b) => a.canEdit != b.canEdit,
-                  builder: (context, state) => IconButton(
-                    tooltip: 'All present',
-                    // An app bar keeps no disabled colour of its own: shown
-                    // locked, the icon would be near-black on the shell.
-                    disabledColor: context.palette.shellMuted,
-                    onPressed: state.canEdit
-                        ? () => context
-                            .read<MarkAttendanceBloc>()
-                            .add(const MarkAllPresent())
-                        : null,
-                    icon: const Icon(Icons.done_all),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
             body: BlocBuilder<MarkAttendanceBloc, MarkAttendanceState>(
               builder: (context, state) {
                 if (state.status == LoadStatus.initial ||
@@ -180,98 +178,109 @@ class _Roster extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final p = context.palette;
     return Column(
       children: [
-        if (!state.canEdit)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Card(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: const Padding(
-                padding: EdgeInsets.all(12),
-                child: Text(
-                    'This day is already marked. The marks are locked; an absent student’s reason can still be updated.'),
-              ),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Row(
-            children: [
-              Text('${state.presentCount} of ${state.students.length} present',
-                  style: Theme.of(context).textTheme.bodyMedium),
-            ],
-          ),
-        ),
         Expanded(
           child: RefreshIndicator(
             onRefresh: () => _pullToRefresh(context),
-            child: ListView.builder(
+            child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              itemCount: state.students.length,
-              itemBuilder: (context, i) {
-                final s = state.students[i];
-                final present = state.present[s.id] ?? false;
-                final canRemark = s.isAbsent;
-                return CheckboxListTile(
-                  value: present,
-                  // A fee hold disables Present, never Absent (#57 item 1).
-                  onChanged: state.canEdit && (!s.feeHold || present)
-                      ? (_) => context
-                          .read<MarkAttendanceBloc>()
-                          .add(MarkToggled(s.id))
-                      : null,
-                  title: Row(
-                    children: [
-                      Expanded(child: Text(s.fullName ?? 'Student')),
-                      if (s.feeHold)
-                        TeamPill(
-                            label: 'Fee hold',
-                            tone: TeamPillTone.warning,
-                            dense: true),
-                    ],
+              padding: const EdgeInsets.fromLTRB(
+                  RvmSpacing.s5, RvmSpacing.s3, RvmSpacing.s5, RvmSpacing.s3),
+              children: [
+                if (!state.canEdit) ...[
+                  const TeamNotice(
+                    icon: Icons.lock_outline_rounded,
+                    tone: TeamPillTone.info,
+                    text:
+                        'This day is already marked. The marks are locked; an absent student’s reason can still be updated.',
                   ),
-                  subtitle: Text([
-                    if (s.admissionNumber != null) s.admissionNumber!,
-                    if (s.feeHold) 'Present is off until the fee is paid',
-                    if (s.isAbsent && (s.absentReason?.isNotEmpty ?? false))
-                      'reason: ${s.absentReason}',
-                  ].join(' · ')),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  secondary: canRemark
-                      ? IconButton(
-                          tooltip: 'Absent reason',
-                          icon: const Icon(Icons.edit_note_outlined),
-                          onPressed: () => _openRemark(context, s),
-                        )
-                      : null,
-                );
-              },
+                  const SizedBox(height: RvmSpacing.s3),
+                ],
+                Text(
+                    '${state.presentCount} of ${state.students.length} present',
+                    style: RvmType.body.copyWith(color: p.text)),
+                const SizedBox(height: RvmSpacing.xs),
+                for (final s in state.students) ...[
+                  Builder(builder: (context) {
+                    final present = state.present[s.id] ?? false;
+                    final canRemark = s.isAbsent;
+                    return TeamCard(
+                      tight: true,
+                      child: CheckboxListTile(
+                        value: present,
+                        // A fee hold disables Present, never Absent (#57 item 1).
+                        onChanged: state.canEdit && (!s.feeHold || present)
+                            ? (_) => context
+                                .read<MarkAttendanceBloc>()
+                                .add(MarkToggled(s.id))
+                            : null,
+                        contentPadding: EdgeInsets.zero,
+                        title: Wrap(
+                          spacing: RvmSpacing.sm,
+                          runSpacing: RvmSpacing.xs,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(s.fullName ?? 'Student',
+                                style: RvmType.body.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: p.text)),
+                            if (s.feeHold)
+                              TeamPill(
+                                  label: 'Fee hold',
+                                  tone: TeamPillTone.warning,
+                                  dense: true),
+                          ],
+                        ),
+                        subtitle: Text(
+                            [
+                              if (s.admissionNumber != null) s.admissionNumber!,
+                              if (s.feeHold)
+                                'Present is off until the fee is paid',
+                              if (s.isAbsent &&
+                                  (s.absentReason?.isNotEmpty ?? false))
+                                'reason: ${s.absentReason}',
+                            ].join(' · '),
+                            style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        secondary: canRemark
+                            ? IconButton(
+                                tooltip: 'Absent reason',
+                                icon: const Icon(Icons.edit_note_outlined),
+                                onPressed: () => _openRemark(context, s),
+                              )
+                            : null,
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: RvmSpacing.sm),
+                ],
+              ],
             ),
           ),
         ),
         Container(
           padding: EdgeInsets.fromLTRB(
-              16, 8, 16, 16 + MediaQuery.of(context).padding.bottom),
+              RvmSpacing.s5,
+              RvmSpacing.sm,
+              RvmSpacing.s5,
+              RvmSpacing.md + MediaQuery.of(context).padding.bottom),
           decoration: BoxDecoration(
-            color: scheme.surface,
-            border: Border(top: BorderSide(color: scheme.outlineVariant)),
+            color: p.surface,
+            border: Border(top: BorderSide(color: p.border)),
           ),
-          child: FilledButton.icon(
+          child: TeamFadeButton(
+            label: 'Save attendance',
+            icon: Icons.save_outlined,
+            block: true,
+            busy: state.writeStatus == WriteStatus.submitting,
             onPressed:
                 state.canEdit && state.writeStatus != WriteStatus.submitting
                     ? () => context
                         .read<MarkAttendanceBloc>()
                         .add(const MarkSubmitted())
                     : null,
-            icon: state.writeStatus == WriteStatus.submitting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.save_outlined),
-            label: const Text('Save attendance'),
           ),
         ),
       ],

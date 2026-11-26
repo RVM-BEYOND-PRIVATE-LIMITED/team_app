@@ -52,8 +52,7 @@ class _MarksScreenState extends State<MarksScreen> {
     });
     try {
       final roster = await getIt<EssRepository>().classRoster(
-          batchId: widget.batchId,
-          date: stage2Day(DateTime.now()));
+          batchId: widget.batchId, date: stage2Day(DateTime.now()));
       final tests = await stage2Repository().batchTests(widget.batchId);
       if (!mounted) return;
       setState(() {
@@ -79,44 +78,60 @@ class _MarksScreenState extends State<MarksScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    if (_loading) return const Scaffold(body: AppLoading());
+    final title = widget.batchName ?? 'Test marks';
+    if (_loading) {
+      return TeamScaffold(
+        title: title,
+        body: const AppLoading(label: 'Loading the roster'),
+      );
+    }
     if (_failure != null) {
-      return Scaffold(
-        appBar: AppBar(title: Text(widget.batchName ?? 'Test marks')),
+      return TeamScaffold(
+        title: title,
         body: stage2Failure(_failure, onRetry: _load),
       );
     }
-    return Scaffold(
-      backgroundColor: p.canvas,
-      appBar: AppBar(title: Text(widget.batchName ?? 'Test marks')),
+    return TeamScaffold(
+      title: title,
       body: ListView(
-        padding: const EdgeInsets.all(RvmSpacing.md),
+        padding: const EdgeInsets.all(RvmSpacing.s5),
         children: [
           TeamCard(
             child: Column(
               children: [
-                TextField(
-                  controller: _module,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(labelText: 'Module'),
+                TeamField(
+                  label: 'Module',
+                  child: TextField(
+                    controller: _module,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(),
+                  ),
                 ),
-                TextField(
-                  controller: _courseId,
-                  decoration: const InputDecoration(
-                      labelText: 'Course ID', helperText: 'From the batch'),
+                const SizedBox(height: RvmSpacing.s3),
+                TeamField(
+                  label: 'Course ID',
+                  child: TextField(
+                    controller: _courseId,
+                    decoration:
+                        const InputDecoration(helperText: 'From the batch'),
+                  ),
                 ),
-                TextField(
-                  controller: _max,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(labelText: 'Maximum marks'),
+                const SizedBox(height: RvmSpacing.s3),
+                TeamField(
+                  label: 'Maximum marks',
+                  child: TextField(
+                    controller: _max,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    decoration: const InputDecoration(),
+                  ),
                 ),
                 if (_tests.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.only(top: RvmSpacing.sm),
                     child: Text(
                         'Earlier tests: ${_tests.map((t) => '${t.moduleName} ${t.testDate}').join(', ')}',
-                        style: Theme.of(context).textTheme.bodySmall),
+                        style: RvmType.bodySm.copyWith(color: p.textMuted)),
                   ),
               ],
             ),
@@ -130,13 +145,15 @@ class _MarksScreenState extends State<MarksScreen> {
               next: i + 1 < _rows.length,
             ),
           if (_error != null) ...[
-            const SizedBox(height: 8),
-            Text(_error!, style: TextStyle(color: p.danger)),
+            const SizedBox(height: RvmSpacing.sm),
+            Text(_error!, style: RvmType.bodySm.copyWith(color: p.danger)),
           ],
           const SizedBox(height: RvmSpacing.lg),
-          FilledButton(
+          TeamFadeButton(
+            label: _saving ? 'Saving…' : 'Save all marks',
+            block: true,
+            busy: _saving,
             onPressed: _saving ? null : _save,
-            child: Text(_saving ? 'Saving…' : 'Save all marks'),
           ),
         ],
       ),
@@ -152,7 +169,8 @@ class _MarksScreenState extends State<MarksScreen> {
       return;
     }
     for (final row in _rows) {
-      if (!row.absent && (row.marks == null || row.marks! < 0 || row.marks! > max)) {
+      if (!row.absent &&
+          (row.marks == null || row.marks! < 0 || row.marks! > max)) {
         setState(() => _error = 'Each mark is from 0 to $max.');
         return;
       }
@@ -173,7 +191,10 @@ class _MarksScreenState extends State<MarksScreen> {
       if (mounted) {
         final low = [
           for (final row in _rows)
-            if (!row.absent && row.marks != null && max > 0 && row.marks! < max * 0.4)
+            if (!row.absent &&
+                row.marks != null &&
+                max > 0 &&
+                row.marks! < max * 0.4)
               row.name,
         ];
         if (low.isNotEmpty) {
@@ -193,8 +214,8 @@ class _MarksScreenState extends State<MarksScreen> {
           );
         }
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Marks saved.')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Marks saved.')));
         Navigator.of(context).pop();
       }
     } on Failure catch (failure) {
@@ -221,59 +242,58 @@ class _MarksRow extends StatelessWidget {
       !row.absent && row.marks != null && max > 0 && row.marks! < max * 0.4;
 
   @override
-  Widget build(BuildContext context) => TeamCard(
-        borderColor: _low ? Theme.of(context).colorScheme.error : null,
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(row.name,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleSmall
-                                ?.copyWith(fontWeight: FontWeight.w700)),
-                      ),
-                      if (_low) ...[
-                        const SizedBox(width: 6),
-                        TeamPill(
-                            label: 'Low score',
-                            tone: TeamPillTone.danger,
-                            dense: true),
-                      ],
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return TeamCard(
+      borderColor: _low ? p.danger : null,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(row.name,
+                          style: RvmType.body.copyWith(
+                              fontWeight: FontWeight.w700, color: p.text)),
+                    ),
+                    if (_low) ...[
+                      const SizedBox(width: RvmSpacing.sm),
+                      TeamPill(
+                          label: 'Low score',
+                          tone: TeamPillTone.danger,
+                          dense: true),
                     ],
-                  ),
-                  Text(row.admissionNumber,
-                      style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ),
+                  ],
+                ),
+                Text(row.admissionNumber,
+                    style: RvmType.bodySm.copyWith(color: p.textMuted)),
+              ],
             ),
-            Switch(
-              value: row.absent,
-              onChanged: (v) => onChanged(row.copyWith(
-                  absent: v,
-                  clearMarks: v)),
+          ),
+          Switch(
+            value: row.absent,
+            onChanged: (v) => onChanged(row.copyWith(absent: v, clearMarks: v)),
+          ),
+          SizedBox(
+            width: 84,
+            child: TextFormField(
+              key: ValueKey('marks-${row.studentId}'),
+              enabled: !row.absent,
+              initialValue: row.marks?.toString() ?? '',
+              keyboardType: TextInputType.number,
+              textInputAction:
+                  next ? TextInputAction.next : TextInputAction.done,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(hintText: 'Marks'),
+              onChanged: (v) => onChanged(
+                  row.copyWith(marks: v.isEmpty ? null : num.tryParse(v))),
             ),
-            SizedBox(
-              width: 84,
-              child: TextFormField(
-                key: ValueKey('marks-${row.studentId}'),
-                enabled: !row.absent,
-                initialValue: row.marks?.toString() ?? '',
-                keyboardType: TextInputType.number,
-                textInputAction:
-                    next ? TextInputAction.next : TextInputAction.done,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: const InputDecoration(hintText: 'Marks'),
-                onChanged: (v) => onChanged(
-                    row.copyWith(marks: v.isEmpty ? null : num.tryParse(v))),
-              ),
-            ),
-          ],
-        ),
-      );
+          ),
+        ],
+      ),
+    );
+  }
 }

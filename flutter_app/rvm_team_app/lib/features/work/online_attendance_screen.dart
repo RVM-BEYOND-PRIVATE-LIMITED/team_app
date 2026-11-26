@@ -18,8 +18,7 @@ class OnlineAttendanceScreen extends StatefulWidget {
   final String? batchName;
 
   @override
-  State<OnlineAttendanceScreen> createState() =>
-      _OnlineAttendanceScreenState();
+  State<OnlineAttendanceScreen> createState() => _OnlineAttendanceScreenState();
 }
 
 class _OnlineAttendanceScreenState extends State<OnlineAttendanceScreen> {
@@ -137,67 +136,84 @@ class _OnlineAttendanceScreenState extends State<OnlineAttendanceScreen> {
         ? 'Online attendance'
         : 'Online · ${widget.batchName}';
     if (_loading) {
-      return Scaffold(
-          appBar: AppBar(title: Text(title)), body: const AppLoading());
+      return TeamScaffold(
+          title: title, body: const AppLoading(label: 'Loading the Meet list'));
     }
     if (_failure != null) {
-      return Scaffold(
-        appBar: AppBar(title: Text(title)),
+      return TeamScaffold(
+        title: title,
         body: stage2Failure(_failure, onRetry: _load),
       );
     }
     final prefill = _prefill;
     if (prefill == null) {
-      return Scaffold(
-        appBar: AppBar(title: Text(title)),
+      return TeamScaffold(
+        title: title,
         body: stage2Empty('No online class is scheduled for this batch.'),
       );
     }
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
+    final p = context.palette;
+    return TeamScaffold(
+      title: title,
       body: ListView(
-        padding: const EdgeInsets.all(RvmSpacing.md),
+        padding: const EdgeInsets.all(RvmSpacing.s5),
         children: [
-          Text(
-              'Meet list for ${prefill.classDate}. Present is pre-filled when a student was online for half the class. Correct it before saving.'),
+          TeamNotice(
+            icon: Icons.video_camera_front_outlined,
+            tone: TeamPillTone.info,
+            text:
+                'Meet list for ${prefill.classDate}. Present is pre-filled when a student was online for half the class. Correct it before saving.',
+          ),
           const SizedBox(height: RvmSpacing.md),
-          for (final s in prefill.students)
+          for (final s in prefill.students) ...[
             TeamCard(
+              tight: true,
               child: SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 value: s.feeHold ? false : (_present[s.studentId] ?? false),
-                title: Text(s.name),
+                title: Text(s.name,
+                    style: RvmType.body
+                        .copyWith(fontWeight: FontWeight.w700, color: p.text)),
                 subtitle: Text(
                     '${(s.secondsOnline / 60).round()} min online'
-                    '${s.feeHold ? ' · Fee hold' : ''}'),
+                    '${s.feeHold ? ' · Fee hold' : ''}',
+                    style: RvmType.bodySm.copyWith(color: p.textMuted)),
                 onChanged: s.feeHold
                     ? null
                     : (v) => setState(() => _present[s.studentId] = v),
               ),
             ),
+            const SizedBox(height: RvmSpacing.sm),
+          ],
           if (prefill.unmatched.any((u) => (u.matchedTo ?? '').isEmpty)) ...[
-            const SizedBox(height: RvmSpacing.md),
-            Text('People not matched to the roster',
-                style: Theme.of(context).textTheme.titleMedium),
-            for (final u in prefill.unmatched
-                .where((u) => (u.matchedTo ?? '').isEmpty))
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(u.displayName),
-                subtitle: Text('${(u.seconds / 60).round()} min in Meet'),
-                trailing: TextButton(
-                    onPressed: () => _match(u),
-                    child: const Text('Match')),
-              ),
+            const SizedBox(height: RvmSpacing.sm),
+            TeamSectionHeader(title: 'People not matched to the roster'),
+            const SizedBox(height: RvmSpacing.xs),
+            TeamListCard(
+              rows: [
+                for (final u in prefill.unmatched
+                    .where((u) => (u.matchedTo ?? '').isEmpty))
+                  TeamListRow(
+                    title: u.displayName,
+                    subtitle: '${(u.seconds / 60).round()} min in Meet',
+                    trailing: TeamTextButton(
+                        label: 'Match',
+                        size: TeamButtonSize.md,
+                        onPressed: () => _match(u)),
+                  ),
+              ],
+            ),
           ],
           if (_error != null) ...[
-            const SizedBox(height: 8),
-            Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            const SizedBox(height: RvmSpacing.sm),
+            Text(_error!, style: RvmType.bodySm.copyWith(color: p.danger)),
           ],
           const SizedBox(height: RvmSpacing.lg),
-          FilledButton(
+          TeamFadeButton(
+            label: _saving ? 'Saving…' : 'Save online attendance',
+            block: true,
+            busy: _saving,
             onPressed: _saving ? null : _save,
-            child: Text(_saving ? 'Saving…' : 'Save online attendance'),
           ),
         ],
       ),

@@ -7,6 +7,7 @@ import '../../bloc/team_auth_bloc.dart';
 import '../../domain/models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
 
 /// The kit pill for an attendance percentage, against the 80 / 65 marks:
@@ -22,7 +23,7 @@ TeamPillTone attendanceHealthTone(double? pct) {
 }
 
 Color _healthColor(BuildContext context, double? pct) {
-    final p = context.palette;
+  final p = context.palette;
   if (pct == null) return Theme.of(context).colorScheme.onSurfaceVariant;
   if (pct >= 80) return p.success;
   if (pct >= 65) return p.warning;
@@ -38,8 +39,8 @@ class FacultyIndicatorsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final facultyId = context.read<TeamAuthBloc>().state.identity?.facultyId;
     if (facultyId == null || facultyId.isEmpty) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('My indicators')),
+      return TeamScaffold(
+        title: 'My indicators',
         body: const AppEmpty(
           message:
               'Your login is not linked to a faculty record, so there is no report to show.',
@@ -50,38 +51,35 @@ class FacultyIndicatorsScreen extends StatelessWidget {
     return BlocProvider(
       create: (_) => getIt<FacultyReportBloc>(param1: facultyId)
         ..add(const LoadRequested()),
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('My indicators'),
+      child: Builder(
+        builder: (context) => TeamScaffold(
+          title: 'My indicators',
           actions: [
-            Builder(
-              builder: (context) => IconButton(
-                tooltip: 'Refresh',
-                onPressed: () => context
-                    .read<FacultyReportBloc>()
-                    .add(const LoadRefreshed()),
-                icon: const Icon(Icons.refresh),
-              ),
+            TeamHeaderAction(
+              icon: Icons.refresh,
+              tooltip: 'Refresh',
+              onPressed: () =>
+                  context.read<FacultyReportBloc>().add(const LoadRefreshed()),
             ),
           ],
-        ),
-        body: BlocBuilder<FacultyReportBloc, LoadState<FacultyReport>>(
-          builder: (context, state) {
-            final data = state.data;
-            if (state.status == LoadStatus.initial ||
-                (state.status == LoadStatus.loading && data == null)) {
-              return const AppLoading();
-            }
-            if (state.status == LoadStatus.failure && data == null) {
-              return AppError(
-                  message: state.failure?.message ??
-                      'Could not load your indicators.',
-                  onRetry: () => context
-                      .read<FacultyReportBloc>()
-                      .add(const LoadRefreshed()));
-            }
-            return _body(context, data);
-          },
+          body: BlocBuilder<FacultyReportBloc, LoadState<FacultyReport>>(
+            builder: (context, state) {
+              final data = state.data;
+              if (state.status == LoadStatus.initial ||
+                  (state.status == LoadStatus.loading && data == null)) {
+                return const AppLoading(label: 'Loading your indicators');
+              }
+              if (state.status == LoadStatus.failure && data == null) {
+                return AppError(
+                    message: state.failure?.message ??
+                        'Could not load your indicators.',
+                    onRetry: () => context
+                        .read<FacultyReportBloc>()
+                        .add(const LoadRefreshed()));
+              }
+              return _body(context, data);
+            },
+          ),
         ),
       ),
     );
@@ -91,68 +89,56 @@ class FacultyIndicatorsScreen extends StatelessWidget {
     if (report == null) {
       return const AppEmpty(message: 'No attendance data for this month yet.');
     }
-    final scheme = Theme.of(context).colorScheme;
+    final p = context.palette;
     final pct = report.percentage;
     return RefreshIndicator(
       onRefresh: () async =>
           context.read<FacultyReportBloc>().add(const LoadRefreshed()),
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(RvmSpacing.s5),
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(RvmSpacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('My attendance health',
-                      style: Theme.of(context).textTheme.titleMedium),
-                  const SizedBox(height: RvmSpacing.sm),
-                  Text(pct == null ? '—' : '${pct.toStringAsFixed(1)}%',
-                      style:
-                          Theme.of(context).textTheme.headlineMedium?.copyWith(
-                                color: _healthColor(context, pct),
-                                fontWeight: FontWeight.w800,
-                              )),
-                  SizedBox(height: 4),
-                  Text('Target 80% · month to date',
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(color: scheme.onSurfaceVariant)),
-                  SizedBox(height: RvmSpacing.sm),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      TeamPill(
-                          label: '80%+', tone: attendanceHealthTone(80)),
-                      TeamPill(
-                          label: '65–79%', tone: attendanceHealthTone(65)),
-                      TeamPill(
-                          label: 'Below 65%', tone: attendanceHealthTone(0)),
-                    ],
-                  ),
-                  if (report.missingSessions > 0) ...[
-                    const SizedBox(height: RvmSpacing.sm),
-                    Chip(
-                      avatar: const Icon(Icons.error_outline, size: 16),
-                      label:
-                          Text('${report.missingSessions} sessions not marked'),
-                      backgroundColor: scheme.errorContainer,
-                      side: BorderSide.none,
-                    ),
+          TeamCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('My attendance health',
+                    style: RvmType.h3.copyWith(color: p.text)),
+                const SizedBox(height: RvmSpacing.sm),
+                Text(pct == null ? '—' : '${pct.toStringAsFixed(1)}%',
+                    style: RvmType.h2.copyWith(
+                      color: _healthColor(context, pct),
+                      fontWeight: FontWeight.w700,
+                    )),
+                const SizedBox(height: RvmSpacing.xs),
+                Text('Target 80% · month to date',
+                    style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                const SizedBox(height: RvmSpacing.sm),
+                Wrap(
+                  spacing: RvmSpacing.sm,
+                  runSpacing: RvmSpacing.xs,
+                  children: [
+                    TeamPill(label: '80%+', tone: attendanceHealthTone(80)),
+                    TeamPill(label: '65–79%', tone: attendanceHealthTone(65)),
+                    TeamPill(label: 'Below 65%', tone: attendanceHealthTone(0)),
                   ],
+                ),
+                if (report.missingSessions > 0) ...[
+                  const SizedBox(height: RvmSpacing.s3),
+                  TeamNotice(
+                    icon: Icons.error_outline_rounded,
+                    tone: TeamPillTone.warning,
+                    text: '${report.missingSessions} sessions not marked',
+                  ),
                 ],
-              ),
+              ],
             ),
           ),
           const SizedBox(height: RvmSpacing.md),
-          Text('Batches', style: Theme.of(context).textTheme.labelLarge),
+          TeamSectionHeader(title: 'Batches'),
           const SizedBox(height: RvmSpacing.xs),
           if (report.batches.isEmpty)
             const Padding(
-                padding: EdgeInsets.only(top: 12),
+                padding: EdgeInsets.only(top: RvmSpacing.s3),
                 child: AppEmpty(message: 'No batches this month.'))
           else
             for (final b in report.batches) _BatchRow(batch: b),
@@ -168,47 +154,40 @@ class _BatchRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final p = context.palette;
     final pct = batch.attendancePercentage;
-    return Card(
+    return TeamCard(
       // Keep the batch cards apart; the default Card margin is only 4 px and
       // they read as one block on the phone (KP, 26 Oct).
-      margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(RvmSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                    child: Text(batch.batchName,
-                        style: const TextStyle(fontWeight: FontWeight.w600))),
-                // The band shows as the key's pill (attendanceHealthTone).
-                TeamPill(
-                    label: pct == null ? '—' : '${pct.toStringAsFixed(1)}%',
-                    tone: attendanceHealthTone(pct)),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-                '${batch.markedSessions}/${batch.expectedSessions} sessions marked · ${batch.studentCount} students',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: scheme.onSurfaceVariant)),
-            if (!batch.isComplete)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                    '${batch.missingSessions} session(s) missing attendance',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: scheme.error)),
+      margin: const EdgeInsets.only(bottom: RvmSpacing.s3),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(batch.batchName,
+                    style: RvmType.body
+                        .copyWith(fontWeight: FontWeight.w700, color: p.text)),
               ),
-          ],
-        ),
+              // The band shows as the key's pill (attendanceHealthTone).
+              TeamPill(
+                  label: pct == null ? '—' : '${pct.toStringAsFixed(1)}%',
+                  tone: attendanceHealthTone(pct)),
+            ],
+          ),
+          const SizedBox(height: RvmSpacing.xs),
+          Text(
+              '${batch.markedSessions}/${batch.expectedSessions} sessions marked · ${batch.studentCount} students',
+              style: RvmType.bodySm.copyWith(color: p.textMuted)),
+          if (!batch.isComplete)
+            Padding(
+              padding: const EdgeInsets.only(top: RvmSpacing.xs),
+              child: Text(
+                  '${batch.missingSessions} session(s) missing attendance',
+                  style: RvmType.bodySm.copyWith(color: p.danger)),
+            ),
+        ],
       ),
     );
   }
