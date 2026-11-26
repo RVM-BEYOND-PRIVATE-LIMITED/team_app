@@ -1,4 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+
+/// Publish a feedback-visibility flag without marking a listening widget dirty
+/// in the middle of a build.
+///
+/// The shell mounts while the router is building its route, and its first load
+/// (or its dispose on sign-out) publishes these flags. The overlay that listens
+/// to them lives above the router, so a plain assignment there throws
+/// "setState() or markNeedsBuild() called during build". Defer to after the
+/// frame only while the framework is building; everywhere else keep the value
+/// immediate.
+void publishFeedbackFlag(ValueNotifier<bool> flag, bool value) {
+  if (flag.value == value) return;
+  if (SchedulerBinding.instance.schedulerPhase ==
+      SchedulerPhase.persistentCallbacks) {
+    SchedulerBinding.instance.addPostFrameCallback((_) => flag.value = value);
+    return;
+  }
+  flag.value = value;
+}
 
 /// True while a popup route (a dialog or a modal bottom sheet) is on screen.
 /// The floating Feedback tab hides behind such a route (#153).

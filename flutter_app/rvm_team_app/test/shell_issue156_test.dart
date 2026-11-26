@@ -24,7 +24,9 @@ import 'package:core_ui/core_ui.dart';
 import 'package:domain/domain.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:rvm_team_app/app_feedback.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
 import 'package:rvm_team_app/data/repositories/crm_repository.dart';
 import 'package:rvm_team_app/data/repositories/ess_repository.dart';
@@ -33,6 +35,8 @@ import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/domain/quiz_models.dart';
 import 'package:rvm_team_app/domain/team_stage2_models.dart';
+import 'package:rvm_team_app/features/feedback/feedback_overlay.dart';
+import 'package:rvm_team_app/features/feedback/feedback_visibility.dart';
 import 'package:rvm_team_app/features/shell/team_shell.dart';
 import 'package:rvm_team_app/injection.dart';
 import 'package:rvm_team_app/widgets/states.dart';
@@ -410,6 +414,32 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
       }
     }
+
+    testWidgets(
+        'mounting the shell does not mark the feedback overlay dirty '
+        'mid-build', (tester) async {
+      // Regression: after sign-in the shell mounts during the router's build
+      // and its first load published the feedback flags. The overlay listens
+      // above the router, so the plain ValueNotifier writes threw
+      // "setState() or markNeedsBuild() called during build".
+      feedbackSendEnabled.value = true;
+      addTearDown(() => feedbackSendEnabled.value = false);
+      home.signIn(AppRole.ceo);
+      final router = GoRouter(
+        navigatorKey: rootNavigatorKey,
+        routes: [GoRoute(path: '/', builder: (_, __) => const TeamShell())],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(home.wrap(MaterialApp.router(
+        theme: RvmTheme.light(),
+        routerConfig: router,
+        builder: (context, child) =>
+            FeedbackOverlay(router: router, child: child!),
+      )));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Checking your access…'), findsNothing);
+    });
 
     for (final dark in [false, true]) {
       testWidgets(

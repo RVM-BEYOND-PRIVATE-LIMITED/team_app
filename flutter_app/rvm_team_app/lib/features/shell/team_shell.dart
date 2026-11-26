@@ -78,7 +78,7 @@ class _TeamShellState extends State<TeamShell> {
   void dispose() {
     _lifecycle.dispose();
     _caps.close();
-    feedbackSendEnabled.value = false;
+    publishFeedbackFlag(feedbackSendEnabled, false);
     super.dispose();
   }
 
@@ -104,8 +104,8 @@ class _TeamShellState extends State<TeamShell> {
   }
 
   Future<void> _load() async {
-    feedbackShellBlocked.value = true;
-    feedbackSendEnabled.value = false;
+    publishFeedbackFlag(feedbackShellBlocked, true);
+    publishFeedbackFlag(feedbackSendEnabled, false);
     if (mounted) {
       setState(() {
         _loading = true;
@@ -117,9 +117,9 @@ class _TeamShellState extends State<TeamShell> {
       if (!mounted) return;
       if (result.data != null) {
         _caps.add(LoadSucceeded(result.data!));
-        feedbackSendEnabled.value = result.data!.feedbackSend;
+        publishFeedbackFlag(feedbackSendEnabled, result.data!.feedbackSend);
         setState(() => _loading = false);
-        feedbackShellBlocked.value = false;
+        publishFeedbackFlag(feedbackShellBlocked, false);
         _askModules(const TeamModulesLoadRequested());
         return;
       }
