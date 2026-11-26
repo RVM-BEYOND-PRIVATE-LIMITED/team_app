@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../auth/team_permissions.dart';
 import '../../router/module_routes.dart';
 import '../crm/crm_home_screen.dart';
+import '../crm/crm_module_access.dart';
 import '../social/social_screens.dart';
 import '../tasks/tasks_screen.dart';
 import '../home/home_screen.dart';
@@ -69,11 +70,12 @@ final List<TeamTabSpec> teamTabRegistry = [
   TeamTabSpec(id: 'home', visible: _everyone, tab: (_) => _homeTab()),
   // The Sales CRM takes the slot the hidden Inbox tab leaves free for a sales
   // sign-in (team_app #50 item 6, #51). Its router guard still decides: a
-  // module route that is not open falls back to /home.
+  // module route that is not open falls back to /home. Since #161 the server's
+  // module switch and `crm.enabled` decide, never AppRole.salesExecutive.
   TeamTabSpec(
     id: 'crm',
     moduleTab: true,
-    visible: (v) => v.canUseModule(TeamModule.crm),
+    visible: (v) => v.canUseModule(TeamModule.crm) && crmEntriesAllowed(),
     tab: (_) => const TeamTab(
       id: 'crm',
       label: 'CRM',

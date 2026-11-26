@@ -28,6 +28,17 @@ CrmRepository crmRepository() {
   return repository;
 }
 
+/// The exact words a `403 PERFORMANCE_RESTRICTED` shows (#161). The
+/// Performance screens (#163) show this and leave the screen; the hub never
+/// offers the entry unless `/crm/module` lists `performance`.
+const crmPerformanceRestrictedMessage =
+    'Performance is only for the sales lead the CEO has named.';
+
+/// True for the refusal the Performance screens map to
+/// [crmPerformanceRestrictedMessage].
+bool isCrmPerformanceRestricted(Failure? failure) =>
+    failure is ForbiddenFailure && failure.code == 'PERFORMANCE_RESTRICTED';
+
 /// The blocked screen for a CRM refusal, or a normal error with a retry.
 Widget crmFailure(
   Failure? failure, {

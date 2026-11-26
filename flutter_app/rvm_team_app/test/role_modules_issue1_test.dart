@@ -28,7 +28,6 @@ const _caps = EssCapabilities(
 );
 
 const _everyoneButModeration = {
-  TeamModule.crm,
   TeamModule.fees,
   TeamModule.ops,
   TeamModule.desk,
@@ -84,9 +83,13 @@ void main() {
     });
 
     test('Sales executive', () {
-      expect(modulesFor(AppRole.salesExecutive),
+      // The CRM is the server's switch (#161), not the role table.
+      expect(modulesFor(AppRole.salesExecutive), {TeamModule.tasks});
+      expect(workTilesFor(AppRole.salesExecutive), ['tasks']);
+      expect(modulesFor(AppRole.salesExecutive, granted: {TeamModule.crm}),
           {TeamModule.crm, TeamModule.tasks});
-      expect(workTilesFor(AppRole.salesExecutive), ['tasks', 'crm']);
+      expect(workTilesFor(AppRole.salesExecutive, granted: {TeamModule.crm}),
+          ['tasks', 'crm']);
     });
 
     test('HR', () {
@@ -135,8 +138,9 @@ void main() {
           'desk',
           'placement',
           'complaints',
-          'crm',
         ]);
+        expect(modulesFor(role, granted: {TeamModule.crm}),
+            {..._everyoneButModeration, TeamModule.crm});
       }
     });
 
@@ -147,63 +151,60 @@ void main() {
   });
 
   group('the tabs each role sees', () {
-    List<String> tabsFor(AppRole role, {bool attendance = false}) => [
-          for (final tab in teamTabsFor(
-              TeamViewer(role: role, attendance: attendance, caps: _caps)))
+    List<String> tabsFor(AppRole role,
+            {bool attendance = false, Set<TeamModule> granted = const {}}) =>
+        [
+          for (final tab in teamTabsFor(TeamViewer(
+              role: role,
+              attendance: attendance,
+              caps: _caps,
+              modules: granted)))
             tab.id,
         ];
 
-    test('the module tabs follow the table', () {
+    test('the module tabs follow the table and the server CRM switch', () {
       expect(tabsFor(AppRole.adminManager),
           ['home', 'inbox', 'tasks', 'wall', 'team', 'me']);
       expect(tabsFor(AppRole.salesExecutive),
+          ['home', 'tasks', 'wall', 'team', 'me']);
+      expect(tabsFor(AppRole.salesExecutive, granted: {TeamModule.crm}),
           ['home', 'crm', 'tasks', 'wall', 'team', 'me']);
       expect(tabsFor(AppRole.hr), ['home', 'tasks', 'wall', 'team', 'me']);
       expect(tabsFor(AppRole.hodPlacement),
           ['home', 'tasks', 'wall', 'team', 'me']);
       expect(tabsFor(AppRole.ceo),
+          ['home', 'inbox', 'tasks', 'social', 'wall', 'team', 'me']);
+      expect(tabsFor(AppRole.ceo, granted: {TeamModule.crm}),
           ['home', 'crm', 'inbox', 'tasks', 'social', 'wall', 'team', 'me']);
     });
 
-    test('a role the table does not name keeps its non-CRM server switches',
-        () {
+    test('a role the table does not name keeps its server switches', () {
       final viewer = TeamViewer(
           role: AppRole.faculty,
           caps: _caps,
           modules: {TeamModule.tasks, TeamModule.crm});
       expect([for (final tab in teamTabsFor(viewer)) tab.id],
-          ['home', 'inbox', 'tasks', 'wall', 'team', 'me']);
-      expect(viewer.canUseModule(TeamModule.crm), isFalse);
+          ['home', 'crm', 'inbox', 'tasks', 'wall', 'team', 'me']);
+      expect(viewer.canUseModule(TeamModule.crm), isTrue);
     });
 
-    test('CRM follows the role table and the CRM level, never a bare switch',
-        () {
-      for (final role in [
-        AppRole.faculty,
-        AppRole.hod,
-        AppRole.hr,
-        AppRole.hrExecutive,
-        AppRole.adminManager,
-        AppRole.hoo,
-        AppRole.hodPlacement,
-        AppRole.placementHead,
-      ]) {
+    test('CRM follows the server switch for every role, never a bare role', () {
+      // #161: the server's module switch (and /crm/module) decide, so a Team
+      // Lead, Branch Manager or Sales Head whose AppRole is not salesExecutive
+      // still gets the CRM when the Scheduler lists it.
+      for (final role in AppRole.values) {
         expect(modulesFor(role, granted: {TeamModule.crm}),
-            isNot(contains(TeamModule.crm)),
-            reason: '$role must not get CRM from a server switch alone');
+            contains(TeamModule.crm),
+            reason: '$role gets the CRM from the server switch');
+        expect(modulesFor(role), isNot(contains(TeamModule.crm)),
+            reason: '$role has no CRM without the server switch');
       }
-      for (final role in [
-        AppRole.salesExecutive,
-        AppRole.ceo,
-        AppRole.superAdmin
-      ]) {
-        expect(modulesFor(role), contains(TeamModule.crm), reason: '$role');
-      }
-      // A plain admin has no role-prescribed modules, but the CRM gives the
-      // Centre & Sales Head (an Admin login) a level. The server's module list
-      // is therefore enough for this one role.
-      expect(modulesFor(AppRole.admin, granted: {TeamModule.crm}),
-          contains(TeamModule.crm));
+      // An attendance-only punch token never gets it, even if a switch says
+      // so: the Scheduler refuses it on every CRM route.
+      expect(
+          modulesFor(AppRole.unknown,
+              attendance: true, granted: {TeamModule.crm}),
+          isNot(contains(TeamModule.crm)));
     });
   });
 

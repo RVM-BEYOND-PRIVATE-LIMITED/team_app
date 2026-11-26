@@ -9,6 +9,7 @@ import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
 import 'bloc/crm_blocs.dart';
+import 'crm_module_access.dart';
 import 'crm_quiz_screen.dart';
 import 'crm_shared.dart';
 
@@ -76,6 +77,14 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
   /// the server again, a pressed button stays pressed.
   final _blockKey = GlobalKey(debugLabel: 'crm-home-block');
   final _workKey = GlobalKey(debugLabel: 'crm-home-work');
+
+  @override
+  void initState() {
+    super.initState();
+    // The CRM opened: ask for its tab list again (#161), so an entry the
+    // server closed or opened since sign-in is right on this screen.
+    requestCrmModule();
+  }
 
   void _measuredBlock(double height) {
     final known = _blockHeight;

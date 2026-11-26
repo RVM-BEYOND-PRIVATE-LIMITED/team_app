@@ -6,11 +6,14 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rvm_team_app/bloc/connectivity_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
+import 'package:rvm_team_app/bloc/team_modules_bloc.dart';
 import 'package:rvm_team_app/domain/attendance_models.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/domain/models.dart';
+import 'package:rvm_team_app/domain/team_modules.dart';
 import 'package:rvm_team_app/features/attendance/bloc/punch_bloc.dart';
 import 'package:rvm_team_app/injection.dart';
+import 'package:rvm_team_app/router/module_routes.dart';
 
 class _MockTeamAuthBloc extends MockBloc<TeamAuthEvent, TeamAuthState>
     implements TeamAuthBloc {}
@@ -21,6 +24,19 @@ class _MockPunchBloc extends MockBloc<PunchEvent, PunchState>
 class _MockConnectivityBloc
     extends MockBloc<ConnectivityEvent, ConnectivityState>
     implements ConnectivityBloc {}
+
+/// The server's module answer, ready without an async round trip: a fixture
+/// signs in from `setUp` too, where an async load would never finish in the
+/// test's fake clock so the first shell frame would have no modules.
+class _FixedTeamModulesBloc extends TeamModulesBloc {
+  _FixedTeamModulesBloc() : super(() async => TeamModules.none);
+
+  TeamModules modules = TeamModules.none;
+
+  @override
+  TeamModulesState get state =>
+      TeamModulesState(status: TeamModulesStatus.ready, modules: modules);
+}
 
 const _caps = EssCapabilities(
   tabs: ['home', 'inbox', 'wall', 'team', 'me'],
@@ -117,13 +133,27 @@ class HomeFixture {
     await getIt.reset();
   }
 
-  /// Signs in as [role].
-  void signIn(AppRole role, {String name = '[Employee name]'}) =>
-      when(() => auth.state).thenReturn(TeamAuthState(
-        status: TeamAuthStatus.authenticated,
-        identity: StaffIdentity(
-            userId: 'u', role: role, username: name, locationName: '[Centre]'),
-      ));
+  /// Signs in as [role]. The Scheduler's module switch follows the role here:
+  /// the CRM is open for the sales sign-ins, the CEO and a Super Admin (as
+  /// production lists it), and closed for everyone else (#161).
+  void signIn(AppRole role, {String name = '[Employee name]'}) {
+    final crmOpen = role == AppRole.salesExecutive ||
+        role == AppRole.ceo ||
+        role == AppRole.superAdmin;
+    final modules =
+        crmOpen ? TeamModules({TeamModule.crm: false}) : TeamModules.none;
+    if (getIt.isRegistered<TeamModulesBloc>()) {
+      getIt.unregister<TeamModulesBloc>();
+    }
+    final moduleBloc = _FixedTeamModulesBloc()..modules = modules;
+    getIt.registerSingleton<TeamModulesBloc>(moduleBloc,
+        dispose: (bloc) => bloc.close());
+    when(() => auth.state).thenReturn(TeamAuthState(
+      status: TeamAuthStatus.authenticated,
+      identity: StaffIdentity(
+          userId: 'u', role: role, username: name, locationName: '[Centre]'),
+    ));
+  }
 
   /// [app] under the blocs Home reads.
   Widget wrap(Widget app) => MultiBlocProvider(

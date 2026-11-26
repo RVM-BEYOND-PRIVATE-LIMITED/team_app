@@ -91,16 +91,19 @@ class TeamPermissions {
 //
 //   Admin Manager, Head of Operations  fees, ops, desk, scorecards, complaints,
 //                                      tasks
-//   Sales executive                    CRM, tasks
+//   Sales executive                    tasks
 //   HR                                 complaints, tasks
 //   Head of Placement / placement team placement, tasks
 //   Marketing and editors              social, tasks (attendance-only too)
 //   Appointed community moderator      moderation, plus their own role's modules
 //   CEO, Super Admin                   everything except moderation (unless
 //                                      appointed a moderator)
+//
+// The Sales CRM is the one exception (#161): the server's own CRM switch and
+// level decide, so every role that the Scheduler opens `crm` for gets it (the
+// Team Lead, Branch Manager and Sales Head are not all AppRole.salesExecutive).
 
 const Set<TeamModule> _everythingButModeration = {
-  TeamModule.crm,
   TeamModule.fees,
   TeamModule.ops,
   TeamModule.desk,
@@ -121,7 +124,6 @@ const Set<TeamModule> _adminManagerModules = {
 };
 
 const Set<TeamModule> _salesModules = {
-  TeamModule.crm,
   TeamModule.tasks,
 };
 
@@ -155,27 +157,15 @@ Set<TeamModule>? prescribedTeamModules(AppRole role) => switch (role) {
       _ => null,
     };
 
-/// The Sales CRM is for the sales sign-ins, the CEO and Super Admin only
-/// (RVM App Plan 6.1; owner's module table). A Scheduler feature switch being
-/// on for someone else is not enough: the module stays invisible and its
-/// routes fall back to Home.
-bool canSeeCrm(AppRole role) => switch (role) {
-      AppRole.salesExecutive ||
-      AppRole.ceo ||
-      AppRole.superAdmin ||
-      AppRole.admin =>
-        true,
-      _ => false,
-    };
-
 /// The modules [role] may use. [granted] is the Scheduler's own list
 /// (`GET /api/me/features`); a role the table names ignores it except for
-/// Moderation, which only an appointed moderator has. A sign-in the table does
-/// not name (a teaching role, say) keeps its server-granted modules.
+/// Moderation (only an appointed moderator has it) and the CRM (#161: the
+/// server's switch and level decide, whatever the app role). A sign-in the
+/// table does not name (a teaching role, say) keeps its server-granted modules.
 ///
 /// An attendance-only sign-in has no portal role and the Scheduler refuses its
 /// punch token on the modules route, so it is treated as Marketing/Editors:
-/// Social and Tasks (issue 1).
+/// Social and Tasks (issue 1). It never gets the CRM.
 Set<TeamModule> accessibleTeamModules({
   required AppRole role,
   required bool attendance,
@@ -192,8 +182,11 @@ Set<TeamModule> accessibleTeamModules({
     // Moderation is never part of a role's own modules: only a person the
     // server appoints as a moderator gets it, in addition to their role's.
     if (granted.contains(TeamModule.moderation)) TeamModule.moderation,
+    // The CRM is the server's decision (#161). A named role's table does not
+    // open it by itself, and no app role may close it once the Scheduler's
+    // switch lists it for the person.
+    if (!attendance && granted.contains(TeamModule.crm)) TeamModule.crm,
   };
-  if (!canSeeCrm(role)) modules.remove(TeamModule.crm);
   return modules;
 }
 

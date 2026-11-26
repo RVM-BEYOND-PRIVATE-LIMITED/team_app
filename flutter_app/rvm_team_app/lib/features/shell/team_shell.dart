@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../app_crash.dart';
 import '../../auth/team_permissions.dart';
+import '../../bloc/crm_module_bloc.dart';
 import '../../bloc/team_auth_bloc.dart';
 import '../../bloc/team_modules_bloc.dart';
 import '../../data/repositories/ess_repository.dart';
@@ -69,8 +70,10 @@ class _TeamShellState extends State<TeamShell> {
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(
-        onShow: () => _askModules(const TeamModulesRefreshRequested()));
+    _lifecycle = AppLifecycleListener(onShow: () {
+      _askModules(const TeamModulesRefreshRequested());
+      _askCrmModule(const CrmModuleRefreshRequested());
+    });
     _load();
   }
 
@@ -103,6 +106,19 @@ class _TeamShellState extends State<TeamShell> {
     getIt<TeamModulesBloc>().add(event);
   }
 
+  /// Asks for the CRM tabs too (#161): after sign-in here, and again on
+  /// foreground. Same rule as the modules: never for an attendance-only
+  /// sign-in, and only when the graph has the bloc.
+  void _askCrmModule(CrmModuleEvent event) {
+    if (!mounted || !getIt.isRegistered<CrmModuleBloc>()) return;
+    final auth = context.read<TeamAuthBloc>().state;
+    if (auth.status != TeamAuthStatus.authenticated ||
+        auth.identity?.attendance == true) {
+      return;
+    }
+    getIt<CrmModuleBloc>().add(event);
+  }
+
   Future<void> _load() async {
     publishFeedbackFlag(feedbackShellBlocked, true);
     publishFeedbackFlag(feedbackSendEnabled, false);
@@ -121,6 +137,7 @@ class _TeamShellState extends State<TeamShell> {
         setState(() => _loading = false);
         publishFeedbackFlag(feedbackShellBlocked, false);
         _askModules(const TeamModulesLoadRequested());
+        _askCrmModule(const CrmModuleLoadRequested());
         return;
       }
       setState(() {

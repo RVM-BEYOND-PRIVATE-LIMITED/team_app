@@ -28,6 +28,13 @@ class CrmRepository with ConnectivityGuard {
     return _remote.setup();
   }
 
+  /// The person's CRM tabs (#161). A 404 means the module is off and throws
+  /// `NotFoundFailure`; `CrmModuleBloc` reads that as "no entries".
+  Future<CrmModule> module() async {
+    await ensureOnline();
+    return _remote.module();
+  }
+
   Future<CrmHome> home() async {
     await ensureOnline();
     return _remote.home();

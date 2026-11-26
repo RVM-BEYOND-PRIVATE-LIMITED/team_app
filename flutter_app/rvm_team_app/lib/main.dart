@@ -11,6 +11,7 @@ import 'app_bloc_observer.dart';
 import 'app_crash.dart';
 import 'app_feedback.dart';
 import 'bloc/connectivity_bloc.dart';
+import 'bloc/crm_module_bloc.dart';
 import 'bloc/team_auth_bloc.dart';
 import 'bloc/team_modules_bloc.dart';
 import 'data/notification_permission.dart';
@@ -203,6 +204,7 @@ class _TeamAppState extends State<TeamApp> {
             unawaited(_theme.load());
           } else if (state.status == TeamAuthStatus.unauthenticated) {
             unawaited(_theme.signOut());
+            getIt<CrmModuleBloc>().add(const CrmModuleCleared());
           }
         },
         // The router: its guards run again on every session change, and its

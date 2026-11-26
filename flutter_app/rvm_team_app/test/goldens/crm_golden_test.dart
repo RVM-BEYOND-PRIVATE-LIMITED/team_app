@@ -14,6 +14,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
 import 'package:rvm_team_app/data/repositories/crm_repository.dart';
 import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/domain/quiz_models.dart';
@@ -45,15 +46,6 @@ void main() {
     when(() => crm.quizCurrentSafe()).thenAnswer((_) async => (
           data: const QuizCurrent(round: QuizRound(id: 1, status: 'delivered')),
           failure: null,
-        ));
-    when(() => crm.me()).thenAnswer((_) async => const CrmMe(
-          userId: 'u',
-          name: '[Caller]',
-          level: 'team_leader',
-          capabilities: {},
-          allCampaigns: false,
-          onBreak: false,
-          openCallId: null,
         ));
     when(() => crm.lead(501)).thenAnswer((_) async => CrmLeadDetail.tryParse({
           'id': 501,
@@ -106,6 +98,17 @@ void main() {
 
   for (final dark in [false, true]) {
     testWidgets('crm_home, ${dark ? 'dark' : 'light'}', (tester) async {
+      // Registered in the test body: its answer runs in the test's zone, as
+      // the app's own load does (team_app #161).
+      getIt.registerSingleton<CrmModuleBloc>(
+          CrmModuleBloc(() async => const CrmModule(
+                enabled: true,
+                level: 'team_leader',
+                winbackVisible: true,
+                winbackCanManage: false,
+                tabs: ['quiz_me', 'quiz_results'],
+                defaultTab: 'dialer',
+              )));
       await expectScreenGolden(
         tester,
         'crm_home',

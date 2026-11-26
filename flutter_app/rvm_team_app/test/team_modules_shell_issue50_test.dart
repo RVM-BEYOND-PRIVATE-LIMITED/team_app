@@ -574,15 +574,19 @@ void main() {
       });
     }
 
-    testWidgets('a sales sign-in gets CRM and Tasks from the issue 1 rules',
+    testWidgets('the CRM tab follows the server module switch (#161)',
         (tester) async {
+      // No server switch: the role alone gives no CRM.
       await pumpShell(tester, role: AppRole.salesExecutive);
-      expect(find.text('CRM'), findsWidgets);
-      expect(find.text('Sales CRM'), findsWidgets);
+      expect(find.text('CRM'), findsNothing);
+      expect(find.text('Sales CRM'), findsNothing);
       expect(find.text('Tasks'), findsWidgets);
       await tester.pumpWidget(const SizedBox());
 
-      final modules = registerModules(() async => TeamModules.none);
+      // The Scheduler lists crm: the sales sign-in gets it, however the
+      // person's app role is named.
+      final modules =
+          registerModules(() async => TeamModules({TeamModule.crm: false}));
       await pumpShell(tester, role: AppRole.salesExecutive);
 
       expect(tester.takeException(), isNull);

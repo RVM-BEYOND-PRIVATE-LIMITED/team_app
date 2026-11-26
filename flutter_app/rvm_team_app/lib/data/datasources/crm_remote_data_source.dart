@@ -68,6 +68,14 @@ class CrmRemoteDataSource with DioExecutor {
         return CrmSetup.fromJson(_map(bodyOf(res)));
       });
 
+  /// The person's CRM tabs (#161). A 404 `NOT_FOUND` is the module off: the
+  /// caller hides the CRM entries and shows no error.
+  Future<CrmModule> module() => guard(() async {
+        final res = await _dio.get<Object?>('/crm/module', options: _options());
+        return CrmModule.tryParse(_map(bodyOf(res))) ??
+            (throw const ParseFailure());
+      });
+
   Future<CrmHome> home() => guard(() async {
         final res =
             await _dio.get<Object?>('/crm/dialer/home', options: _options());

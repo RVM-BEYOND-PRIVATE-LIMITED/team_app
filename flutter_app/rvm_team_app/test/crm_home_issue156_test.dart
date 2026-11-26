@@ -25,6 +25,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
 import 'package:rvm_team_app/data/repositories/crm_repository.dart';
 import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/domain/quiz_models.dart';
@@ -64,14 +65,13 @@ final _nextLead = CrmLeadDetail.tryParse({
 Finder _blockInPage() => find.descendant(
     of: find.byType(ListView), matching: find.text('Start calling'));
 
-const _me = CrmMe(
-  userId: 'u-test',
-  name: 'Test Caller',
-  level: 'counsellor',
-  capabilities: {},
-  allCampaigns: false,
-  onBreak: false,
-  openCallId: null,
+const _module = CrmModule(
+  enabled: true,
+  level: 'team_leader',
+  winbackVisible: true,
+  winbackCanManage: false,
+  tabs: ['quiz_me', 'quiz_results'],
+  defaultTab: 'dialer',
 );
 
 /// The CRM routes the screen opens, as plain pages saying where they are.
@@ -121,7 +121,6 @@ void main() {
         .thenAnswer((_) async => (data: _home(), failure: null));
     when(() => crm.quizCurrentSafe())
         .thenAnswer((_) async => (data: const QuizCurrent(), failure: null));
-    when(() => crm.me()).thenAnswer((_) async => _me);
     when(() => crm.setBreak(any())).thenAnswer(
         (invocation) async => invocation.positionalArguments.first as bool);
     getIt.registerSingleton<CrmRepository>(crm);
@@ -145,6 +144,11 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = text;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    // Registered in the test body: the load answer runs in the test's zone.
+    if (!getIt.isRegistered<CrmModuleBloc>()) {
+      getIt
+          .registerSingleton<CrmModuleBloc>(CrmModuleBloc(() async => _module));
+    }
     final router = _router(initial: initial, asTab: asTab);
     addTearDown(router.dispose);
     await tester.pumpWidget(MaterialApp.router(
@@ -337,15 +341,6 @@ void main() {
 
     testWidgets('a 390 x 844 phone: Start calling stays put on a scroll',
         (tester) async {
-      when(() => crm.me()).thenAnswer((_) async => const CrmMe(
-            userId: 'u-test',
-            name: 'Test Lead Caller',
-            level: 'team_leader',
-            capabilities: {},
-            allCampaigns: false,
-            onBreak: false,
-            openCallId: null,
-          ));
       // Large text and the quiz of the day: a work area taller than the
       // room under the block, which still fits its 40 %.
       when(() => crm.quizCurrentSafe()).thenAnswer((_) async => (
@@ -373,7 +368,6 @@ void main() {
       expect(_blockInPage(), findsNothing);
       verify(() => crm.homeSafe()).called(1);
       verify(() => crm.quizCurrentSafe()).called(1);
-      verify(() => crm.me()).called(1);
     });
   });
 

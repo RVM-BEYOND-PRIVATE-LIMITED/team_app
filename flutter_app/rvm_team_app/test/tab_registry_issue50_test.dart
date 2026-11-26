@@ -286,26 +286,33 @@ void main() {
     test('has no Inbox tab and gets CRM and Tasks', () {
       for (final caps
           in _capsCases.where((c) => c.tabs.isEmpty || c.tabs.length == 5)) {
-        final tabs =
-            teamTabsFor(TeamViewer(role: AppRole.salesExecutive, caps: caps));
+        final tabs = teamTabsFor(TeamViewer(
+            role: AppRole.salesExecutive,
+            caps: caps,
+            modules: const {TeamModule.crm}));
         expect([for (final t in tabs) t.label],
             ['Home', 'CRM', 'Tasks', 'Wall', 'My Team', 'Me']);
       }
     });
 
     test('Home has the CRM but no Interviews card or announcements', () {
-      expect(homeCardsFor(TeamViewer(role: AppRole.salesExecutive)), [
-        HomeCard.crm,
-        HomeCard.schedule,
-        HomeCard.offThisWeek,
-        HomeCard.quickActions,
-        HomeCard.workFromHome,
-      ]);
+      expect(
+          homeCardsFor(TeamViewer(
+              role: AppRole.salesExecutive, modules: const {TeamModule.crm})),
+          [
+            HomeCard.crm,
+            HomeCard.schedule,
+            HomeCard.offThisWeek,
+            HomeCard.quickActions,
+            HomeCard.workFromHome,
+          ]);
     });
 
     test('Me has a Work section with CRM and Tasks, and no Interviews', () {
-      final sections = meSectionsFor(
-          TeamViewer(role: AppRole.salesExecutive, caps: _caps()));
+      final sections = meSectionsFor(TeamViewer(
+          role: AppRole.salesExecutive,
+          caps: _caps(),
+          modules: const {TeamModule.crm}));
       expect([for (final s in sections) s.title],
           ['Me', 'Work', 'Account', 'Support']);
       final tiles = [for (final s in sections) ...s.tiles.map((t) => t.id)];
@@ -328,7 +335,8 @@ void main() {
     test('Work also shows HR tools when the ESS gives them', () {
       final sections = meSectionsFor(TeamViewer(
           role: AppRole.salesExecutive,
-          caps: _caps(hrScope: const ['documents'])));
+          caps: _caps(hrScope: const ['documents']),
+          modules: const {TeamModule.crm}));
       final work = sections.singleWhere((s) => s.title == 'Work');
       expect([for (final t in work.tiles) t.id], ['tasks', 'crm', 'hr-tools']);
     });

@@ -25,6 +25,7 @@ import '../features/crm/crm_disposition_screen.dart';
 import '../features/crm/crm_home_screen.dart';
 import '../features/crm/crm_lead_screen.dart';
 import '../features/crm/crm_leads_screen.dart';
+import '../features/crm/crm_next_screens.dart';
 import '../features/crm/crm_quiz_screen.dart';
 import '../features/design_preview/metrics_preview_screen.dart';
 import '../domain/crm_models.dart';
@@ -373,6 +374,20 @@ GoRouter createRouter(TeamAuthBloc authBloc,
       GoRoute(
           path: '/crm/quiz/results',
           builder: (_, state) => _screen(state, const CrmQuizResultsScreen(),
+              roster: secureRoster)),
+      // #161 shows these entries when /crm/module lists the tab; #163 adds
+      // the real Performance, Training and Skill test screens here.
+      GoRoute(
+          path: '/crm/performance',
+          builder: (_, state) => _screen(state, const CrmPerformanceScreen(),
+              roster: secureRoster)),
+      GoRoute(
+          path: '/crm/training',
+          builder: (_, state) =>
+              _screen(state, const CrmTrainingScreen(), roster: secureRoster)),
+      GoRoute(
+          path: '/crm/skill-tests',
+          builder: (_, state) => _screen(state, const CrmSkillTestsScreen(),
               roster: secureRoster)),
       GoRoute(
           path: '/work/batches', builder: (_, __) => const MyBatchesScreen()),

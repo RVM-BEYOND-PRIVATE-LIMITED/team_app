@@ -28,13 +28,16 @@ import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rvm_team_app/bloc/connectivity_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
+import 'package:rvm_team_app/bloc/team_modules_bloc.dart';
 import 'package:rvm_team_app/data/repositories/ess_repository.dart';
 import 'package:rvm_team_app/domain/attendance_models.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/domain/models.dart';
+import 'package:rvm_team_app/domain/team_modules.dart';
 import 'package:rvm_team_app/features/attendance/bloc/punch_bloc.dart';
 import 'package:rvm_team_app/features/home/home_screen.dart';
 import 'package:rvm_team_app/injection.dart';
+import 'package:rvm_team_app/router/module_routes.dart';
 import 'package:rvm_team_app/widgets/team_header.dart';
 import 'package:rvm_team_app/widgets/team_kit.dart';
 
@@ -245,6 +248,22 @@ void main() {
     await getIt.reset();
   });
 
+  /// The Scheduler's module switch for [role]: the CRM for the sales
+  /// sign-ins, the CEO and a Super Admin (#161).
+  Future<void> openModules(AppRole role) async {
+    if (getIt.isRegistered<TeamModulesBloc>()) return;
+    final crmOpen = role == AppRole.salesExecutive ||
+        role == AppRole.ceo ||
+        role == AppRole.superAdmin;
+    final modules = TeamModulesBloc(() async =>
+        crmOpen ? TeamModules({TeamModule.crm: false}) : TeamModules.none);
+    getIt.registerSingleton<TeamModulesBloc>(modules,
+        dispose: (bloc) => bloc.close());
+    modules.add(const TeamModulesLoadRequested());
+    await modules.stream
+        .firstWhere((state) => state.status == TeamModulesStatus.ready);
+  }
+
   Future<void> pumpHome(
     WidgetTester tester, {
     required AppRole role,
@@ -254,6 +273,7 @@ void main() {
     double keyboard = 0,
     bool settle = true,
   }) async {
+    await openModules(role);
     when(() => auth.state).thenReturn(TeamAuthState(
       status: TeamAuthStatus.authenticated,
       identity: StaffIdentity(
@@ -292,6 +312,7 @@ void main() {
   /// pages that say where they are; tall enough for every card.
   Future<GoRouter> pumpRouted(WidgetTester tester,
       {required AppRole role}) async {
+    await openModules(role);
     when(() => auth.state).thenReturn(TeamAuthState(
       status: TeamAuthStatus.authenticated,
       identity: StaffIdentity(

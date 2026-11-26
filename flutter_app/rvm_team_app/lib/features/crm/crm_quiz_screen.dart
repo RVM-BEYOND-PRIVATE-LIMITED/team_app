@@ -5,9 +5,11 @@ import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../bloc/crm_module_bloc.dart';
 import '../../domain/quiz_models.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
+import 'crm_module_access.dart';
 import 'crm_shared.dart';
 
 /// The widest a quiz row's end (a status, a percentage) may grow: about a
@@ -835,7 +837,67 @@ class _CrmQuizCardState extends State<CrmQuizCard> {
   }
 }
 
-/// "My quiz" and, for team leaders and above, the team results (#152).
+/// One row the CRM hub can show: only for a tab `GET /crm/module` lists.
+class CrmHubEntry {
+  const CrmHubEntry({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.route,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final String route;
+}
+
+/// The hub's tab entries (#161). A tab the server does not list has no row;
+/// `quiz_questions` has no app screen, so it is absent too. `dashboard` and
+/// `audit` (and any unknown tab) stay on the web.
+const Map<String, CrmHubEntry> crmHubEntries = {
+  'quiz_me': CrmHubEntry(
+    title: 'My quiz',
+    subtitle: 'Today, this week and your streak',
+    icon: Icons.quiz_outlined,
+    route: '/crm/quiz/me',
+  ),
+  'quiz_results': CrmHubEntry(
+    title: 'Quiz results',
+    subtitle: 'Your team, today and this week',
+    icon: Icons.leaderboard_outlined,
+    route: '/crm/quiz/results',
+  ),
+  'performance': CrmHubEntry(
+    title: 'Performance',
+    subtitle: 'Your numbers and one-on-ones',
+    icon: Icons.insights_outlined,
+    route: '/crm/performance',
+  ),
+  'training': CrmHubEntry(
+    title: 'Training',
+    subtitle: 'Your sessions and schedule',
+    icon: Icons.school_outlined,
+    route: '/crm/training',
+  ),
+  'skill_tests': CrmHubEntry(
+    title: 'Skill tests',
+    subtitle: 'Your tests and marks',
+    icon: Icons.fact_check_outlined,
+    route: '/crm/skill-tests',
+  ),
+};
+
+/// The CRM hub entries for [tabs], in the server's order.
+List<CrmHubEntry> crmHubEntriesFor(Iterable<String> tabs) => [
+      for (final tab in tabs)
+        if (crmHubEntries[tab] case final entry?) entry,
+    ];
+
+/// The CRM hub's rows: the quiz entries, Performance, Training and Skill
+/// tests, but only the tabs `GET /crm/module` lists for this person (#161).
+/// Never decides access from `CrmMe.level`; a 404 or `crm.enabled: false`
+/// removes every row with no error.
 class CrmQuizLinks extends StatefulWidget {
   const CrmQuizLinks({super.key});
 
@@ -844,21 +906,27 @@ class CrmQuizLinks extends StatefulWidget {
 }
 
 class _CrmQuizLinksState extends State<CrmQuizLinks> {
-  bool _canSeeResults = false;
+  CrmModuleState _module = const CrmModuleState();
+  StreamSubscription<CrmModuleState>? _subscription;
 
   @override
   void initState() {
     super.initState();
-    _loadLevel();
+    final bloc = crmModuleBlocOrNull();
+    if (bloc == null) return;
+    _module = bloc.state;
+    _subscription = bloc.stream.listen((state) {
+      if (mounted) setState(() => _module = state);
+    });
+    if (bloc.state.status == CrmModuleStatus.unknown) {
+      bloc.add(const CrmModuleLoadRequested());
+    }
   }
 
-  Future<void> _loadLevel() async {
-    try {
-      final me = await crmRepository().me();
-      if (mounted) {
-        setState(() => _canSeeResults = me.level != 'counsellor');
-      }
-    } catch (_) {}
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
   }
 
   /// CRM home's list rows (rvm-ds@1, team_app #156 step 15): the last
@@ -866,30 +934,26 @@ class _CrmQuizLinksState extends State<CrmQuizLinks> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final mine = TeamListRow(
-      icon: Icons.quiz_outlined,
-      title: 'My quiz',
-      subtitle: 'Today, this week and your streak',
-      onTap: () => context.push('/crm/quiz/me'),
-    );
+    final entries = _module.entriesAllowed
+        ? crmHubEntriesFor(_module.tabs)
+        : const <CrmHubEntry>[];
+    if (entries.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!_canSeeResults)
-          mine
-        else ...[
+        for (var i = 0; i < entries.length; i++)
           DecoratedBox(
-            decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: p.border))),
-            child: mine,
+            decoration: i == entries.length - 1
+                ? const BoxDecoration()
+                : BoxDecoration(
+                    border: Border(bottom: BorderSide(color: p.border))),
+            child: TeamListRow(
+              icon: entries[i].icon,
+              title: entries[i].title,
+              subtitle: entries[i].subtitle,
+              onTap: () => context.push(entries[i].route),
+            ),
           ),
-          TeamListRow(
-            icon: Icons.leaderboard_outlined,
-            title: 'Quiz results',
-            subtitle: 'Your team, today and this week',
-            onTap: () => context.push('/crm/quiz/results'),
-          ),
-        ],
       ],
     );
   }

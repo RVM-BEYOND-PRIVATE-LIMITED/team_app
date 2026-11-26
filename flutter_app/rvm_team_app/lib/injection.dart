@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 
 import 'bloc/connectivity_bloc.dart';
+import 'bloc/crm_module_bloc.dart';
 import 'bloc/forgot_password_bloc.dart';
 import 'auth/team_permissions.dart';
 import 'bloc/team_auth_bloc.dart';
@@ -242,7 +243,11 @@ void configureDependencies(AuthSession session) {
     // The router's module guard reads it (#50 items 5 and 7b); the shell
     // loads it, main.dart clears it on sign-out.
     ..registerLazySingleton<TeamModulesBloc>(
-        () => TeamModulesBloc(getIt<TeamModulesRepository>().modules));
+        () => TeamModulesBloc(getIt<TeamModulesRepository>().modules))
+    // The CRM's own tab list (#161): the shell's CRM tab and the CRM hub read
+    // the same answer. A 404 from /crm/module is the module off.
+    ..registerLazySingleton<CrmModuleBloc>(
+        () => CrmModuleBloc(getIt<CrmRepository>().module));
 
   // Feature blocs.
   getIt

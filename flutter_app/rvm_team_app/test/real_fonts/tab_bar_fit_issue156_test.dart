@@ -76,12 +76,13 @@ List<String> _lines(WidgetTester tester, String label) {
 
 void main() {
   final sets = {
-    'CEO': _tabsOf(AppRole.ceo),
+    // The Scheduler lists the CRM for these sign-ins (#161).
+    'CEO': _tabsOf(AppRole.ceo, modules: {TeamModule.crm}),
     'faculty': _tabsOf(AppRole.faculty),
     'faculty with Social': _tabsOf(AppRole.faculty, modules: {
       TeamModule.social,
     }),
-    'sales': _tabsOf(AppRole.salesExecutive),
+    'sales': _tabsOf(AppRole.salesExecutive, modules: {TeamModule.crm}),
   };
 
   test('the sets are the real ones', () {

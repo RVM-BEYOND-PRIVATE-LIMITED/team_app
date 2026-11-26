@@ -394,6 +394,101 @@ class CrmMe extends Equatable {
       [userId, name, level, capabilities, allCampaigns, onBreak, openCallId];
 }
 
+/// The CRM tabs the Sales page may list (contract 0.39.0, `SalesModule.tabs`).
+/// Management (`dashboard`) and the audit trail (`audit`) stay on the web; the
+/// parser keeps them but the app's hub has no entry for them.
+const Set<String> crmModuleTabNames = {
+  'dashboard',
+  'dialer',
+  'calendar',
+  'leads',
+  'live_calls',
+  'campaigns',
+  'uploads',
+  'reports',
+  'whatsapp',
+  'settings',
+  'quiz_me',
+  'quiz_questions',
+  'quiz_results',
+  'performance',
+  'training',
+  'skill_tests',
+  'audit',
+  'winback',
+};
+
+/// The person's CRM tab list, from `GET /api/crm/module` (team_app #161,
+/// contract 0.39.0 `SalesModule`). The server decides access: [enabled] is the
+/// CRM switch for this person, [tabs] is what the Sales page may show, and
+/// [level] is the CRM level (never used to decide access in the app).
+class CrmModule extends Equatable {
+  const CrmModule({
+    required this.enabled,
+    required this.level,
+    required this.winbackVisible,
+    required this.winbackCanManage,
+    required this.tabs,
+    required this.defaultTab,
+  });
+
+  final bool enabled;
+
+  /// `counsellor|team_leader|sales_manager|sales_hod|admin`, or null when the
+  /// CRM switch is closed for this person.
+  final String? level;
+  final bool winbackVisible;
+  final bool winbackCanManage;
+
+  /// The tabs in the server's order, with unknown names dropped.
+  final List<String> tabs;
+  final String? defaultTab;
+
+  bool hasTab(String tab) => tabs.contains(tab);
+
+  /// The reply, or null when it is not the documented `SalesModule`.
+  static CrmModule? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final crm = value['crm'];
+    final winback = value['winback'];
+    final tabs = value['tabs'];
+    if (crm is! Map || winback is! Map || tabs is! List) return null;
+    final enabled = crm['enabled'];
+    final level = crm['level'];
+    final visible = winback['visible'];
+    final canManage = winback['can_manage'];
+    if (enabled is! bool ||
+        (level != null && level is! String) ||
+        visible is! bool ||
+        canManage is! bool) {
+      return null;
+    }
+    return CrmModule(
+      enabled: enabled,
+      level: level as String?,
+      winbackVisible: visible,
+      winbackCanManage: canManage,
+      tabs: [
+        for (final tab in tabs)
+          if (tab is String && crmModuleTabNames.contains(tab)) tab,
+      ],
+      defaultTab: value['default_tab'] is String
+          ? value['default_tab'] as String
+          : null,
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+        enabled,
+        level,
+        winbackVisible,
+        winbackCanManage,
+        tabs,
+        defaultTab,
+      ];
+}
+
 class CrmOpenCall extends Equatable {
   const CrmOpenCall({
     required this.callId,

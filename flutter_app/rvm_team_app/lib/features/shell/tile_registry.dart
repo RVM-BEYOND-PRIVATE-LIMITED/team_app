@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../auth/team_permissions.dart';
 import '../../router/module_routes.dart';
 import '../../router/sensitive_routes.dart';
+import '../crm/crm_module_access.dart';
 
 // The Home cards and the Me tiles, each with the rule that decides who sees it
 // (team_app #50, item 6). The screens draw what these lists return, in order.
@@ -42,7 +43,8 @@ class HomeCardSpec {
 /// Scheduler reads, so they are for portal sign-ins only; the ESS cards work
 /// for everyone.
 final List<HomeCardSpec> homeCardRegistry = [
-  HomeCardSpec(HomeCard.crm, (v) => v.canUseModule(TeamModule.crm)),
+  HomeCardSpec(HomeCard.crm,
+      (v) => v.canUseModule(TeamModule.crm) && crmEntriesAllowed()),
   const HomeCardSpec(HomeCard.schedule, _everyone),
   const HomeCardSpec(HomeCard.offThisWeek, _everyone),
   HomeCardSpec(HomeCard.faculty, (v) => v.perms.canSeeFacultyWork),
@@ -257,7 +259,7 @@ final List<MeSectionSpec> meSectionRegistry = [
         title: 'Sales CRM',
         subtitle: 'Call leads and follow-ups',
         route: '/crm',
-        visible: (v) => v.canUseModule(TeamModule.crm)),
+        visible: (v) => v.canUseModule(TeamModule.crm) && crmEntriesAllowed()),
     MeTileSpec(
         id: 'batches',
         icon: Icons.menu_book_outlined,

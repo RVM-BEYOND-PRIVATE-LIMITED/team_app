@@ -1,0 +1,133 @@
+import 'package:core_network/core_network.dart';
+import 'package:equatable/equatable.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../domain/crm_models.dart';
+
+// ── events ──────────────────────────────────────────────────────────────
+sealed class CrmModuleEvent {
+  const CrmModuleEvent();
+}
+
+/// Ask for the CRM tab list: after sign-in, or when the CRM opens.
+class CrmModuleLoadRequested extends CrmModuleEvent {
+  const CrmModuleLoadRequested();
+}
+
+/// Ask again: the app has come back to the foreground, or the CRM reopened.
+/// Does nothing before the first ask of this sign-in.
+class CrmModuleRefreshRequested extends CrmModuleEvent {
+  const CrmModuleRefreshRequested();
+}
+
+/// Signed out, or the session ended: the CRM entries are not decided, and an
+/// answer still on its way for the old session is dropped.
+class CrmModuleCleared extends CrmModuleEvent {
+  const CrmModuleCleared();
+}
+
+// ── state ───────────────────────────────────────────────────────────────
+enum CrmModuleStatus {
+  /// Not asked in this session. The CRM entries keep their old visibility.
+  unknown,
+
+  /// A request is on its way. What was known stays until it answers.
+  loading,
+
+  /// Asked. [CrmModuleState.module] is the last answer, or null when the
+  /// module is off.
+  ready,
+}
+
+class CrmModuleState extends Equatable {
+  const CrmModuleState({
+    this.status = CrmModuleStatus.unknown,
+    this.module,
+    this.off = false,
+  });
+
+  final CrmModuleStatus status;
+  final CrmModule? module;
+
+  /// A 404 from `/crm/module`: the module is off for this person. Hide the
+  /// CRM entries; show no error.
+  final bool off;
+
+  /// True when the CRM entries may be shown. Unknown (not asked, or an ask
+  /// with no answer yet) leaves them as they were; a 200 with `crm.enabled`
+  /// false, or a 404, hides them.
+  bool get entriesAllowed {
+    if (off) return false;
+    final module = this.module;
+    return module == null || module.enabled;
+  }
+
+  List<String> get tabs => module?.tabs ?? const [];
+
+  @override
+  List<Object?> get props => [status, module, off];
+}
+
+// ── bloc ────────────────────────────────────────────────────────────────
+
+/// The CRM's own tabs from `GET /api/crm/module` (team_app #161). Kept once in
+/// the app graph so the shell's CRM tab and the CRM hub read the same answer.
+///
+/// The server decides: the app never reads `CrmMe.level` for access. A 404
+/// means the module is off ([CrmModuleState.off]) and hides the entries with
+/// no error. Any other failed ask keeps the last answer, so a brief network
+/// loss never removes a screen that is already on show.
+class CrmModuleBloc extends Bloc<CrmModuleEvent, CrmModuleState> {
+  CrmModuleBloc(this._load) : super(const CrmModuleState()) {
+    on<CrmModuleLoadRequested>((_, emit) => _ask(emit));
+    on<CrmModuleRefreshRequested>((_, emit) async {
+      if (state.status == CrmModuleStatus.unknown) return;
+      await _ask(emit);
+    });
+    on<CrmModuleCleared>((_, emit) {
+      _session++;
+      _asking = false;
+      emit(const CrmModuleState());
+    });
+  }
+
+  final Future<CrmModule> Function() _load;
+
+  /// Bumped on every sign-out, so an answer for an earlier session is dropped.
+  int _session = 0;
+  bool _asking = false;
+
+  Future<void> _ask(Emitter<CrmModuleState> emit) async {
+    if (_asking) return;
+    _asking = true;
+    final session = _session;
+    final previous = state;
+    emit(CrmModuleState(
+      status: CrmModuleStatus.loading,
+      module: previous.module,
+      off: previous.off,
+    ));
+    CrmModule? answer;
+    var off = false;
+    try {
+      answer = await _load();
+    } on NotFoundFailure {
+      // The module is off. A 404 from this route is the documented answer,
+      // not an error to show.
+      off = true;
+    } catch (_) {
+      answer = null;
+    }
+    if (session != _session) return;
+    _asking = false;
+    if (answer != null) {
+      emit(CrmModuleState(status: CrmModuleStatus.ready, module: answer));
+      return;
+    }
+    if (off) {
+      emit(const CrmModuleState(status: CrmModuleStatus.ready, off: true));
+      return;
+    }
+    emit(previous);
+  }
+}

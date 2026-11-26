@@ -10,15 +10,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rvm_team_app/bloc/connectivity_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
+import 'package:rvm_team_app/bloc/team_modules_bloc.dart';
 import 'package:rvm_team_app/data/repositories/auth_repository.dart';
 import 'package:rvm_team_app/data/repositories/ess_repository.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/domain/models.dart';
+import 'package:rvm_team_app/domain/team_modules.dart';
 import 'package:rvm_team_app/features/attendance/bloc/punch_bloc.dart';
 import 'package:rvm_team_app/features/home/home_screen.dart';
 import 'package:rvm_team_app/features/me/me_screen.dart';
 import 'package:rvm_team_app/features/shell/team_shell.dart';
 import 'package:rvm_team_app/injection.dart';
+import 'package:rvm_team_app/router/module_routes.dart';
 
 /// team_app #50, item 4: a sales_executive login is admitted, and the cards the
 /// Scheduler's sales workspace refuses (403 SALES_WORKSPACE_ONLY) are neither
@@ -127,6 +130,19 @@ void main() {
           status: TeamAuthStatus.authenticated, identity: _identity(role)));
 
   Future<void> pump(WidgetTester tester, Widget screen) async {
+    // The Scheduler's module switch: the CRM is open for the sales sign-in
+    // (and the CEO / Super Admin), and closed for the plain admin (#161).
+    final role = auth.state.identity?.role;
+    final crmOpen = role == AppRole.salesExecutive ||
+        role == AppRole.ceo ||
+        role == AppRole.superAdmin;
+    final modules = TeamModulesBloc(() async =>
+        crmOpen ? TeamModules({TeamModule.crm: false}) : TeamModules.none);
+    getIt.registerSingleton<TeamModulesBloc>(modules,
+        dispose: (bloc) => bloc.close());
+    modules.add(const TeamModulesLoadRequested());
+    await modules.stream
+        .firstWhere((state) => state.status == TeamModulesStatus.ready);
     tester.view.physicalSize = const Size(1080, 6000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -293,8 +309,8 @@ void main() {
         (tester) async {
       await pumpShell(tester, AppRole.salesExecutive);
       expect(tester.takeException(), isNull);
-      expect(tabLabels(tester),
-          ['Home', 'CRM', 'Tasks', 'Wall', 'My Team', 'Me']);
+      expect(
+          tabLabels(tester), ['Home', 'CRM', 'Tasks', 'Wall', 'My Team', 'Me']);
     });
 
     testWidgets('admin: Inbox and the everyone Tasks tab', (tester) async {
