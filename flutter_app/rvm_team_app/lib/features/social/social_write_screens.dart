@@ -19,6 +19,11 @@ String _hhmm(TimeOfDay t) =>
 TeamStage2Repository _repo() => stage2Repository();
 
 /// Marketing creates a card: title, kind, accounts, editor, brief, deadline.
+///
+/// rvm-ds@1, applied from the tokens (team_app #156, plan step 30): this
+/// screen has no kit drawing, so it is flagged "needs design". The kit's
+/// fields, list rows and the one orange fade ("Create card") carry the look;
+/// every label, handler and the request body stay as they were.
 class SocialCardFormScreen extends StatefulWidget {
   const SocialCardFormScreen({super.key});
   @override
@@ -96,81 +101,104 @@ class _SocialCardFormScreenState extends State<SocialCardFormScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('New card')),
-        body: FutureBuilder<List<SocialAccount>>(
-          future: _accounts,
-          builder: (context, snapshot) {
-            final accounts = snapshot.data ?? const <SocialAccount>[];
-            return ListView(
-              padding: const EdgeInsets.all(RvmSpacing.md),
-              children: [
-                TextField(
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Scaffold(
+      backgroundColor: p.bg,
+      appBar: AppBar(title: const Text('New card')),
+      body: FutureBuilder<List<SocialAccount>>(
+        future: _accounts,
+        builder: (context, snapshot) {
+          final accounts = snapshot.data ?? const <SocialAccount>[];
+          return ListView(
+            padding: const EdgeInsets.all(RvmSpacing.s5),
+            children: [
+              TeamField(
+                label: 'Title',
+                child: TextField(
                     controller: _title,
-                    decoration: const InputDecoration(labelText: 'Title')),
-                const SizedBox(height: RvmSpacing.md),
-                Text('Accounts', style: Theme.of(context).textTheme.titleSmall),
-                for (final account in accounts)
-                  CheckboxListTile(
-                    value: _accountIds.contains(account.id),
-                    title: Text('${account.brand} · ${account.name}'),
-                    subtitle: Text(account.handle),
-                    onChanged: (on) => setState(() {
-                      if (on == true) {
-                        _accountIds.add(account.id);
-                      } else {
-                        _accountIds.remove(account.id);
-                      }
-                    }),
-                  ),
+                    textCapitalization: TextCapitalization.sentences),
+              ),
+              const SizedBox(height: RvmSpacing.s3),
+              Text('Accounts', style: RvmType.h3.copyWith(color: p.text)),
+              if (accounts.isNotEmpty) ...[
                 const SizedBox(height: RvmSpacing.sm),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.person_outline),
-                  title: const Text('Editor'),
-                  subtitle: Text(_editor?.fullName ?? 'Not assigned'),
-                  trailing: const Icon(Icons.chevron_right),
+                TeamListCard(rows: [
+                  for (final account in accounts)
+                    TeamListRow(
+                      title: '${account.brand} · ${account.name}',
+                      subtitle: account.handle,
+                      leading: const TeamIconBadge(icon: Icons.public),
+                      trailing: Checkbox(
+                        value: _accountIds.contains(account.id),
+                        onChanged: (on) => setState(() {
+                          if (on == true) {
+                            _accountIds.add(account.id);
+                          } else {
+                            _accountIds.remove(account.id);
+                          }
+                        }),
+                      ),
+                      onTap: () => setState(() {
+                        if (_accountIds.contains(account.id)) {
+                          _accountIds.remove(account.id);
+                        } else {
+                          _accountIds.add(account.id);
+                        }
+                      }),
+                    ),
+                ]),
+              ],
+              const SizedBox(height: RvmSpacing.s3),
+              TeamListCard(rows: [
+                TeamListRow(
+                  title: 'Editor',
+                  subtitle: _editor?.fullName ?? 'Not assigned',
+                  icon: Icons.person_outline,
                   onTap: _pickEditor,
                 ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.event_outlined),
-                  title: const Text('Deadline'),
-                  subtitle: Text(_deadline == null ? 'None' : _isoDay(_deadline!)),
-                  trailing: const Icon(Icons.chevron_right),
+                TeamListRow(
+                  title: 'Deadline',
+                  subtitle: _deadline == null ? 'None' : _isoDay(_deadline!),
+                  icon: Icons.event_outlined,
                   onTap: _pickDeadline,
                 ),
-                const SizedBox(height: RvmSpacing.md),
-                TextField(
-                    controller: _hook,
-                    decoration: const InputDecoration(labelText: 'Hook')),
-                TextField(
-                    controller: _reference,
-                    decoration:
-                        const InputDecoration(labelText: 'Reference link')),
-                TextField(
-                    controller: _notes,
-                    minLines: 2,
-                    maxLines: 4,
-                    decoration: const InputDecoration(labelText: 'Notes')),
-                const SizedBox(height: RvmSpacing.lg),
-                FilledButton(
-                  onPressed: _saving ? null : _save,
-                  child: _saving
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2))
-                      : const Text('Create card'),
-                ),
-              ],
-            );
-          },
-        ),
-      );
+              ]),
+              const SizedBox(height: RvmSpacing.s3),
+              TeamField(
+                label: 'Hook',
+                child: TextField(controller: _hook),
+              ),
+              const SizedBox(height: RvmSpacing.s3),
+              TeamField(
+                label: 'Reference link',
+                child: TextField(controller: _reference),
+              ),
+              const SizedBox(height: RvmSpacing.s3),
+              TeamField(
+                label: 'Notes',
+                child: TextField(controller: _notes, minLines: 2, maxLines: 4),
+              ),
+              const SizedBox(height: RvmSpacing.lg),
+              TeamPrimaryButton(
+                label: 'Create card',
+                busy: _saving,
+                onPressed: _saving ? null : _save,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }
 
 /// Marketing books a shoot after checking when everyone tagged is free.
+///
+/// rvm-ds@1 from the tokens (team_app #156, plan step 30): no kit drawing,
+/// so flagged "needs design". The kit's fields and rows carry the form, the
+/// free slots stay the kit's chips and the one orange fade is "Book shoot".
+/// Every label, handler and the request body stay as they were.
 class ShootBookingScreen extends StatefulWidget {
   const ShootBookingScreen({super.key});
   @override
@@ -262,8 +290,9 @@ class _ShootBookingScreenState extends State<ShootBookingScreen> {
       await _repo().bookShoot({
         if (_title.text.trim().isNotEmpty) 'title': _title.text.trim(),
         'day': slot?.day.isNotEmpty == true ? slot!.day : _isoDay(_day),
-        'start_time':
-            slot?.startTime.isNotEmpty == true ? slot!.startTime : _hhmm(_start),
+        'start_time': slot?.startTime.isNotEmpty == true
+            ? slot!.startTime
+            : _hhmm(_start),
         'minutes': _minutes,
         'place': _place.text.trim(),
         'prepare': _prepare.text.trim(),
@@ -280,31 +309,46 @@ class _ShootBookingScreenState extends State<ShootBookingScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Book a shoot')),
-        body: ListView(
-          padding: const EdgeInsets.all(RvmSpacing.md),
-          children: [
-            TextField(
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Scaffold(
+      backgroundColor: p.bg,
+      appBar: AppBar(title: const Text('Book a shoot')),
+      body: ListView(
+        padding: const EdgeInsets.all(RvmSpacing.s5),
+        children: [
+          TeamField(
+            label: 'Title',
+            child: TextField(
                 controller: _title,
-                decoration: const InputDecoration(labelText: 'Title')),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.event_outlined),
-              title: const Text('Day'),
-              subtitle: Text(_isoDay(_day)),
+                textCapitalization: TextCapitalization.sentences),
+          ),
+          const SizedBox(height: RvmSpacing.s3),
+          TeamListCard(rows: [
+            TeamListRow(
+              title: 'Day',
+              subtitle: _isoDay(_day),
+              icon: Icons.event_outlined,
               onTap: _pickDay,
             ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.schedule_outlined),
-              title: const Text('Start'),
-              subtitle: Text(_hhmm(_start)),
+            TeamListRow(
+              title: 'Start',
+              subtitle: _hhmm(_start),
+              icon: Icons.schedule_outlined,
               onTap: _pickTime,
             ),
-            DropdownButtonFormField<int>(
+          ]),
+          const SizedBox(height: RvmSpacing.s3),
+          TeamField(
+            label: 'Length',
+            child: DropdownButtonFormField<int>(
               initialValue: _minutes,
-              decoration: const InputDecoration(labelText: 'Length'),
+              isExpanded: true,
+              icon: TeamField.dropdownIcon,
+              decoration: TeamField.dropdownDecoration,
+              style: RvmType.body.copyWith(color: p.text),
+              iconEnabledColor: p.textMuted,
+              borderRadius: BorderRadius.circular(RvmRadius.md),
               items: const [
                 DropdownMenuItem(value: 30, child: Text('30 minutes')),
                 DropdownMenuItem(value: 60, child: Text('1 hour')),
@@ -317,98 +361,118 @@ class _ShootBookingScreenState extends State<ShootBookingScreen> {
                 _picked = null;
               }),
             ),
-            TextField(
-                controller: _place,
-                decoration: const InputDecoration(labelText: 'Place')),
-            TextField(
-                controller: _prepare,
-                decoration: const InputDecoration(labelText: 'What to prepare')),
-            const SizedBox(height: RvmSpacing.md),
-            Row(
-              children: [
-                Expanded(
-                    child: Text('Tagged people',
-                        style: Theme.of(context).textTheme.titleSmall)),
-                TextButton.icon(
-                    onPressed: _addPerson,
-                    icon: const Icon(Icons.person_add_alt),
-                    label: const Text('Tag')),
-              ],
-            ),
-            for (final p in _people)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.person_outline),
-                title: Text(p.fullName),
-                trailing: IconButton(
-                    onPressed: () => setState(() {
-                          _people.remove(p);
-                          _slots = null;
-                          _picked = null;
-                        }),
-                    icon: const Icon(Icons.close)),
+          ),
+          const SizedBox(height: RvmSpacing.s3),
+          TeamField(
+            label: 'Place',
+            child: TextField(controller: _place),
+          ),
+          const SizedBox(height: RvmSpacing.s3),
+          TeamField(
+            label: 'What to prepare',
+            child: TextField(controller: _prepare),
+          ),
+          const SizedBox(height: RvmSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                  child: Text('Tagged people',
+                      style: RvmType.h3.copyWith(color: p.text))),
+              TeamTextButton(
+                label: 'Tag',
+                icon: Icons.person_add_alt,
+                size: TeamButtonSize.md,
+                onPressed: _addPerson,
               ),
-            const SizedBox(height: RvmSpacing.sm),
-            OutlinedButton.icon(
-                onPressed: _findSlots,
-                icon: const Icon(Icons.event_available_outlined),
-                label: const Text('Find a slot when all are free')),
-            FutureBuilder<List<FreeSlot>>(
-              future: _slots,
-              builder: (context, snapshot) {
-                if (_slots == null) return const SizedBox.shrink();
-                if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Padding(
-                      padding: EdgeInsets.all(12), child: AppLoading());
-                }
-                if (snapshot.hasError) {
-                  return Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: stage2Failure(
-                          snapshot.error is Failure
-                              ? snapshot.error as Failure
-                              : null,
-                          onRetry: _findSlots));
-                }
-                final slots = snapshot.data ?? const [];
-                if (slots.isEmpty) {
-                  return const Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: Text('No slot is free for everyone in the next 7 days.'));
-                }
-                return Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final slot in slots)
-                        ChoiceChip(
-                          selected: _picked == slot,
-                          label: Text('${slot.day} · ${slot.startTime}'),
-                          onSelected: (_) => setState(() => _picked = slot),
-                        ),
-                    ],
+            ],
+          ),
+          if (_people.isNotEmpty)
+            TeamListCard(rows: [
+              for (final person in _people)
+                TeamListRow(
+                  title: person.fullName,
+                  icon: Icons.person_outline,
+                  trailing: IconButton(
+                    tooltip: 'Remove',
+                    onPressed: () => setState(() {
+                      _people.remove(person);
+                      _slots = null;
+                      _picked = null;
+                    }),
+                    icon: const Icon(Icons.close),
                   ),
-                );
-              },
-            ),
-            const SizedBox(height: RvmSpacing.lg),
-            FilledButton(
-              onPressed: _saving ? null : _book,
-              child: _saving
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Book shoot'),
-            ),
-          ],
-        ),
-      );
+                ),
+            ]),
+          const SizedBox(height: RvmSpacing.s3),
+          TeamOutlineButton(
+            label: 'Find a slot when all are free',
+            icon: Icons.event_available_outlined,
+            block: true,
+            onPressed: _findSlots,
+          ),
+          FutureBuilder<List<FreeSlot>>(
+            future: _slots,
+            builder: (context, snapshot) {
+              if (_slots == null) return const SizedBox.shrink();
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: RvmSpacing.s3),
+                    child: AppLoading(label: 'Looking for a slot…'));
+              }
+              if (snapshot.hasError) {
+                return Padding(
+                    padding: const EdgeInsets.only(top: RvmSpacing.sm),
+                    child: stage2Failure(
+                        snapshot.error is Failure
+                            ? snapshot.error as Failure
+                            : null,
+                        onRetry: _findSlots));
+              }
+              final slots = snapshot.data ?? const [];
+              if (slots.isEmpty) {
+                return Padding(
+                    padding: const EdgeInsets.only(top: RvmSpacing.sm),
+                    child: Text(
+                        'No slot is free for everyone in the next 7 days.',
+                        style: RvmType.bodySm.copyWith(color: p.textMuted)));
+              }
+              return Padding(
+                padding: const EdgeInsets.only(top: RvmSpacing.sm),
+                child: Wrap(
+                  spacing: RvmSpacing.sm,
+                  runSpacing: RvmSpacing.sm,
+                  children: [
+                    for (final slot in slots)
+                      ChoiceChip(
+                        selected: _picked == slot,
+                        label: Text('${slot.day} · ${slot.startTime}'),
+                        onSelected: (_) => setState(() => _picked = slot),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: RvmSpacing.lg),
+          TeamPrimaryButton(
+            label: 'Book shoot',
+            busy: _saving,
+            onPressed: _saving ? null : _book,
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// Marketing edits the account list, so a new channel needs no code change.
+///
+/// rvm-ds@1 from the tokens (team_app #156, plan step 30): no kit drawing,
+/// so flagged "needs design". Each account is a kit list row with its
+/// switch, and the edit dialog is the kit's dark Save with a text Cancel.
+/// The edit dialog now owns its two fields' controllers and lets them go
+/// when it is gone: before, they were made for the dialog and never
+/// disposed, so every edit leaked them (the #6dfeda0 pattern).
 class SocialAccountsScreen extends StatefulWidget {
   const SocialAccountsScreen({super.key});
   @override
@@ -424,39 +488,25 @@ class _SocialAccountsScreenState extends State<SocialAccountsScreen> {
     _load();
   }
 
-  void _load() => setState(() => _future = _repo().socialAccounts());
+  void _load() => setState(() {
+        _future = _repo().socialAccounts();
+      });
 
   Future<void> _edit(SocialAccount account) async {
-    final name = TextEditingController(text: account.name);
-    final handle = TextEditingController(text: account.handle);
-    final saved = await showTeamDialog<bool>(
+    final edited = await showTeamDialog<({String name, String handle})>(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Edit account'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(
-              controller: name,
-              decoration: const InputDecoration(labelText: 'Name')),
-          TextField(
-              controller: handle,
-              decoration: const InputDecoration(labelText: 'Handle')),
-        ]),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('Save')),
-        ],
-      ),
+      builder: (_) =>
+          _EditAccountDialog(name: account.name, handle: account.handle),
     );
-    if (saved != true || !mounted) return;
+    if (edited == null || !mounted) return;
     try {
-      await _repo().updateAccount(account.id, {
-        'name': name.text.trim(),
-        'handle': handle.text.trim(),
-      }, key: 'account-${DateTime.now().microsecondsSinceEpoch}');
+      await _repo().updateAccount(
+          account.id,
+          {
+            'name': edited.name,
+            'handle': edited.handle,
+          },
+          key: 'account-${DateTime.now().microsecondsSinceEpoch}');
       _load();
     } on Failure catch (f) {
       if (mounted) {
@@ -480,40 +530,97 @@ class _SocialAccountsScreenState extends State<SocialAccountsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Social accounts')),
-        body: FutureBuilder<List<SocialAccount>>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const AppLoading();
-            }
-            if (snapshot.hasError) {
-              return stage2Failure(
-                  snapshot.error is Failure ? snapshot.error as Failure : null,
-                  onRetry: _load);
-            }
-            final accounts = snapshot.data ?? const [];
-            if (accounts.isEmpty) return stage2Empty('No accounts yet.');
-            return ListView(
-              padding: const EdgeInsets.all(RvmSpacing.md),
-              children: [
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Scaffold(
+      backgroundColor: p.bg,
+      appBar: AppBar(title: const Text('Social accounts')),
+      body: FutureBuilder<List<SocialAccount>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const AppLoading(label: 'Loading accounts…');
+          }
+          if (snapshot.hasError) {
+            return stage2Failure(
+                snapshot.error is Failure ? snapshot.error as Failure : null,
+                onRetry: _load);
+          }
+          final accounts = snapshot.data ?? const [];
+          if (accounts.isEmpty) return stage2Empty('No accounts yet.');
+          return ListView(
+            padding: const EdgeInsets.all(RvmSpacing.s5),
+            children: [
+              TeamListCard(rows: [
                 for (final a in accounts)
-                  TeamCard(
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text('${a.brand} · ${a.name}'),
-                      subtitle: Text('${a.platform} · ${a.handle}'),
-                      onTap: () => _edit(a),
-                      trailing: Switch(
-                        value: a.active,
-                        onChanged: (_) => _toggle(a),
-                      ),
+                  TeamListRow(
+                    title: '${a.brand} · ${a.name}',
+                    subtitle: '${a.platform} · ${a.handle}',
+                    leading: const TeamIconBadge(icon: Icons.public),
+                    trailing: Switch(
+                      value: a.active,
+                      onChanged: (_) => _toggle(a),
                     ),
+                    onTap: () => _edit(a),
                   ),
-              ],
-            );
-          },
+              ]),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// "Edit account": its name and handle, given back trimmed on Save (nothing
+/// on Cancel). The dialog owns the two fields' controllers and lets them go
+/// only once it is gone, so the closing fade still draws live fields.
+class _EditAccountDialog extends StatefulWidget {
+  const _EditAccountDialog({required this.name, required this.handle});
+
+  final String name;
+  final String handle;
+
+  @override
+  State<_EditAccountDialog> createState() => _EditAccountDialogState();
+}
+
+class _EditAccountDialogState extends State<_EditAccountDialog> {
+  late final _name = TextEditingController(text: widget.name);
+  late final _handle = TextEditingController(text: widget.handle);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _handle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Edit account'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TeamField(
+              label: 'Name',
+              child: TextField(
+                  controller: _name,
+                  textCapitalization: TextCapitalization.words),
+            ),
+            const SizedBox(height: RvmSpacing.s3),
+            TeamField(
+              label: 'Handle',
+              child: TextField(controller: _handle),
+            ),
+          ],
         ),
+        actions: [
+          TeamDialogActions(
+            confirmLabel: 'Save',
+            onConfirm: () => Navigator.of(context)
+                .pop((name: _name.text.trim(), handle: _handle.text.trim())),
+          ),
+        ],
       );
 }
