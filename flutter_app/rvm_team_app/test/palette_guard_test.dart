@@ -4,9 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Files that still keep a literal colour (rvm-ds@1 flip, team_app #156):
 ///  * the fixed-dark image cropper;
-///  * medal/celebration artwork that is the same in both themes;
-///  * the TEST SERVER ribbon;
-///  * the old warm tints the screen passes replace (plan steps 14-30).
+///  * medal/celebration artwork that is the same in both themes.
 ///
 /// The list only shrinks: a file leaves it once it has no literal left
 /// (wall_widgets, punch_screen, outcome_sheet and id_card_screen left at the
@@ -15,16 +13,14 @@ import 'package:flutter_test/flutter_test.dart';
 /// step 8; app_feedback at the toast, step 11; push_service at the brand
 /// assets, step 13, its notification tint now core_ui `RvmBrand`; the
 /// splash, restyled there, keeps to the palette; home_screen at the
-/// hand-drawn Home, step 14). Every other file must use
-/// `context.palette` or `ColorScheme`: no `RvmColors` (its legacy names hold
-/// light values that do not follow dark mode), no `Color(0x..)`,
-/// `Color.fromARGB/fromRGBO` or `Colors.*` other than `Colors.transparent`,
-/// and no `Theme.cardColor` (read the palette).
+/// hand-drawn Home, step 14; main and env_ribbon at the cleanup, step 31,
+/// both on palette roles). Every other file must use `context.palette` or
+/// `ColorScheme`: no `RvmColors`, no `Color(0x..)`, `Color.fromARGB/fromRGBO`
+/// or `Colors.*` other than `Colors.transparent`, and no `Theme.cardColor`
+/// (read the palette).
 const _allowList = {
   'lib/features/me/profile_screen.dart',
-  'lib/main.dart',
   'lib/widgets/badge_kit.dart',
-  'lib/widgets/env_ribbon.dart',
   'lib/widgets/image_crop_screen.dart',
 };
 

@@ -119,8 +119,6 @@ void main() {
   test('RvmColors: the names a call site still reads (build plan 2.2)', () {
     final light = RvmPalette.light;
     expect(RvmColors.clay, light.primary);
-    expect(RvmColors.danger, light.danger);
-    expect(RvmColors.white, const Color(0xFFFFFFFF));
     // The other apps' seeds are not part of the Team look.
     expect(RvmColors.studentSeed, const Color(0xFF1E5EFF));
     expect(RvmColors.staffSeed, const Color(0xFF0F766E));

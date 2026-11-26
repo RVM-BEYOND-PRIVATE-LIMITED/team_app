@@ -218,8 +218,8 @@ class _TeamAppState extends State<TeamApp> {
               debugShowCheckedModeBanner: false,
               // The switch in Me decides; while the server's theme switch is
               // closed ThemeCubit keeps themeMode at Light (#115/#121).
-              theme: RvmTheme.light(seed: RvmColors.clay),
-              darkTheme: RvmTheme.dark(seed: RvmColors.clay),
+              theme: RvmTheme.light(seed: RvmPalette.light.primary),
+              darkTheme: RvmTheme.dark(seed: RvmPalette.light.primary),
               themeMode: theme.mode,
               // The TEST SERVER ribbon (#60) is off unless
               // SHOW_ENV_RIBBON=true, and never shows against the live servers.

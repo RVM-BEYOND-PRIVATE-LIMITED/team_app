@@ -32,10 +32,10 @@ class EnvRibbon extends StatelessWidget {
     return Banner(
       message: label,
       location: BannerLocation.topEnd,
-      color: RvmColors.danger,
+      color: RvmPalette.light.danger,
       // Small enough for both words to sit inside the corner.
-      textStyle: const TextStyle(
-        color: RvmColors.white,
+      textStyle: TextStyle(
+        color: RvmPalette.light.onDanger,
         fontSize: 8.5,
         fontWeight: FontWeight.w800,
         height: 1.0,

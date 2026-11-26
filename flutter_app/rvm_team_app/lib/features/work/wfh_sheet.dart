@@ -6,6 +6,7 @@ import '../../app_feedback.dart';
 import '../../data/repositories/ess_repository.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
+import '../../widgets/states.dart';
 import '../../widgets/team_overlays.dart';
 
 /// The Home card's work-from-home flow (KP, 22 Oct 2026): HR enables selected
@@ -99,8 +100,7 @@ class _WfhSheetState extends State<_WfhSheet> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const SizedBox(
-                height: 140, child: Center(child: CircularProgressIndicator()));
+            return const AppLoading(label: 'Loading your WFH allowance');
           }
           if (snapshot.hasError) {
             final error = snapshot.error;

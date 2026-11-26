@@ -18,10 +18,6 @@ abstract final class RvmColors {
 
   static const studentSeed = Color(0xFF1E5EFF);
   static const staffSeed = Color(0xFF0F766E);
-
-  // The TEST SERVER ribbon's fixed colours.
-  static const white = Color(0xFFFFFFFF);
-  static const danger = RvmDsLight.danger;
 }
 
 /// The brand on the phone's own surfaces, outside the app's screens (team_app
