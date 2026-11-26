@@ -87,8 +87,8 @@ void main() {
 
   test('the guard sees every kind of raw colour', () {
     for (final line in [
-      "color: RvmColors.ironwood,",
-      "color: RvmColors.white,",
+      "color: RvmColors.clay,",
+      "color: RvmColors.studentSeed,",
       "color: const Color(0xFF7C7C7C),",
       "color: Color.fromARGB(255, 0, 0, 0),",
       "color: Color.fromRGBO(0, 0, 0, 1),",
