@@ -1,8 +1,8 @@
 // team_app #156, build plan step 14: the hand-drawn Home (kit team.home).
 //
 // - punch_button: the punch button's four looks in the #156 matrix: punch
-//   in (the orange fade with the glow), on duty (the dark pill with its
-//   clock), the cooldown (grey, its countdown) and busy.
+//   in (the green fade), on duty (the crimson fade with its clock), the
+//   cooldown (grey, its countdown) and busy.
 // - home_ceo, home_hod: the whole screen at 320 wide, light and dark: the
 //   hero, then the cards a CEO and a head of department see, in the
 //   registry's order. Fixed data with no clock running, so the images do not
@@ -22,14 +22,14 @@ void main() {
     final now = DateTime.now();
     final hourAgo = now.subtract(const Duration(hours: 1));
     return [
-      caption(context, 'punch in: the orange fade with the glow'),
+      caption(context, 'punch in: the green fade'),
       HomePunchButton(
           onDuty: false,
           busy: false,
           lastPunchAt: hourAgo,
           onDutySince: null,
           onPressed: () {}),
-      caption(context, 'on duty: the dark pill with the live clock'),
+      caption(context, 'on duty: the crimson fade with the live clock'),
       HomePunchButton(
           onDuty: true,
           busy: false,

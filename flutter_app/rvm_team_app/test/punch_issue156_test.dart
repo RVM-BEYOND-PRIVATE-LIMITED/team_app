@@ -10,9 +10,9 @@
 //   bar); a pull refreshes too and waits for the answer;
 // - the live clock in JetBrains Mono at the h2's size, ticking every
 //   second; the status pill's meaning; the phone and geofence pills;
-// - the punch button in the three looks Home's has (the orange fade with
-//   the glow, the dark pill with the on-duty clock, the grey with the
-//   cooldown countdown) and busy, each on a 320 x 568 phone at text x3 in
+// - the punch button in the three looks Home's has (the green fade for
+//   punch in, the crimson fade with the on-duty clock for punch out, the
+//   grey with the cooldown countdown) and busy, each on a 320 x 568 phone at text x3 in
 //   light and dark, inside the screen and its words inside the button;
 //   the closed day (grey, disabled) and the phone that may not punch (the
 //   outline pill whose press says why); a change of state pulses it;
@@ -166,11 +166,10 @@ PunchState _revokedPhone() => _day(
     );
 
 /// What the punch button paints and whether it can be pressed: the fade's
-/// opacity, its flat fill, its glow, its edge.
+/// opacity, its flat fill, its edge.
 ({
   double fade,
   Color flat,
-  List<BoxShadow> glow,
   bool enabled,
   BorderSide? edge
 }) _look(WidgetTester tester) {
@@ -189,8 +188,6 @@ PunchState _revokedPhone() => _day(
             find.descendant(of: under, matching: find.byType(AnimatedOpacity)))
         .opacity,
     flat: decorations.map((d) => d.color).whereType<Color>().single,
-    glow:
-        decorations.map((d) => d.boxShadow).whereType<List<BoxShadow>>().single,
     enabled: button.onPressed != null,
     // The outline's edge, drawn over the fill as a stadium's side.
     edge: tester
@@ -547,16 +544,15 @@ void main() {
       }
 
       testWidgets(
-          '$name, 320 px, text x3: punch in is the orange fade '
-          'with the glow', (tester) async {
+          '$name, 320 px, text x3: punch in is the green fade',
+          (tester) async {
         await pumpSmall(tester, _offDuty(), words: 'Punch In Now');
         final look = _look(tester);
         expect(look.fade, 1);
-        expect(look.flat, p.primaryFrom);
-        expect(look.glow, RvmShadow.glowPrimary);
+        expect(look.flat, p.whatsappFrom);
         expect(look.enabled, isTrue);
         expect(look.edge, isNull);
-        expect(_wordsColour(tester, 'Punch In Now'), p.onPrimary);
+        expect(_wordsColour(tester, 'Punch In Now'), p.onWhatsapp);
 
         await tester.tap(find.text('Punch In Now'));
         await tester.pump();
@@ -566,15 +562,14 @@ void main() {
       });
 
       testWidgets(
-          '$name, 320 px, text x3: on duty is the dark pill with '
+          '$name, 320 px, text x3: on duty is the crimson fade with '
           'the live clock', (tester) async {
         await pumpSmall(tester, _onDuty(), words: 'Punch Out Now');
         final look = _look(tester);
-        expect(look.fade, 0);
-        expect(look.flat, p.inverse);
-        expect(look.glow, isEmpty);
+        expect(look.fade, 1);
+        expect(look.flat, p.dangerFrom);
         expect(look.enabled, isTrue);
-        expect(_wordsColour(tester, 'Punch Out Now'), p.onInverse);
+        expect(_wordsColour(tester, 'Punch Out Now'), p.onDangerFade);
         // The on-duty clock is its own text beside the words.
         expect(find.text('28:00'), findsOneWidget);
 
@@ -592,7 +587,6 @@ void main() {
         final look = _look(tester);
         expect(look.fade, 0);
         expect(look.flat, p.surface2);
-        expect(look.glow, isEmpty);
         expect(look.enabled, isFalse);
         expect(find.textContaining('Punch Out in 2:5'), findsOneWidget);
         expect(
@@ -622,7 +616,6 @@ void main() {
         final look = _look(tester);
         expect(look.flat, p.surface2);
         expect(look.fade, 0);
-        expect(look.glow, isEmpty);
         expect(look.enabled, isFalse);
         expect(_wordsColour(tester, 'Punched out for today'), p.textMuted);
       });
@@ -636,7 +629,6 @@ void main() {
         expect(look.flat, p.surface);
         expect(look.edge?.color, p.border);
         expect(look.fade, 0);
-        expect(look.glow, isEmpty);
         expect(look.enabled, isTrue);
         expect(_wordsColour(tester, 'Punch unavailable'), p.text);
         // No on-duty clock while it cannot punch.

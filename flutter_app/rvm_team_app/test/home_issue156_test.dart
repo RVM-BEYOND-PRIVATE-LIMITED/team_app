@@ -3,8 +3,9 @@
 // What these pin: a pull on Home reloads every card's data and ends when
 // they have answered (it was `onRefresh: () async {}`); one bell serves the
 // hero and the collapsed bar (C01 + C02); the punch button's three looks
-// (the orange fade with the glow, the dark pill with the live clock, the
-// grey cooldown) and its pulse, which reduce motion turns off; the faculty
+// (the green fade for punch in, the crimson fade with the live clock for
+// punch out, the grey cooldown) and its pulse, which reduce motion turns
+// off; the faculty
 // card's two buttons side by side only when both fit; the loading
 // skeletons; and the whole screen on a 320 x 568 phone at text x3 in light
 // and dark with the keyboard up. home_punch_timer_test keeps the strings.
@@ -190,9 +191,8 @@ _MockPunchBloc _registerHome(_Reads reads,
 }
 
 /// The look a [HomePunchButton] asks for: the fade's opacity, the flat fill
-/// under it, the glow and whether it can be pressed.
-({double fade, Color flat, List<BoxShadow> glow, bool enabled}) _punchLook(
-    WidgetTester tester) {
+/// under it, and whether it can be pressed.
+({double fade, Color flat, bool enabled}) _punchLook(WidgetTester tester) {
   final under = find.byType(HomePunchButton);
   final decorations = tester
       .widgetList<AnimatedContainer>(
@@ -206,8 +206,6 @@ _MockPunchBloc _registerHome(_Reads reads,
             find.descendant(of: under, matching: find.byType(AnimatedOpacity)))
         .opacity,
     flat: decorations.map((d) => d.color).whereType<Color>().single,
-    glow:
-        decorations.map((d) => d.boxShadow).whereType<List<BoxShadow>>().single,
     enabled: tester
             .widget<FilledButton>(
                 find.descendant(of: under, matching: find.byType(FilledButton)))
@@ -570,30 +568,30 @@ void main() {
       final name = dark ? 'dark' : 'light';
       final hourAgo = DateTime.now().subtract(const Duration(hours: 1));
 
-      testWidgets('$name: punch in is the orange fade with the glow',
+      testWidgets('$name: punch in is the green fade',
           (tester) async {
         await pumpButton(tester, onDuty: false, last: hourAgo, dark: dark);
         final look = _punchLook(tester);
         expect(look.fade, 1);
-        expect(look.flat, p.primaryFrom);
-        expect(look.glow, RvmShadow.glowPrimary);
+        expect(look.flat, p.whatsappFrom);
         expect(look.enabled, isTrue);
         expect(find.text('Punch In'), findsOneWidget);
+        final words = tester.widget<Text>(find.text('Punch In')).style!;
+        expect(words.color, p.onWhatsapp);
       });
 
-      testWidgets('$name: on duty is the dark pill with the live clock',
+      testWidgets('$name: on duty is the crimson fade with the live clock',
           (tester) async {
         await pumpButton(tester, onDuty: true, last: hourAgo, dark: dark);
         final look = _punchLook(tester);
-        expect(look.fade, 0);
-        expect(look.flat, p.inverse);
-        expect(look.glow, isEmpty);
+        expect(look.fade, 1);
+        expect(look.flat, p.dangerFrom);
         expect(look.enabled, isTrue);
         expect(find.text('Punch Out'), findsOneWidget);
         // The clock is its own text beside the label.
         expect(find.text('28:00'), findsOneWidget);
         final words = tester.widget<Text>(find.text('Punch Out')).style!;
-        expect(words.color, p.onInverse);
+        expect(words.color, p.onDangerFade);
       });
 
       testWidgets('$name: the cooldown is the grey with its countdown',
@@ -603,7 +601,6 @@ void main() {
         final look = _punchLook(tester);
         expect(look.fade, 0);
         expect(look.flat, p.surface2);
-        expect(look.glow, isEmpty);
         expect(look.enabled, isFalse);
         expect(find.textContaining('Punch Out in 2:5'), findsOneWidget);
         final words =

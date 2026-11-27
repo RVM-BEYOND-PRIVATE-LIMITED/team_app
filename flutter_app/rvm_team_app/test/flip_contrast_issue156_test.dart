@@ -69,19 +69,19 @@ void main() {
 
     group('$theme: HomePunchButton', () {
       final now = DateTime.now();
-      // Plan step 14: punch in is the orange fade (its words are checked
-      // on both stops), on duty the dark pill, the cooldown the grey.
+      // KP's colours: punch in is the green fade and punch out the crimson
+      // fade (their words are checked on both stops), the cooldown grey.
       final states = {
         // label to find: (onDuty, lastPunchAt, what is painted under it)
         'Punch In': (
           false,
           now.subtract(const Duration(hours: 1)),
-          [p.primaryFrom, p.primaryTo]
+          [p.whatsappFrom, p.whatsappTo]
         ),
         'Punch Out': (
           true,
           now.subtract(const Duration(hours: 1)),
-          [p.inverse]
+          [p.dangerFrom, p.dangerTo]
         ),
         'Punch Out in': (true, now, [p.surface2]),
       };
@@ -106,8 +106,6 @@ void main() {
           expect(_punchFills(tester), fills);
           for (final fill in fills) {
             expect(_contrast(words, fill), greaterThanOrEqualTo(4.5));
-            // Green is WhatsApp-only (kit README "Colours").
-            expect(fill, isNot(p.whatsapp));
           }
         });
       }

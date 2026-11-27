@@ -63,15 +63,17 @@ Duration? punchCooldownLeft(PunchToday? today) {
 ///   -> Punch In again, and so on through the day.
 ///
 /// In rvm-ds@1 (#156 "Punch button in the new look"): punch in is the
-/// orange fade with the kit's glow (`glow-primary`), the one main action;
-/// on duty it is the dark pill (`.btn-dark`) with the live clock; the
-/// cooldown is the grey disabled pill (`.btn[disabled]`) with its
-/// countdown; busy is a spinner in the words' colour. The ready words are
-/// the caller's ([punchInLabel], [punchOutLabel]: Home's "Punch In" and
-/// "Punch Out", pinned by home_punch_timer_test; the Punch screen's "Punch
-/// In Now" and "Punch Out Now"); the countdown says "Punch In in 2:41" or
-/// "Punch Out in 2:41" on both, and the on-duty clock is its own text. The
-/// kit's "Punch out · 3h 12m" wording waits on the designer.
+/// green fade (the kit's WhatsApp-green stops) and on duty — about to punch
+/// out — it is the crimson fade (`.btn-danger`), so the colour says what the
+/// next tap does (KP: "green before punch in and red before punch out");
+/// both carry the live clock on duty. The cooldown is the grey disabled pill
+/// (`.btn[disabled]`) with its countdown; busy is a spinner in the words'
+/// colour. The ready words are the caller's ([punchInLabel],
+/// [punchOutLabel]: Home's "Punch In" and "Punch Out", pinned by
+/// home_punch_timer_test; the Punch screen's "Punch In Now" and "Punch Out
+/// Now"); the countdown says "Punch In in 2:41" or "Punch Out in 2:41" on
+/// both, and the on-duty clock is its own text. The kit's "Punch out · 3h
+/// 12m" wording waits on the designer.
 ///
 /// A [hold] (the Punch screen's closed day or a phone that may not punch)
 /// replaces the three looks with its own words and look, and no clock.
@@ -86,8 +88,8 @@ Duration? punchCooldownLeft(PunchToday? today) {
 /// server stays the authority: a press it refuses says so.
 ///
 /// Motion: a change of state pulses the button (1 -> 1.045 -> 1 in 640 ms)
-/// while the fill crossfades and the glow fades in or out over 320 ms on
-/// the kit easing; a press scales it to 0.97 (TeamPressScale). Under reduce
+/// while the fill crossfades over 320 ms on the kit easing; a press scales
+/// it to 0.97 (TeamPressScale). Under reduce
 /// motion it changes at once and does not pulse or scale. The clock ticks
 /// every second.
 class PunchButton extends StatefulWidget {
@@ -256,17 +258,20 @@ class _PunchButtonState extends State<PunchButton>
     final nextIsOut = widget.onDuty;
     final showDutyClock =
         hold == null && widget.onDuty && widget.onDutySince != null;
-    // Punch in: the fade (its flat fill under it is the fade's start, so an
-    // antialiased edge is a colour the words were checked on, 8.92:1). On
-    // duty: the dark pill. Cooling down, or a closed day: the grey. A phone
-    // that may not punch: the outline pill, with its 1 px edge.
-    final fade = hold == null && !cooling && !nextIsOut;
+    // Punch in: the green fade (KP), its flat fill under it the fade's
+    // start so an antialiased edge is a colour the words were checked on.
+    // On duty, about to punch out: the crimson fade, whose words are checked
+    // on both stops (onDangerFade). Cooling down, or a closed day: the grey.
+    // A phone that may not punch: the outline pill, with its 1 px edge.
+    final gradient = hold != null || cooling
+        ? null
+        : (nextIsOut ? p.dangerGradient : p.whatsappGradient);
     final (Color flat, Color content, Color? edge) = switch (hold) {
       PunchHold(pressable: true) => (p.surface, p.text, p.border),
       PunchHold() => (p.surface2, p.textMuted, null),
       null when cooling => (p.surface2, p.textMuted, null),
-      null when nextIsOut => (p.inverse, p.onInverse, null),
-      null => (p.primaryFrom, p.onPrimary, null),
+      null when nextIsOut => (p.dangerFrom, p.onDangerFade, null),
+      null => (p.whatsappFrom, p.onWhatsapp, null),
     };
     final label = hold?.label ??
         (cooling
@@ -342,14 +347,16 @@ class _PunchButtonState extends State<PunchButton>
         // the fade buttons"); a keyboard focus draws a 2 px ring in the
         // words' colour instead. The dark, grey and outline pills keep
         // Material's.
-        splashFactory: fade ? NoSplash.splashFactory : null,
-        overlayColor: fade ? Colors.transparent : null,
+        splashFactory: gradient != null ? NoSplash.splashFactory : null,
+        overlayColor: gradient != null ? Colors.transparent : null,
         backgroundBuilder: (context, states, child) => _PunchFill(
           flat: flat,
-          fade: fade,
+          gradient: gradient,
           duration: change,
           edge: edge,
-          ring: fade && states.contains(WidgetState.focused) ? content : null,
+          ring: gradient != null && states.contains(WidgetState.focused)
+              ? content
+              : null,
           child: child!,
         ),
       ),
@@ -358,35 +365,22 @@ class _PunchButtonState extends State<PunchButton>
 
     return ScaleTransition(
       scale: reduced ? const AlwaysStoppedAnimation<double>(1) : _scale,
-      child: TeamPressScale(
-        statesController: _states,
-        child: AnimatedContainer(
-          duration: change,
-          curve: RvmMotion.curve,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(RvmRadius.full),
-            // The glow comes and goes with the fade (README rule 3: black,
-            // white and grey buttons are flat).
-            boxShadow: fade ? RvmShadow.glowPrimary : const <BoxShadow>[],
-          ),
-          child: button,
-        ),
-      ),
+      child: TeamPressScale(statesController: _states, child: button),
     );
   }
 }
 
 /// The punch button's fill under its words: the flat colour of its state
-/// (crossfading to the next one), the orange fade over it while the button
-/// is Punch In (fading in and out), the outline pill's 1 px [edge]
-/// (`.btn-outline`), and the focus ring on the fade. The edge is drawn here,
-/// over the fill: a ButtonStyle side is painted under the button's
-/// background (ButtonStyleButton's Material has `borderOnForeground:
-/// false`), where this fill would hide it.
+/// (crossfading to the next one), the green or crimson fade over it while
+/// the button is ready (fading in and out, and crossing from green to red),
+/// the outline pill's 1 px [edge] (`.btn-outline`), and the focus ring on
+/// the fade. The edge is drawn here, over the fill: a ButtonStyle side is
+/// painted under the button's background (ButtonStyleButton's Material has
+/// `borderOnForeground: false`), where this fill would hide it.
 class _PunchFill extends StatelessWidget {
   const _PunchFill({
     required this.flat,
-    required this.fade,
+    required this.gradient,
     required this.duration,
     required this.edge,
     required this.ring,
@@ -394,7 +388,7 @@ class _PunchFill extends StatelessWidget {
   });
 
   final Color flat;
-  final bool fade;
+  final Gradient? gradient;
   final Duration duration;
   final Color? edge;
   final Color? ring;
@@ -413,11 +407,17 @@ class _PunchFill extends StatelessWidget {
         ),
         Positioned.fill(
           child: AnimatedOpacity(
-            opacity: fade ? 1 : 0,
+            opacity: gradient == null ? 0 : 1,
             duration: duration,
             curve: RvmMotion.curve,
-            child: DecoratedBox(
-                decoration: BoxDecoration(gradient: p.primaryGradient)),
+            // The gradient itself animates, so a punch-in to punch-out
+            // change crosses green to crimson instead of swapping at once.
+            child: AnimatedContainer(
+              duration: duration,
+              curve: RvmMotion.curve,
+              decoration: BoxDecoration(
+                  gradient: gradient ?? p.whatsappGradient),
+            ),
           ),
         ),
         child,

@@ -21,8 +21,8 @@ import 'punch_button.dart';
 /// area in the kit's order, 20 from the edges and 16 apart:
 /// - the status card: the live clock in JetBrains Mono with "IST · SERVER
 ///   SYNCED" and the status pill, the day's headline (the h2), the shift
-///   and branch, the punch button in the three looks Home's has (the orange
-///   fade with the glow to punch in, the dark pill with the on-duty clock,
+///   and branch, the punch button in the three looks Home's has (the green
+///   fade to punch in, the crimson fade with the on-duty clock to punch out,
 ///   the grey with the cooldown countdown; C06, #156), then, on a phone that
 ///   may not punch, the reason and "Report this phone to HR" (C07), and the
 ///   phone and geofence statuses as kit pills;

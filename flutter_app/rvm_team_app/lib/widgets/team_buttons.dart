@@ -281,8 +281,7 @@ class _TeamPressScaleState extends State<TeamPressScale>
 /// `on-primary` words, 6.90:1 on the orange, 8.92:1 and 5.58:1 on the two
 /// stops). The ONE main action of a screen (README rule 1), with no ripple.
 ///
-/// [glow] adds the kit's `glow-primary` shadow under it (for the punch-in
-/// button, #156 "punch in = orange fade with glow"); the plain
+/// [glow] adds the kit's `glow-primary` shadow under it; the plain
 /// `.btn-primary` has none.
 class TeamFadeButton extends StatelessWidget {
   const TeamFadeButton({
