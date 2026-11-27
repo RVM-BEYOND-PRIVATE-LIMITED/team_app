@@ -243,13 +243,13 @@ class _MeBody extends StatelessWidget {
           ),
         ],
         const SizedBox(height: RvmSpacing.lg),
-        // C02, C07: the kit's danger-outline-lg.
+        // C02, C07: the kit's danger-outline-lg. It asks first: signing out
+        // cannot be undone without the User ID and password.
         TeamDangerOutlineButton(
           label: 'Sign out',
           icon: Icons.logout,
           block: true,
-          onPressed: () =>
-              context.read<TeamAuthBloc>().add(const TeamSignedOut()),
+          onPressed: () => _confirmSignOut(context),
         ),
         const SizedBox(height: RvmSpacing.md),
         // Which build is actually on the phone. Cable installs used to pick up
@@ -264,6 +264,27 @@ class _MeBody extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  Future<void> _confirmSignOut(BuildContext context) async {
+    final ok = await showTeamDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text(
+            'You will need your User ID and password to sign in again.'),
+        actions: [
+          TeamDialogActions(
+            confirmLabel: 'Sign out',
+            destructive: true,
+            onCancel: () => Navigator.pop(dialogContext, false),
+            onConfirm: () => Navigator.pop(dialogContext, true),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    context.read<TeamAuthBloc>().add(const TeamSignedOut());
   }
 
   Future<void> _sendTestCrash(BuildContext context) async {

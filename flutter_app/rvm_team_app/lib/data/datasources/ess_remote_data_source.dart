@@ -927,12 +927,39 @@ class EssRemoteDataSource with DioExecutor {
             if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
           }))['ticket'])));
 
-  Future<HelpdeskQueue> helpdeskQueue({String? status, String? category}) =>
-      guard(() async => HelpdeskQueue.fromJson(
-              _body(await _dio.get('/helpdesk/queue', queryParameters: {
-            if (status != null) 'status': status,
-            if (category != null) 'category': category,
-          }))));
+  /// The queue a role serves. A refusal is a value on the reply, not a thrown
+  /// [Failure]: a role the queue does not serve answers `403 HR_ACCESS_DENIED`,
+  /// and the screen shows its reason without the debugger stopping on the
+  /// throw.
+  Future<HelpdeskQueue> helpdeskQueue({String? status, String? category}) async {
+    try {
+      final res = await _dio.get<Object?>('/helpdesk/queue', queryParameters: {
+        if (status != null) 'status': status,
+        if (category != null) 'category': category,
+      });
+      final code = res.statusCode ?? 0;
+      if (code < 200 || code >= 300) {
+        return HelpdeskQueue(
+          tickets: const [],
+          categories: const [],
+          failure: responseFailure(res),
+        );
+      }
+      return HelpdeskQueue.fromJson(_body(res));
+    } on DioException catch (e) {
+      final failure = Failure.fromDio(e);
+      if (failure is UnauthorizedFailure) throw failure;
+      return HelpdeskQueue(
+          tickets: const [], categories: const [], failure: failure);
+    } on Failure catch (failure) {
+      if (failure is UnauthorizedFailure) rethrow;
+      return HelpdeskQueue(
+          tickets: const [], categories: const [], failure: failure);
+    } catch (_) {
+      return const HelpdeskQueue(
+          tickets: [], categories: [], failure: UnknownFailure());
+    }
+  }
 
   // ── 2C: documents, change requests, bank details, ID card ────────────────
 

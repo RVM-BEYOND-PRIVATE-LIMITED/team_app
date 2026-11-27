@@ -48,6 +48,7 @@ class _HelpdeskQueueScreenState extends State<HelpdeskQueueScreen> {
       if (!mounted) return;
       setState(() {
         _queue = queue;
+        _failure = queue.failure;
         _loading = false;
       });
     } on Failure catch (f) {
@@ -95,7 +96,8 @@ class _HelpdeskQueueScreenState extends State<HelpdeskQueueScreen> {
     if (_loading && _queue == null) {
       return const AppLoading(label: 'Loading the queue…');
     }
-    if (_failure != null && _queue == null) {
+    if (_failure != null &&
+        (_queue == null || _queue!.tickets.isEmpty)) {
       return AppError(message: _failure!.message, onRetry: _load);
     }
     final queue = _queue;

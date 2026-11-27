@@ -216,15 +216,38 @@ void main() {
     expect(pushed, ['/account/security']);
   });
 
-  testWidgets('Sign out sends the sign-out', (tester) async {
+  testWidgets('Sign out asks first, then sends the sign-out', (tester) async {
     await pumpMe(tester);
     await tester.scrollUntilVisible(signOut, 200,
         scrollable: find.byType(Scrollable).last);
     await tester.pumpAndSettle();
     await tester.tap(
         find.descendant(of: signOut, matching: find.byType(OutlinedButton)));
-    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('Sign out?'), findsOneWidget);
+    verifyNever(() => auth.add(any(that: isA<TeamSignedOut>())));
+
+    await tester.tap(find.descendant(
+        of: find.byType(AlertDialog), matching: find.text('Sign out')));
+    await tester.pumpAndSettle();
     verify(() => auth.add(any(that: isA<TeamSignedOut>()))).called(1);
+  });
+
+  testWidgets('Cancel keeps the user signed in', (tester) async {
+    await pumpMe(tester);
+    await tester.scrollUntilVisible(signOut, 200,
+        scrollable: find.byType(Scrollable).last);
+    await tester.pumpAndSettle();
+    await tester.tap(
+        find.descendant(of: signOut, matching: find.byType(OutlinedButton)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    verifyNever(() => auth.add(any(that: isA<TeamSignedOut>())));
   });
 
   testWidgets('attendance only: ATTENDANCE, the HR record\'s lines',

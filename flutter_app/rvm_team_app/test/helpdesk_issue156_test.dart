@@ -446,6 +446,25 @@ void main() {
           category: any(named: 'category'))).called(1);
     });
 
+    testWidgets('a role the queue does not serve: its reason, no throw',
+        (tester) async {
+      when(() => ess.helpdeskQueue(
+              status: any(named: 'status'),
+              category: any(named: 'category')))
+          .thenAnswer((_) async => const HelpdeskQueue(
+                tickets: [],
+                categories: [],
+                failure: ForbiddenFailure(
+                    'Only HR, the CEO and super admins can open this.',
+                    'HR_ACCESS_DENIED'),
+              ));
+      await pump(tester, const HelpdeskQueueScreen());
+      expect(tester.takeException(), isNull);
+      expect(find.text('Only HR, the CEO and super admins can open this.'),
+          findsOneWidget);
+      expect(find.text('The queue is empty.'), findsNothing);
+    });
+
     testWidgets('grey blocks, the error with Retry, empty', (tester) async {
       await pump(tester, const HelpdeskQueueScreen(), settle: false);
       expect(find.byType(AppLoading), findsOneWidget);

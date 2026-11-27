@@ -41,6 +41,22 @@ class _DnsFailOverrides extends HttpOverrides {
   HttpClient createHttpClient(SecurityContext? context) => _DnsFailClient();
 }
 
+int _storageLookups = 0;
+
+class _CountingDnsFailClient extends _DnsFailClient {
+  @override
+  Future<HttpClientRequest> getUrl(Uri url) {
+    _storageLookups++;
+    return super.getUrl(url);
+  }
+}
+
+class _CountingOverrides extends HttpOverrides {
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      _CountingDnsFailClient();
+}
+
 /// Regression for issues_image/issue22 (crash text from issue13).
 ///
 /// The live ESS signs profile photos from Supabase storage
@@ -100,6 +116,24 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('fallback'), findsOneWidget);
+  });
+
+  testWidgets('a Supabase photo link is never resolved', (tester) async {
+    // The live photo host fails DNS on staff phones (the Wall praise crash).
+    // The screen must not even attempt the lookup, so no SocketException is
+    // thrown into the debugger or the console.
+    HttpOverrides.global = _CountingOverrides();
+    _storageLookups = 0;
+    await tester.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: SafePhoto(url: _supabasePhoto, fallback: Text('fallback')),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(_storageLookups, 0);
+    expect(find.text('fallback'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('issue22 profile with failing Supabase photo shows R, no crash',

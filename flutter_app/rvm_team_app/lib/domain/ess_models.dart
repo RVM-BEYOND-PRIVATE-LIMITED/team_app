@@ -1,3 +1,4 @@
+import 'package:core_network/core_network.dart';
 import 'package:equatable/equatable.dart';
 
 /// Models for the Team RVM ESS backend (`team_app`, `/api/ess`), shaped by
@@ -3097,9 +3098,20 @@ class HelpdeskTicketDetail extends Equatable {
 }
 
 class HelpdeskQueue extends Equatable {
-  const HelpdeskQueue({required this.tickets, required this.categories});
+  const HelpdeskQueue({
+    required this.tickets,
+    required this.categories,
+    this.failure,
+  });
   final List<HelpdeskTicket> tickets;
   final List<HelpdeskCategory> categories;
+
+  /// A refusal the queue read came back as a value instead of an exception
+  /// (a `403 HR_ACCESS_DENIED` for a role the queue does not serve), so the
+  /// screen shows the reason without the debugger stopping on a thrown
+  /// [Failure].
+  final Failure? failure;
+
   factory HelpdeskQueue.fromJson(Map<String, dynamic> j) => HelpdeskQueue(
         tickets: _maps(j['tickets'])
             .map(HelpdeskTicket.fromJson)
@@ -3109,7 +3121,7 @@ class HelpdeskQueue extends Equatable {
             .toList(growable: false),
       );
   @override
-  List<Object?> get props => [tickets, categories];
+  List<Object?> get props => [tickets, categories, failure];
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

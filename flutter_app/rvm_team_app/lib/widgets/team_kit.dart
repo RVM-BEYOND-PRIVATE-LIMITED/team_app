@@ -125,11 +125,31 @@ class _SafePhotoState extends State<SafePhoto> {
       }
       return;
     }
+    // A signed Supabase storage link is not fetched: the live photo host is
+    // the one whose DNS lookup fails on staff phones ("Failed host lookup:
+    // '….supabase.co'", OS error 7, the #22 Wall praise crash). Resolving it
+    // throws inside dart:io even when the exception is caught, so the
+    // debugger still stops and the log shows the crash. The initial is shown
+    // instead; the ESS's own photo path sends a data URI, which is decoded
+    // above without touching the host.
+    if (_isSignedStorageUrl(url)) return;
     final bytes = await _fetchGuarded(url);
     if (bytes == null) return;
     if (_cache.length >= _maxCache) _cache.remove(_cache.keys.first);
     _cache[key] = bytes;
     if (mounted && token == _token) setState(() => _bytes = bytes);
+  }
+
+  /// True for the Supabase storage hosts the ESS signs photo links on. Their
+  /// DNS lookup is what fails on the staff phones; a URL on one is never
+  /// resolved here.
+  static bool _isSignedStorageUrl(String url) {
+    final host = Uri.tryParse(url)?.host ?? '';
+    if (host.isEmpty) return false;
+    return host == 'supabase.co' ||
+        host.endsWith('.supabase.co') ||
+        host == 'supabase.in' ||
+        host.endsWith('.supabase.in');
   }
 
   /// Fetches the bytes and can NEVER let an error escape (issues 22/23).
