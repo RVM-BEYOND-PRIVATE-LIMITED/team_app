@@ -740,6 +740,49 @@ void main() {
         await tester.pumpAndSettle();
       }
     });
+
+    testWidgets('two taps in the same frame open one sheet and never throw',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpTab(tester);
+      final centre = tester.getCenter(pill().first);
+      // No pump between the taps: both reach the tab before the sheet has
+      // painted, which is the fast double tap that crashed in the field.
+      await tester.tapAt(centre);
+      await tester.tapAt(centre);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Send feedback'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('after the sheet closes the tab opens it again',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpTab(tester);
+      await tester.tapAt(tester.getCenter(pill().first));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Send feedback'), findsNothing);
+
+      await tester.tapAt(tester.getCenter(pill().first));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Send feedback'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('a tap after the app is gone does not throw', (tester) async {
+      await pumpTab(tester);
+      // The subtree is removed while a tap is in flight; the overlay must
+      // let go of it without a null assertion.
+      final centre = tester.getCenter(pill().first);
+      await tester.tapAt(centre);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('the Appearance sheet', () {

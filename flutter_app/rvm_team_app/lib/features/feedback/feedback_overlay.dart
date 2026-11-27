@@ -11,6 +11,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import '../../app_crash.dart';
 import '../../app_feedback.dart';
 import '../../bloc/team_auth_bloc.dart';
 import '../../data/repositories/ess_repository.dart';
@@ -39,6 +40,12 @@ class FeedbackOverlay extends StatefulWidget {
 class _FeedbackOverlayState extends State<FeedbackOverlay> {
   static double? _savedTop;
   double? _top;
+
+  /// True from the tap that starts opening the sheet until it closes. It
+  /// stops a second tap (a fast double tap, or a tap just as the sheet
+  /// starts) from opening a second sheet or touching a navigator that is
+  /// mid-transition.
+  bool _opening = false;
 
   static const _hiddenRoutes = {
     '/splash',
@@ -80,7 +87,7 @@ class _FeedbackOverlayState extends State<FeedbackOverlay> {
               left: 0,
               top: top,
               child: _FeedbackTab(
-                onTap: _open,
+                onTap: _opening ? null : _open,
                 onDrag: (delta) {
                   setState(() {
                     _top = (top + delta).clamp(80.0, size.height - 150);
@@ -96,21 +103,43 @@ class _FeedbackOverlayState extends State<FeedbackOverlay> {
   }
 
   Future<void> _open() async {
+    if (_opening || !mounted) return;
     // The tab is built in MaterialApp.router's builder (main.dart), above
     // the router's Navigator, so a sheet opened from the tab's context
     // finds no Navigator ("Navigator operation requested with a context
     // that does not include a Navigator", found by the #156 tab test). The
     // sheet goes on the router's own navigator, which carries the app's
     // theme.
-    final navigator = widget.router.routerDelegate.navigatorKey.currentContext;
-    if (navigator == null) return;
-    await showTeamSheet<void>(
-      context: navigator,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => FeedbackSheet(router: widget.router),
-    );
+    //
+    // The Overlay's context is used, not the Navigator's key's context: it
+    // is always a descendant of the Navigator, so Navigator.of() cannot
+    // reach a null state in a release build (the null check crash reported
+    // from a tap on this tab). A router with no navigator (a disposed app,
+    // or a tap during teardown) simply does nothing.
+    final navigator = widget.router.routerDelegate.navigatorKey.currentState;
+    final sheetContext = navigator?.overlay?.context;
+    if (sheetContext == null) return;
+    _opening = true;
+    try {
+      await showTeamSheet<void>(
+        context: sheetContext,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (_) => FeedbackSheet(router: widget.router),
+      );
+    } catch (error, stack) {
+      // The tab must never take the app down. A route or navigator that is
+      // gone mid-transition is reported to Crashlytics and the tab returns
+      // to its normal state.
+      await CrashReporter.record(error, stack, reason: 'feedback:open');
+    } finally {
+      if (mounted) {
+        setState(() => _opening = false);
+      } else {
+        _opening = false;
+      }
+    }
   }
 }
 
@@ -137,7 +166,8 @@ class _FeedbackOverlayState extends State<FeedbackOverlay> {
 class _FeedbackTab extends StatefulWidget {
   const _FeedbackTab({required this.onTap, required this.onDrag});
 
-  final VoidCallback onTap;
+  /// Null while the sheet is opening, so a second tap does nothing.
+  final VoidCallback? onTap;
   final ValueChanged<double> onDrag;
 
   /// The drawn tab, which is also its touch area.
@@ -372,6 +402,7 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
   Widget build(BuildContext context) {
     final p = context.palette;
     final text = Theme.of(context).textTheme;
+    final error = _error;
     return Padding(
       padding: EdgeInsets.only(
         left: RvmSpacing.lg,
@@ -449,9 +480,9 @@ class _FeedbackSheetState extends State<FeedbackSheet> {
                 style: text.bodySmall?.copyWith(color: p.muted),
               ),
             ],
-            if (_error != null) ...[
+            if (error != null) ...[
               const SizedBox(height: RvmSpacing.sm),
-              Text(_error!, style: text.bodyMedium?.copyWith(color: p.danger)),
+              Text(error, style: text.bodyMedium?.copyWith(color: p.danger)),
             ],
             const SizedBox(height: RvmSpacing.md),
             TeamPrimaryButton(
