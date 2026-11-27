@@ -46,8 +46,10 @@ const _courseOtherOption = 'Other (type below)';
 /// rvm-ds@1 template pass (team_app #156, plan step 18; kit
 /// team.crm_disposition, 14 controls): the app bar "Call form" (also over
 /// the loading blocks and the error) with the form timer at its end, then
-/// the work area in the kit's order: the lead's name; "Did the call
-/// connect?" with the Connected / Not connected chips (C01, C02); when
+/// the work area in the kit's order: the lead card (KP's call-form review:
+/// the identity and context the web CRM shows, so the caller knows whom
+/// they are calling); "Did the call connect?" with the Connected / Not
+/// connected chips (C01, C02); when
 /// connected, the form stack Stage, Tag, Remark (C03 to C05), the script
 /// answers (C06 to C08) and the next follow-up as an outline button (C09)
 /// or the final-stage note; when not, Why not? (C10), the try-again chips
@@ -290,8 +292,11 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
             // `.body{padding:var(--space-5);gap:var(--space-4)}`.
             padding: const EdgeInsets.all(RvmSpacing.s5),
             children: [
-              // The lead (`.p.muted`), then the question.
-              TeamFitText(widget.lead.summary.name, style: muted),
+              // KP's call-form review: the caller must see whom they are
+              // calling. The card carries the web lead's context (identity,
+              // campaign, stage, owner and the filled details) above the form,
+              // instead of the name alone.
+              _CrmCallLeadCard(lead: widget.lead),
               const SizedBox(height: RvmSpacing.md),
               TeamFitText('Did the call connect?', style: muted),
               const SizedBox(height: RvmSpacing.md),
@@ -738,6 +743,10 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
   Future<void> _afterSaved(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     final router = GoRouter.of(context);
+    // The saved call changed the home counts and the caller's scores. The CRM
+    // home keeps its route (and its bloc) under this form, so tell it to reload
+    // at once instead of showing the pre-call numbers when it comes back.
+    crmRefreshBusOrNull()?.callSaved();
     if (!widget.autoDial) {
       router.go('/crm');
       return;
@@ -761,4 +770,163 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
   static String _mmss(Duration value) =>
       '${value.inMinutes.toString().padLeft(2, '0')}:'
       '${(value.inSeconds % 60).toString().padLeft(2, '0')}';
+}
+
+/// The lead's context above the call form (KP's call-form review): who the
+/// caller is talking to, with the same information the web CRM shows.
+///
+/// The name, masked number and alternate, campaign and source, the stage and
+/// tag, the owner, the queue status, the attempts, the next follow-up and the
+/// last contact, the latest remark, and every filled custom field. The number
+/// stays masked, as everywhere in the CRM; the real one only goes to the
+/// dialer from `startCrmCall`.
+class _CrmCallLeadCard extends StatelessWidget {
+  const _CrmCallLeadCard({required this.lead});
+
+  final CrmLeadDetail lead;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final summary = lead.summary;
+    final phones = [
+      summary.phoneMasked,
+      if (lead.altPhoneMasked != null && lead.altPhoneMasked!.isNotEmpty)
+        'Alt ${lead.altPhoneMasked}',
+    ].where((value) => value.isNotEmpty).join(' · ');
+    final campaign = [summary.campaignName, summary.source]
+        .where((value) => value.isNotEmpty)
+        .join(' · ');
+    final status = _statusLabel(summary.status);
+    final properties = [
+      for (final entry in lead.properties.entries)
+        if (entry.value.trim().isNotEmpty) entry,
+    ];
+    final remark = summary.latestRemark?.trim();
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TeamAvatar(name: summary.name, size: 44, twoInitials: true),
+              const SizedBox(width: RvmSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TeamFitText(summary.name,
+                        style: RvmType.h3.copyWith(color: p.text)),
+                    if (phones.isNotEmpty)
+                      TeamFitText(phones,
+                          style: RvmType.mono.copyWith(color: p.textMuted)),
+                    if (campaign.isNotEmpty)
+                      TeamFitText(campaign,
+                          style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: RvmSpacing.sm),
+          Wrap(
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.sm,
+            children: [
+              TeamPill(label: summary.stageName, tone: TeamPillTone.dark),
+              if (summary.tagName != null && summary.tagName!.isNotEmpty)
+                TeamPill(label: summary.tagName!),
+              if (summary.ownerName != null && summary.ownerName!.isNotEmpty)
+                TeamPill(label: 'Owner: ${summary.ownerName}'),
+              if (status != null) TeamPill(label: status),
+              if (summary.attempts > 0)
+                TeamPill(label: '${summary.attempts} attempts'),
+              if (lead.whatsappOptOut)
+                const TeamPill(
+                    label: 'WhatsApp opted out', tone: TeamPillTone.warning),
+            ],
+          ),
+          if (summary.nextFollowupAt != null) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            _factLine(
+              context,
+              icon: summary.overdue ? Icons.error_outline : Icons.schedule,
+              text: 'Follow-up ${crmWhen(summary.nextFollowupAt!)}',
+              danger: summary.overdue,
+            ),
+          ],
+          if (summary.lastContactAt != null) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            _factLine(
+              context,
+              icon: Icons.history_rounded,
+              text: 'Last contact ${crmWhen(summary.lastContactAt!)}',
+            ),
+          ],
+          if (remark != null && remark.isNotEmpty) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            Text('“$remark”',
+                style: RvmType.bodySm
+                    .copyWith(color: p.textMuted, fontStyle: FontStyle.italic)),
+          ],
+          if (properties.isNotEmpty) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            Divider(color: p.border, height: 1),
+            const SizedBox(height: RvmSpacing.sm),
+            for (final entry in properties)
+              Padding(
+                padding: const EdgeInsets.only(bottom: RvmSpacing.xs),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 108,
+                      child: Text(entry.key,
+                          style: RvmType.caption.copyWith(color: p.textMuted)),
+                    ),
+                    const SizedBox(width: RvmSpacing.sm),
+                    Expanded(
+                      child: Text(entry.value,
+                          style: RvmType.bodySm.copyWith(color: p.text)),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  static String? _statusLabel(String status) {
+    if (status.isEmpty) return null;
+    for (final bucket in CrmBucket.values) {
+      if (bucket.wire == status) return bucket.label;
+    }
+    return status;
+  }
+
+  Widget _factLine(
+    BuildContext context, {
+    required IconData icon,
+    required String text,
+    bool danger = false,
+  }) {
+    final p = context.palette;
+    return Row(
+      children: [
+        Icon(icon,
+            size: RvmSize.iconSm, color: danger ? p.danger : p.textMuted),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(text,
+              style: RvmType.bodySm.copyWith(
+                color: danger ? p.danger : p.textMuted,
+                fontWeight: danger ? FontWeight.w700 : FontWeight.w500,
+              )),
+        ),
+      ],
+    );
+  }
 }

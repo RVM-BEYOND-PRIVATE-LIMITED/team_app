@@ -7,8 +7,9 @@
 // highlight card; the list card, the break button whose label follows the
 // break, Auto-dial; no "On shift" pill (the CRM home has no shift data);
 // the loading blocks under the app bar and the error; a pull that waits
-// for the counts; no back arrow as the CRM tab and one when pushed; and a
-// 320 x 568 phone at text x3, light and dark, with the keyboard up.
+// for the counts; no back arrow as the CRM tab and one when pushed; a saved
+// call reloading the counts at once; and a 320 x 568 phone at text x3, light
+// and dark, with the keyboard up.
 //
 // Added by the #156 review: the summary block fixed under the app bar
 // while it fits (it stays put when the work area scrolls on a 390 x 844
@@ -30,6 +31,7 @@ import 'package:rvm_team_app/data/repositories/crm_repository.dart';
 import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/domain/quiz_models.dart';
 import 'package:rvm_team_app/features/crm/crm_home_screen.dart';
+import 'package:rvm_team_app/features/crm/crm_refresh.dart';
 import 'package:rvm_team_app/features/crm/crm_shared.dart';
 import 'package:rvm_team_app/injection.dart';
 import 'package:rvm_team_app/platform/call_launcher.dart';
@@ -211,6 +213,17 @@ void main() {
           findsOneWidget);
     });
   }
+
+  testWidgets('a saved call reloads the home counts at once', (tester) async {
+    final bus = CrmRefreshBus();
+    getIt.registerSingleton<CrmRefreshBus>(bus);
+    await pump(tester);
+
+    bus.callSaved();
+    await tester.pumpAndSettle();
+    // The initial load and the reload the saved call asked for.
+    verify(() => crm.homeSafe()).called(2);
+  });
 
   testWidgets('each count opens its bucket', (tester) async {
     final router = await pump(tester);

@@ -12,6 +12,7 @@ import 'bloc/crm_blocs.dart';
 import 'crm_module_access.dart';
 import 'crm_performance_home.dart';
 import 'crm_quiz_screen.dart';
+import 'crm_refresh.dart';
 import 'crm_shared.dart';
 
 /// `/crm` — the dialer's home (team_app #51, item 3): Start, Break, today's
@@ -26,6 +27,9 @@ import 'crm_shared.dart';
 /// a lead, Follow-up calendar, My Leads), the break button and the masking
 /// note. The same screen is the "CRM" tab: there the app bar has no back
 /// arrow (the tab cannot pop) and the shell's tab bar stays under it.
+///
+/// A saved call form reloads the counts (through [CrmRefreshBus]), so they
+/// never trail the web CRM.
 class CrmHomeScreen extends StatelessWidget {
   const CrmHomeScreen({super.key});
 
@@ -79,12 +83,35 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
   final _blockKey = GlobalKey(debugLabel: 'crm-home-block');
   final _workKey = GlobalKey(debugLabel: 'crm-home-work');
 
+  /// The saved-call signal, so the counts catch up the moment a call form is
+  /// saved, not when this screen is next opened.
+  CrmRefreshBus? _refreshBus;
+  int _seenRevision = 0;
+
   @override
   void initState() {
     super.initState();
     // The CRM opened: ask for its tab list again (#161), so an entry the
     // server closed or opened since sign-in is right on this screen.
     requestCrmModule();
+    _refreshBus = crmRefreshBusOrNull();
+    _seenRevision = _refreshBus?.revision ?? 0;
+    _refreshBus?.addListener(_onCallSaved);
+  }
+
+  @override
+  void dispose() {
+    _refreshBus?.removeListener(_onCallSaved);
+    super.dispose();
+  }
+
+  /// A call form was saved while this home is alive under it: reload the
+  /// counts, so they match the web CRM at once.
+  void _onCallSaved() {
+    final bus = _refreshBus;
+    if (!mounted || bus == null || bus.revision == _seenRevision) return;
+    _seenRevision = bus.revision;
+    context.read<CrmHomeBloc>().add(const CrmHomeRefreshed());
   }
 
   void _measuredBlock(double height) {

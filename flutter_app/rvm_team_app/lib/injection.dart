@@ -38,6 +38,7 @@ import 'data/repositories/work_repository.dart';
 import 'domain/ess_models.dart';
 import 'domain/models.dart';
 import 'features/attendance/bloc/punch_bloc.dart';
+import 'features/crm/crm_refresh.dart';
 import 'features/requests/approvals_summary.dart';
 import 'features/hod/bloc/hod_write_bloc.dart';
 import 'features/hr/bloc/employee_personal_bloc.dart';
@@ -232,7 +233,8 @@ void configureDependencies(AuthSession session) {
 
   // Session-wide blocs.
   getIt
-    ..registerLazySingleton<ThemeLocalStore>(() => SharedPreferencesThemeStore())
+    ..registerLazySingleton<ThemeLocalStore>(
+        () => SharedPreferencesThemeStore())
     ..registerLazySingleton<ThemeCubit>(() => ThemeCubit(
           repository: getIt(),
           localStore: getIt(),
@@ -247,7 +249,10 @@ void configureDependencies(AuthSession session) {
     // The CRM's own tab list (#161): the shell's CRM tab and the CRM hub read
     // the same answer. A 404 from /crm/module is the module off.
     ..registerLazySingleton<CrmModuleBloc>(
-        () => CrmModuleBloc(getIt<CrmRepository>().module));
+        () => CrmModuleBloc(getIt<CrmRepository>().module))
+    // A saved call form tells the CRM's open screens (the home counts and the
+    // performance cards) to reload, so the numbers never trail the web CRM.
+    ..registerLazySingleton<CrmRefreshBus>(CrmRefreshBus.new);
 
   // Feature blocs.
   getIt
@@ -330,8 +335,8 @@ void configureDependencies(AuthSession session) {
         LoadBloc<LeadersOverview>(
             () => getIt<EssRepository>().leadersOverview()))
     // ── Team RVM ESS (1C: requests, leave, approvals) ─────────────────────
-    ..registerFactory<ApprovalsSummaryBloc>(
-        () => LoadBloc<ApprovalsSummary>(() => loadApprovalsSummary(
+    ..registerFactory<ApprovalsSummaryBloc>(() => LoadBloc<ApprovalsSummary>(
+        () => loadApprovalsSummary(
             getIt<EssRepository>(), getIt<LeaveRepository>(),
             includePhones: canAdministerAttendance(
                 getIt<TeamAuthBloc>().state.identity?.role))))

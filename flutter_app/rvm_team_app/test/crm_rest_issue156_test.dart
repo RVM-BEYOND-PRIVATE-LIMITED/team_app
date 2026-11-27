@@ -27,8 +27,9 @@
 //   follow-ups" before the answer; a pull that waits.
 // - Call: the app bar over the loading blocks, no spinner, then the dialer
 //   and the form.
-// - Call form: "Call form" with the timer at its end, the lead's name
-//   first, "Save and finish" as the one fade and off until answered; the
+// - Call form: "Call form" with the timer at its end, the lead card with
+//   the web CRM's context first, "Save and finish" as the one fade and off
+//   until answered; the
 //   connected form (labels above, the script answers folded, the follow-up
 //   button); the not-connected form sent to the server; the connected form
 //   filled in and sent (the Tag chosen, the script answers, the follow-up
@@ -54,6 +55,7 @@ import 'package:rvm_team_app/features/crm/crm_calendar_screen.dart';
 import 'package:rvm_team_app/features/crm/crm_call_screen.dart';
 import 'package:rvm_team_app/features/crm/crm_disposition_screen.dart';
 import 'package:rvm_team_app/features/crm/crm_leads_screen.dart';
+import 'package:rvm_team_app/features/crm/crm_refresh.dart';
 import 'package:rvm_team_app/features/crm/crm_shared.dart';
 import 'package:rvm_team_app/features/crm/voice_remarks.dart';
 import 'package:rvm_team_app/injection.dart';
@@ -110,6 +112,24 @@ CrmLeadDetail _detail(
       'stage': {'id': stageId, 'name': stageName, 'kind': stageKind},
       'attempts': 0,
       'open_call_id': 9001,
+    })!;
+
+CrmLeadDetail _richDetail() => CrmLeadDetail.tryParse({
+      'id': 501,
+      'name': 'Test Lead',
+      'phone_masked': '90XXXXXX01',
+      'alt_phone_masked': '91XXXXXX02',
+      'campaign': {'id': 1, 'name': 'Enquiries'},
+      'stage': {'id': 1, 'name': 'Open', 'kind': 'open'},
+      'tag': {'id': 9, 'name': 'Hot'},
+      'owner': {'user_id': 'u1', 'name': 'Asha'},
+      'status': 'follow_up',
+      'source': 'walk_in',
+      'attempts': 3,
+      'last_contact_at': '2026-11-20T10:00:00',
+      'next_followup_at': '2099-01-05T10:00:00',
+      'latest_remark': 'Wants the weekend batch',
+      'props': {'Course': 'AutoCAD', 'City': 'Pune'},
     })!;
 
 final _setup = CrmSetup.fromJson({
@@ -635,15 +655,14 @@ void main() {
             next: null,
             failure: ForbiddenFailure(
                 'This phone is not your registered phone. Use your registered '
-                'phone, or ask HR to approve this one.',
+                    'phone, or ask HR to approve this one.',
                 'DEVICE_NOT_BOUND'),
           ));
       await pump(tester, const CrmLeadsScreen());
       expect(tester.takeException(), isNull);
       expect(find.text('My Leads'), findsOneWidget);
       expect(find.text('This phone is not approved'), findsOneWidget);
-      expect(find.textContaining('ask HR to approve this one'),
-          findsOneWidget);
+      expect(find.textContaining('ask HR to approve this one'), findsOneWidget);
       expect(find.byType(AppError), findsNothing);
     });
 
@@ -1241,6 +1260,11 @@ void main() {
     Future<void> close(WidgetTester tester) =>
         tester.pumpWidget(const SizedBox());
 
+    /// The Stage dropdown's own value, apart from the lead card's stage pill.
+    Finder stageValue(String value) => find.descendant(
+        of: find.widgetWithText(TeamField, 'Stage'),
+        matching: find.text(value));
+
     for (final dark in [false, true]) {
       final p = dark ? RvmPalette.dark : RvmPalette.light;
       testWidgets(
@@ -1262,7 +1286,7 @@ void main() {
         double top(String text) => tester.getTopLeft(find.text(text)).dy;
         expect(top('Test Lead'), lessThan(top('Did the call connect?')));
         expect(top('Did the call connect?'), lessThan(top('Connected')));
-        expect(drawnColor(tester, find.text('Test Lead')), p.textMuted);
+        expect(drawnColor(tester, find.text('Test Lead')), p.text);
         expect(find.widgetWithText(ChoiceChip, 'Connected'), findsOneWidget);
         expect(
             find.widgetWithText(ChoiceChip, 'Not connected'), findsOneWidget);
@@ -1285,12 +1309,37 @@ void main() {
       });
     }
 
+    testWidgets('the lead card carries the web context above the form',
+        (tester) async {
+      when(() => crm.lead(501)).thenAnswer((_) async => _richDetail());
+      await open(tester);
+      expect(tester.takeException(), isNull);
+      // Who is being called: the identity and the masked numbers.
+      expect(find.text('Test Lead'), findsOneWidget);
+      expect(find.text('90XXXXXX01 · Alt 91XXXXXX02'), findsOneWidget);
+      expect(find.text('Enquiries · walk_in'), findsOneWidget);
+      // What the web lead panel tells the caller.
+      expect(find.text('Hot'), findsOneWidget);
+      expect(find.text('Owner: Asha'), findsOneWidget);
+      expect(find.text('Follow-ups'), findsOneWidget);
+      expect(find.text('3 attempts'), findsOneWidget);
+      expect(find.textContaining('Follow-up '), findsOneWidget);
+      expect(find.textContaining('Last contact '), findsOneWidget);
+      expect(find.textContaining('Wants the weekend batch'), findsOneWidget);
+      expect(find.text('Course'), findsOneWidget);
+      expect(find.text('AutoCAD'), findsOneWidget);
+      expect(find.text('City'), findsOneWidget);
+      expect(find.text('Pune'), findsOneWidget);
+      // The question still follows the card.
+      expect(tester.getTopLeft(find.text('Did the call connect?')).dy,
+          greaterThan(tester.getTopLeft(find.text('Test Lead')).dy));
+      await close(tester);
+    });
+
     testWidgets('a call from Not connected picks a valid Stage on Connected',
         (tester) async {
       when(() => crm.lead(501)).thenAnswer((_) async => _detail(
-          stageKind: 'not_connected',
-          stageId: 2,
-          stageName: 'Not connected'));
+          stageKind: 'not_connected', stageId: 2, stageName: 'Not connected'));
       await open(tester);
       await tester.tap(find.text('Connected'));
       await tester.pump();
@@ -1298,7 +1347,7 @@ void main() {
       expect(tester.takeException(), isNull);
       // Not connected is not a stage a connected call may be saved to; the
       // first allowed stage is chosen so the dropdown has its own value.
-      expect(find.text('Open'), findsOneWidget);
+      expect(stageValue('Open'), findsOneWidget);
     });
 
     testWidgets(
@@ -1313,7 +1362,7 @@ void main() {
         expect(find.widgetWithText(TeamField, label), findsOneWidget,
             reason: label);
       }
-      expect(find.text('Open'), findsOneWidget);
+      expect(stageValue('Open'), findsOneWidget);
       // Folded as before; opened, the three fields in the kit's stack.
       expect(find.text('Script answers (optional)'), findsOneWidget);
       expect(find.text('Education'), findsNothing);
@@ -1344,6 +1393,8 @@ void main() {
     testWidgets(
         'not connected: why, the try-again chips, Pick a time; the form '
         'reaches the server, then the CRM home', (tester) async {
+      final bus = CrmRefreshBus();
+      getIt.registerSingleton<CrmRefreshBus>(bus);
       when(() => crm.dispose(9001, any(),
               autoDial: any(named: 'autoDial'),
               idempotencyKey: any(named: 'idempotencyKey')))
@@ -1405,6 +1456,8 @@ void main() {
       expect(draft.nextTry, '6h');
       expect(draft.remark, 'Busy, call later');
       expect(find.byKey(const ValueKey('/crm')), findsOneWidget);
+      // The CRM home reloads its counts for the call just saved.
+      expect(bus.revision, 1);
     });
 
     /// The form under a router (Save goes on to the CRM home), the server
@@ -1538,7 +1591,7 @@ void main() {
       await openRouted(tester);
       await tester.tap(find.text('Connected'));
       await tester.pump();
-      expect(find.text('In progress'), findsOneWidget);
+      expect(stageValue('In progress'), findsOneWidget);
       await pickFollowup(tester, 'Set next follow-up (required)');
       expect(find.textContaining('Next follow-up: '), findsOneWidget);
 

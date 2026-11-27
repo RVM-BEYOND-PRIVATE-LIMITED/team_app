@@ -7,13 +7,15 @@ import '../../domain/crm_performance_models.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
 import 'crm_performance_shared.dart';
+import 'crm_refresh.dart';
 import 'crm_shared.dart';
 
 /// The two cards the CRM home shows under the dialer block (team_app #159):
 /// the caller's own scores and the small combined leaderboard, with one
 /// This week / Last week / This month toggle for both. The numbers refresh
-/// when the home is shown and every 60 seconds while it is in front; a failed
-/// refresh keeps the last numbers. A card the server has hidden
+/// when the home is shown, every 60 seconds while it is in front, and at once
+/// when a call form is saved (through [CrmRefreshBus]); a failed refresh keeps
+/// the last numbers. A card the server has hidden
 /// (`installed: false`, `on_roster: false`, `scores: null`, a `404`) is not
 /// drawn, and no verdict, pass mark or pass/fail colour is ever shown.
 class CrmPerformanceCards extends StatefulWidget {
@@ -30,13 +32,34 @@ class _CrmPerformanceCardsState extends State<CrmPerformanceCards>
   CrmPerformanceMe? _me;
   CrmPerformanceLeaderboard? _leaderboard;
 
+  /// A saved call reloads the scores at once, even while the home is covered
+  /// by the call form and its 60-second timer is paused.
+  CrmRefreshBus? _refreshBus;
+  int _seenRevision = 0;
+
   @override
   Duration get refreshInterval => const Duration(seconds: 60);
 
   @override
   void initState() {
     super.initState();
+    _refreshBus = crmRefreshBusOrNull();
+    _seenRevision = _refreshBus?.revision ?? 0;
+    _refreshBus?.addListener(_onCallSaved);
     _load();
+  }
+
+  @override
+  void dispose() {
+    _refreshBus?.removeListener(_onCallSaved);
+    super.dispose();
+  }
+
+  void _onCallSaved() {
+    final bus = _refreshBus;
+    if (!mounted || bus == null || bus.revision == _seenRevision) return;
+    _seenRevision = bus.revision;
+    _load(silent: true);
   }
 
   @override

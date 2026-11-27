@@ -10,6 +10,7 @@ import '../../platform/call_launcher.dart';
 import '../../widgets/blocked_state.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
+import 'crm_refresh.dart';
 
 /// The CRM's repository, or null where the app's graph is not wired (a widget
 /// test or a screen pumped on its own). Production always registers it.
@@ -26,6 +27,13 @@ CrmRepository crmRepository() {
     throw StateError('The Sales CRM repository is not registered.');
   }
   return repository;
+}
+
+/// The one bus that tells an open CRM screen a saved call changed its numbers,
+/// or null where the graph is not wired (a widget test). See [CrmRefreshBus].
+CrmRefreshBus? crmRefreshBusOrNull() {
+  final getIt = GetIt.instance;
+  return getIt.isRegistered<CrmRefreshBus>() ? getIt<CrmRefreshBus>() : null;
 }
 
 /// The exact words a `403 PERFORMANCE_RESTRICTED` shows (#161). The
