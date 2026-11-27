@@ -201,7 +201,12 @@ class _LeadBody extends StatelessWidget {
                 block: true,
                 onPressed: summary.stageKind.isFinal
                     ? null
-                    : () => startCrmCall(context, leadId: lead.id),
+                    : () => startCrmCall(context,
+                        leadId: lead.id,
+                        lead: lead.summary,
+                        altPhoneMasked: lead.altPhoneMasked,
+                        properties: lead.properties,
+                        whatsappOptOut: lead.whatsappOptOut),
               ),
             ],
           ),

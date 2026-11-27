@@ -359,6 +359,10 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
       }
       await startCrmCall(context,
           leadId: lead.id,
+          lead: lead.summary,
+          altPhoneMasked: lead.altPhoneMasked,
+          properties: lead.properties,
+          whatsappOptOut: lead.whatsappOptOut,
           origin: bucket == null ? 'dialer' : 'dialer',
           autoDial: autoDial);
     } catch (failure) {

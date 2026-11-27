@@ -463,6 +463,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Call').first);
       await tester.pumpAndSettle();
+      // KP's pre-call dialog: the lead is shown before the dialer.
+      expect(find.text('Call this lead?'), findsOneWidget);
+      verifyNever(() => crm.startCall(any(), origin: any(named: 'origin')));
+      await tester.tap(find.text('Call now'));
+      await tester.pumpAndSettle();
       verify(() => crm.startCall(1, origin: 'dialer')).called(1);
       expect(dialled, [Uri(scheme: 'tel', path: '0000000000')]);
       expect(
@@ -934,6 +939,10 @@ void main() {
       await tester.tap(find.text('Log my call'));
       await tester.pumpAndSettle();
       expect(find.text('Already on file · Owner One'), findsNothing);
+      // KP's pre-call dialog: the lead is shown before the dialer.
+      expect(find.text('Call this lead?'), findsOneWidget);
+      await tester.tap(find.text('Call now'));
+      await tester.pumpAndSettle();
       verify(() => crm.startCall(501, origin: 'manual')).called(1);
       expect(dialled, [Uri(scheme: 'tel', path: '0000000000')]);
       expect(

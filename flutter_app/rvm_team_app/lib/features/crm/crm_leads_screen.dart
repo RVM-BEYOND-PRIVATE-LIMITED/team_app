@@ -121,7 +121,8 @@ class _CrmLeadsView extends StatelessWidget {
                 CrmLeadTile(
                   lead: lead,
                   onTap: () => context.push('/crm/lead/${lead.id}'),
-                  onCall: () => startCrmCall(context, leadId: lead.id),
+                  onCall: () =>
+                      startCrmCall(context, leadId: lead.id, lead: lead),
                 ),
             ]),
           const SizedBox(height: RvmSpacing.md),
@@ -165,7 +166,12 @@ class _CrmLeadsView extends StatelessWidget {
             SnackBar(content: Text('No lead is waiting in ${bucket.label}.')));
         return;
       }
-      await startCrmCall(context, leadId: lead.id);
+      await startCrmCall(context,
+          leadId: lead.id,
+          lead: lead.summary,
+          altPhoneMasked: lead.altPhoneMasked,
+          properties: lead.properties,
+          whatsappOptOut: lead.whatsappOptOut);
     } on Failure catch (failure) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)

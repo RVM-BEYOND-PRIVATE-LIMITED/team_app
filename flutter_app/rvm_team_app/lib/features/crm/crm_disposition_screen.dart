@@ -296,7 +296,12 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
               // calling. The card carries the web lead's context (identity,
               // campaign, stage, owner and the filled details) above the form,
               // instead of the name alone.
-              _CrmCallLeadCard(lead: widget.lead),
+              CrmLeadContextCard(
+                summary: widget.lead.summary,
+                altPhoneMasked: widget.lead.altPhoneMasked,
+                properties: widget.lead.properties,
+                whatsappOptOut: widget.lead.whatsappOptOut,
+              ),
               const SizedBox(height: RvmSpacing.md),
               TeamFitText('Did the call connect?', style: muted),
               const SizedBox(height: RvmSpacing.md),
@@ -760,7 +765,13 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
         router.go('/crm');
         return;
       }
-      await startCrmCall(context, leadId: next.lead!.id, autoDial: true);
+      await startCrmCall(context,
+          leadId: next.lead!.id,
+          lead: next.lead!.summary,
+          altPhoneMasked: next.lead!.altPhoneMasked,
+          properties: next.lead!.properties,
+          whatsappOptOut: next.lead!.whatsappOptOut,
+          autoDial: true);
     } on Failure catch (failure) {
       messenger.showSnackBar(SnackBar(content: Text(failure.message)));
       router.go('/crm');
@@ -770,163 +781,4 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
   static String _mmss(Duration value) =>
       '${value.inMinutes.toString().padLeft(2, '0')}:'
       '${(value.inSeconds % 60).toString().padLeft(2, '0')}';
-}
-
-/// The lead's context above the call form (KP's call-form review): who the
-/// caller is talking to, with the same information the web CRM shows.
-///
-/// The name, masked number and alternate, campaign and source, the stage and
-/// tag, the owner, the queue status, the attempts, the next follow-up and the
-/// last contact, the latest remark, and every filled custom field. The number
-/// stays masked, as everywhere in the CRM; the real one only goes to the
-/// dialer from `startCrmCall`.
-class _CrmCallLeadCard extends StatelessWidget {
-  const _CrmCallLeadCard({required this.lead});
-
-  final CrmLeadDetail lead;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final summary = lead.summary;
-    final phones = [
-      summary.phoneMasked,
-      if (lead.altPhoneMasked != null && lead.altPhoneMasked!.isNotEmpty)
-        'Alt ${lead.altPhoneMasked}',
-    ].where((value) => value.isNotEmpty).join(' · ');
-    final campaign = [summary.campaignName, summary.source]
-        .where((value) => value.isNotEmpty)
-        .join(' · ');
-    final status = _statusLabel(summary.status);
-    final properties = [
-      for (final entry in lead.properties.entries)
-        if (entry.value.trim().isNotEmpty) entry,
-    ];
-    final remark = summary.latestRemark?.trim();
-    return TeamCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TeamAvatar(name: summary.name, size: 44, twoInitials: true),
-              const SizedBox(width: RvmSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TeamFitText(summary.name,
-                        style: RvmType.h3.copyWith(color: p.text)),
-                    if (phones.isNotEmpty)
-                      TeamFitText(phones,
-                          style: RvmType.mono.copyWith(color: p.textMuted)),
-                    if (campaign.isNotEmpty)
-                      TeamFitText(campaign,
-                          style: RvmType.bodySm.copyWith(color: p.textMuted)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: RvmSpacing.sm),
-          Wrap(
-            spacing: RvmSpacing.sm,
-            runSpacing: RvmSpacing.sm,
-            children: [
-              TeamPill(label: summary.stageName, tone: TeamPillTone.dark),
-              if (summary.tagName != null && summary.tagName!.isNotEmpty)
-                TeamPill(label: summary.tagName!),
-              if (summary.ownerName != null && summary.ownerName!.isNotEmpty)
-                TeamPill(label: 'Owner: ${summary.ownerName}'),
-              if (status != null) TeamPill(label: status),
-              if (summary.attempts > 0)
-                TeamPill(label: '${summary.attempts} attempts'),
-              if (lead.whatsappOptOut)
-                const TeamPill(
-                    label: 'WhatsApp opted out', tone: TeamPillTone.warning),
-            ],
-          ),
-          if (summary.nextFollowupAt != null) ...[
-            const SizedBox(height: RvmSpacing.sm),
-            _factLine(
-              context,
-              icon: summary.overdue ? Icons.error_outline : Icons.schedule,
-              text: 'Follow-up ${crmWhen(summary.nextFollowupAt!)}',
-              danger: summary.overdue,
-            ),
-          ],
-          if (summary.lastContactAt != null) ...[
-            const SizedBox(height: RvmSpacing.sm),
-            _factLine(
-              context,
-              icon: Icons.history_rounded,
-              text: 'Last contact ${crmWhen(summary.lastContactAt!)}',
-            ),
-          ],
-          if (remark != null && remark.isNotEmpty) ...[
-            const SizedBox(height: RvmSpacing.sm),
-            Text('“$remark”',
-                style: RvmType.bodySm
-                    .copyWith(color: p.textMuted, fontStyle: FontStyle.italic)),
-          ],
-          if (properties.isNotEmpty) ...[
-            const SizedBox(height: RvmSpacing.sm),
-            Divider(color: p.border, height: 1),
-            const SizedBox(height: RvmSpacing.sm),
-            for (final entry in properties)
-              Padding(
-                padding: const EdgeInsets.only(bottom: RvmSpacing.xs),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 108,
-                      child: Text(entry.key,
-                          style: RvmType.caption.copyWith(color: p.textMuted)),
-                    ),
-                    const SizedBox(width: RvmSpacing.sm),
-                    Expanded(
-                      child: Text(entry.value,
-                          style: RvmType.bodySm.copyWith(color: p.text)),
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  static String? _statusLabel(String status) {
-    if (status.isEmpty) return null;
-    for (final bucket in CrmBucket.values) {
-      if (bucket.wire == status) return bucket.label;
-    }
-    return status;
-  }
-
-  Widget _factLine(
-    BuildContext context, {
-    required IconData icon,
-    required String text,
-    bool danger = false,
-  }) {
-    final p = context.palette;
-    return Row(
-      children: [
-        Icon(icon,
-            size: RvmSize.iconSm, color: danger ? p.danger : p.textMuted),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(text,
-              style: RvmType.bodySm.copyWith(
-                color: danger ? p.danger : p.textMuted,
-                fontWeight: danger ? FontWeight.w700 : FontWeight.w500,
-              )),
-        ),
-      ],
-    );
-  }
 }

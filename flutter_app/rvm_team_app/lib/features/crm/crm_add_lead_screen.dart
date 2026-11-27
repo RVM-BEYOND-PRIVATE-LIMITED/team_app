@@ -298,7 +298,13 @@ class _AddLeadFormState extends State<_AddLeadForm> {
                   title: 'Log my call',
                   onTap: () {
                     Navigator.of(sheet).pop();
-                    startCrmCall(context, leadId: lead.id, origin: 'manual');
+                    startCrmCall(context,
+                        leadId: lead.id,
+                        lead: lead.summary,
+                        altPhoneMasked: lead.altPhoneMasked,
+                        properties: lead.properties,
+                        whatsappOptOut: lead.whatsappOptOut,
+                        origin: 'manual');
                   },
                 ),
                 TeamListRow(

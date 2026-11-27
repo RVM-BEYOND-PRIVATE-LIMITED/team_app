@@ -408,6 +408,11 @@ void main() {
       await pump(tester, size: const Size(390, 844));
       await tester.tap(find.text('Start calling'));
       await tester.pumpAndSettle();
+      // KP's pre-call dialog: the next lead is shown before the dialer.
+      expect(find.text('Call this lead?'), findsOneWidget);
+      verifyNever(() => crm.startCall(any(), origin: any(named: 'origin')));
+      await tester.tap(find.text('Call now'));
+      await tester.pumpAndSettle();
 
       verify(() => crm.next(bucket: null, autoDial: false)).called(1);
       verify(() => crm.startCall(501, origin: 'dialer')).called(1);

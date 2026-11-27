@@ -335,12 +335,38 @@ void main() {
       // The label: the press scale's Transform is not on the hit path.
       await tester.tap(find.text('Call'));
       await tester.pumpAndSettle();
+      // KP's pre-call dialog: the lead is shown before the dialer.
+      expect(find.text('Call this lead?'), findsOneWidget);
+      expect(find.text('Rohit Kumar'), findsWidgets);
+      verifyNever(() => crm.startCall(any(), origin: any(named: 'origin')));
+      expect(dialled, isEmpty);
+      await tester.tap(find.text('Call now'));
+      await tester.pumpAndSettle();
       verify(() => crm.startCall(501, origin: 'dialer')).called(1);
       expect(dialled, [Uri(scheme: 'tel', path: '0000000000')]);
       expect(
           find.byKey(
               const ValueKey('/crm/lead/501/dispose?callId=88&origin=dialer')),
           findsOneWidget);
+    });
+
+    testWidgets('Cancelling the call dialog dials nothing', (tester) async {
+      final dialled = <Uri>[];
+      getIt.registerSingleton<CallLauncher>(CallLauncher(launch: (uri) async {
+        dialled.add(uri);
+        return true;
+      }));
+      await pumpRouted(tester);
+
+      await tester.tap(find.text('Call'));
+      await tester.pumpAndSettle();
+      expect(find.text('Call this lead?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Call this lead?'), findsNothing);
+      verifyNever(() => crm.startCall(any(), origin: any(named: 'origin')));
+      expect(dialled, isEmpty);
     });
 
     testWidgets('Add reference sends the name and phone, trimmed',
