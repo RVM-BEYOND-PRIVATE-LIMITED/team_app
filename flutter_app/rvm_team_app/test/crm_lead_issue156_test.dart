@@ -21,9 +21,11 @@ import 'dart:async';
 import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
 import 'package:rvm_team_app/data/repositories/crm_repository.dart';
 import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/features/crm/crm_lead_screen.dart';
@@ -41,6 +43,8 @@ CrmLeadDetail _lead({
   String stageKind = 'in_progress',
   bool optOut = false,
   int? openCall = 9001,
+  String? ownerId,
+  String remark = 'Wants the evening batch.',
 }) =>
     CrmLeadDetail.tryParse({
       'id': 501,
@@ -49,13 +53,14 @@ CrmLeadDetail _lead({
       'campaign': {'id': 1, 'name': 'Enquiries'},
       'stage': {'id': 3, 'name': 'In progress', 'kind': stageKind},
       'tag': {'id': 7, 'name': 'Warm'},
-      'owner': null,
+      'owner':
+          ownerId == null ? null : {'user_id': ownerId, 'name': 'Owner Name'},
       'status': 'open',
       'next_followup_at':
           DateTime.now().subtract(const Duration(hours: 2)).toIso8601String(),
       'attempts': 2,
       'last_contact_at': null,
-      'latest_remark': 'Wants the evening batch.',
+      'latest_remark': remark,
       'source': 'meta',
       'alt_phone_masked': null,
       'props': {'Qualification': 'ITI, Fitter', 'When can join': 'This month'},
@@ -103,6 +108,37 @@ void main() {
 
   tearDown(() => getIt.reset());
 
+  /// The signed-in caller in the CRM: the answer `GET /crm/module` followed by
+  /// `GET /crm/me` gives the shell (the screens read it from GetIt).
+  Future<void> registerCrmUser({
+    String userId = 'me-1',
+    Set<String> capabilities = const {},
+  }) async {
+    final bloc = CrmModuleBloc(
+      () async => const CrmModule(
+        enabled: true,
+        level: 'counsellor',
+        winbackVisible: false,
+        winbackCanManage: false,
+        tabs: ['leads'],
+        defaultTab: 'leads',
+      ),
+      loadMe: () async => CrmMe(
+        userId: userId,
+        name: 'Caller',
+        level: 'counsellor',
+        capabilities: capabilities,
+        allCampaigns: false,
+        onBreak: false,
+        openCallId: null,
+      ),
+    );
+    addTearDown(bloc.close);
+    getIt.registerSingleton<CrmModuleBloc>(bloc);
+    bloc.add(const CrmModuleLoadRequested());
+    await bloc.stream.firstWhere((state) => state.status == CrmModuleStatus.ready);
+  }
+
   Future<void> pump(
     WidgetTester tester, {
     bool dark = false,
@@ -141,9 +177,10 @@ void main() {
       expect(find.descendant(of: block, matching: find.text('RK')),
           findsOneWidget);
       expect(drawnColor(tester, find.text('Rohit Kumar')), p.onShell);
-      // The masked number and source, in mono.
+      // The masked number and source, in mono and the full on-shell colour so
+      // the number reads at a glance (the field review asked for this).
       final source = find.text('98XXXXXX41 · Enquiries');
-      expect(drawnColor(tester, source), p.shellMuted);
+      expect(drawnColor(tester, source), p.onShell);
       expect(tester.widget<Text>(source).style!.fontFamily,
           RvmType.mono.fontFamily);
       // The stage leads the pills as the light pill; the app's own pills
@@ -335,13 +372,8 @@ void main() {
       // The label: the press scale's Transform is not on the hit path.
       await tester.tap(find.text('Call'));
       await tester.pumpAndSettle();
-      // KP's pre-call dialog: the lead is shown before the dialer.
-      expect(find.text('Call this lead?'), findsOneWidget);
-      expect(find.text('Rohit Kumar'), findsWidgets);
-      verifyNever(() => crm.startCall(any(), origin: any(named: 'origin')));
-      expect(dialled, isEmpty);
-      await tester.tap(find.text('Call now'));
-      await tester.pumpAndSettle();
+      // One tap: no confirmation dialog stands between Call and the dialer.
+      expect(find.text('Call this lead?'), findsNothing);
       verify(() => crm.startCall(501, origin: 'dialer')).called(1);
       expect(dialled, [Uri(scheme: 'tel', path: '0000000000')]);
       expect(
@@ -350,23 +382,29 @@ void main() {
           findsOneWidget);
     });
 
-    testWidgets('Cancelling the call dialog dials nothing', (tester) async {
+    testWidgets('Call starts at once, with no confirmation dialog',
+        (tester) async {
       final dialled = <Uri>[];
       getIt.registerSingleton<CallLauncher>(CallLauncher(launch: (uri) async {
         dialled.add(uri);
         return true;
       }));
+      when(() => crm.startCall(501, origin: 'dialer')).thenAnswer((_) async =>
+          const CrmStartedCall(
+              callId: 88,
+              leadId: 501,
+              startedAt: null,
+              mode: 'dial',
+              phone: '0000000000'));
       await pumpRouted(tester);
 
       await tester.tap(find.text('Call'));
       await tester.pumpAndSettle();
-      expect(find.text('Call this lead?'), findsOneWidget);
-      await tester.tap(find.text('Cancel'));
-      await tester.pumpAndSettle();
 
       expect(find.text('Call this lead?'), findsNothing);
-      verifyNever(() => crm.startCall(any(), origin: any(named: 'origin')));
-      expect(dialled, isEmpty);
+      expect(find.text('Call now'), findsNothing);
+      verify(() => crm.startCall(501, origin: 'dialer')).called(1);
+      expect(dialled, [Uri(scheme: 'tel', path: '0000000000')]);
     });
 
     testWidgets('Add reference sends the name and phone, trimmed',
@@ -423,6 +461,78 @@ void main() {
       verify(() => crm.lead(501)).called(2);
       expect(find.text('This lead is yours now.'), findsOneWidget);
     });
+  });
+
+  testWidgets('a caller cannot transfer or edit another owner\'s lead',
+      (tester) async {
+    await registerCrmUser(userId: 'me-1');
+    when(() => crm.lead(501)).thenAnswer((_) async => _lead(ownerId: 'other'));
+    await pump(tester);
+
+    expect(find.text('Transfer to me'), findsNothing);
+    expect(find.byTooltip('Edit remark'), findsNothing);
+  });
+
+  testWidgets('a caller edits their own lead, but still cannot transfer it',
+      (tester) async {
+    await registerCrmUser(userId: 'me-1');
+    when(() => crm.lead(501)).thenAnswer((_) async => _lead(ownerId: 'me-1'));
+    await pump(tester);
+
+    expect(find.text('Transfer to me'), findsNothing);
+    expect(find.byTooltip('Edit remark'), findsOneWidget);
+  });
+
+  testWidgets('a team leader may transfer and edit a lead in scope',
+      (tester) async {
+    await registerCrmUser(
+        userId: 'lead-1',
+        capabilities: const {'self_transfer', 'reallot'});
+    when(() => crm.lead(501)).thenAnswer((_) async => _lead(ownerId: 'other'));
+    await pump(tester);
+
+    expect(find.text('Transfer to me'), findsOneWidget);
+    expect(find.byTooltip('Edit remark'), findsOneWidget);
+  });
+
+  testWidgets('the remark copies, then saves through PATCH', (tester) async {
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => TestDefaultBinaryMessengerBinding.instance
+        .defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null));
+
+    await pump(tester);
+    expect(find.text('“Wants the evening batch.”'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Copy remark'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remark copied.'), findsOneWidget);
+    expect(
+        calls.where((call) =>
+            call.method == 'Clipboard.setData' &&
+            (call.arguments as Map)['text'] == 'Wants the evening batch.'),
+        hasLength(1));
+
+    when(() => crm.updateLead(501,
+            remark: 'Call back at 6.',
+            idempotencyKey: any(named: 'idempotencyKey')))
+        .thenAnswer((_) async => _lead(remark: 'Call back at 6.'));
+    await tester.tap(find.byTooltip('Edit remark'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Call back at 6.');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    verify(() => crm.updateLead(501,
+        remark: 'Call back at 6.',
+        idempotencyKey: any(named: 'idempotencyKey'))).called(1);
+    expect(find.text('Remark updated.'), findsOneWidget);
+    expect(find.text('“Call back at 6.”'), findsOneWidget);
   });
 
   for (final dark in [false, true]) {

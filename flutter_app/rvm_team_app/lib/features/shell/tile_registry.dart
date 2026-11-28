@@ -54,7 +54,11 @@ final List<HomeCardSpec> homeCardRegistry = [
   HomeCardSpec(
       HomeCard.interviews, (v) => _portal(v) && v.perms.canSeeInterviews),
   const HomeCardSpec(HomeCard.quickActions, _everyone),
-  const HomeCardSpec(HomeCard.workFromHome, _portal),
+  // Work from home is offered only to the employees HR enabled (KP, 22 Oct):
+  // in practice the IT department. The server says so in `requests.types`
+  // (`wfh.offered`), so every other user type never sees the card.
+  HomeCardSpec(HomeCard.workFromHome,
+      (v) => _portal(v) && (v.caps?.wfhOffered ?? false)),
   HomeCardSpec(
       HomeCard.announcements, (v) => _portal(v) && v.perms.canSeeAnnouncements),
 ];

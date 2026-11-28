@@ -1,5 +1,6 @@
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
@@ -8,6 +9,7 @@ import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
 import 'bloc/crm_blocs.dart';
+import 'crm_module_access.dart';
 import 'crm_shared.dart';
 
 /// `/crm/lead/:id` — the lead and its timeline (team_app #51, item 7).
@@ -141,10 +143,9 @@ class _LeadBody extends StatelessWidget {
                         TeamFitText(summary.name,
                             style: RvmType.h1.copyWith(color: p.onShell)),
                         if (source.isNotEmpty)
-                          // The masked number only, never the real one.
-                          Text(source,
-                              style:
-                                  RvmType.mono.copyWith(color: p.shellMuted)),
+                          // The masked number only, never the real one, but in
+                          // the full on-shell colour so it reads at a glance.
+                          Text(source, style: crmPhoneStyle(context, onShell: true)),
                       ],
                     ),
                   ),
@@ -191,9 +192,32 @@ class _LeadBody extends StatelessWidget {
                   ],
                 ),
               if (remark != null && remark.isNotEmpty)
-                Text('“$remark”',
-                    style: RvmType.bodySm.copyWith(
-                        color: p.shellMuted, fontStyle: FontStyle.italic)),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text('“$remark”',
+                          style: RvmType.bodySm.copyWith(
+                              color: p.shellMuted,
+                              fontStyle: FontStyle.italic)),
+                    ),
+                    IconButton(
+                      tooltip: 'Copy remark',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _copyRemark(context, remark),
+                      icon: Icon(Icons.copy_rounded,
+                          size: RvmSize.iconSm, color: p.shellMuted),
+                    ),
+                    if (crmMayEditLead(summary))
+                      IconButton(
+                        tooltip: 'Edit remark',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _editRemark(context, remark),
+                        icon: Icon(Icons.edit_outlined,
+                            size: RvmSize.iconSm, color: p.onShell),
+                      ),
+                  ],
+                ),
               TeamFadeButton(
                 label: 'Call',
                 icon: Icons.call_outlined,
@@ -243,14 +267,17 @@ class _LeadBody extends StatelessWidget {
                     onPressed:
                         state.busy ? null : () => _addReference(context, lead),
                   ),
-                  (
-                    label: 'Transfer to me',
-                    icon: null,
-                    whatsapp: false,
-                    onPressed: state.busy
-                        ? null
-                        : () => _transfer(context, summary.ownerName),
-                  ),
+                  // Team Leader and above only: a caller gets
+                  // CRM_LEVEL_REQUIRED from the server.
+                  if (crmCanSelfTransfer())
+                    (
+                      label: 'Transfer to me',
+                      icon: null,
+                      whatsapp: false,
+                      onPressed: state.busy
+                          ? null
+                          : () => _transfer(context, summary.ownerName),
+                    ),
                 ]),
                 if (lead.properties.values.any((v) => v.trim().isNotEmpty)) ...[
                   const SizedBox(height: RvmSpacing.md),
@@ -282,6 +309,23 @@ class _LeadBody extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _copyRemark(BuildContext context, String remark) async {
+    await Clipboard.setData(ClipboardData(text: remark));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Remark copied.')));
+  }
+
+  Future<void> _editRemark(BuildContext context, String current) async {
+    final edited = await showTeamDialog<String>(
+      context: context,
+      builder: (_) => _RemarkDialog(initial: current),
+    );
+    if (edited == null || !context.mounted) return;
+    context.read<CrmLeadBloc>().add(CrmLeadRemarkUpdated(edited));
   }
 
   Future<void> _transfer(BuildContext context, String? owner) async {
@@ -392,6 +436,55 @@ class _ReferenceDialogState extends State<_ReferenceDialog> {
               onPressed: () => Navigator.of(context)
                   .pop((name: _name.text.trim(), phone: _phone.text.trim())),
               child: const Text('Add')),
+        ],
+      );
+}
+
+/// "Edit remark": the lead panel's latest remark, changeable in place. The
+/// server writes it to `latest_remark` and adds a timeline row; a caller may
+/// edit only their own lead (`403 CRM_NOT_YOUR_LEAD` otherwise).
+class _RemarkDialog extends StatefulWidget {
+  const _RemarkDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_RemarkDialog> createState() => _RemarkDialogState();
+}
+
+class _RemarkDialogState extends State<_RemarkDialog> {
+  late final _controller = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Edit remark'),
+        content: TeamField(
+          label: 'Remark',
+          child: TextField(
+            controller: _controller,
+            autofocus: true,
+            minLines: 3,
+            maxLines: 5,
+            maxLength: 2000,
+            buildCounter: TeamField.limitCounter,
+          ),
+        ),
+        actions: [
+          TeamDialogActions(
+            confirmLabel: 'Save',
+            onConfirm: () {
+              final value = _controller.text.trim();
+              if (value.isEmpty) return;
+              Navigator.of(context).pop(value);
+            },
+          ),
         ],
       );
 }

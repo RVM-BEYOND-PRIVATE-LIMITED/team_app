@@ -42,13 +42,13 @@ class _CrmCalendarView extends StatefulWidget {
 }
 
 class _CrmCalendarViewState extends State<_CrmCalendarView> {
-  String _kind = 'week';
+  String _kind = 'upcoming';
 
   /// The longest a pull waits for the follow-ups.
   static const _refreshTimeout = Duration(seconds: 20);
 
-  /// The Day / Week switch's values, in its order.
-  static const _kinds = ['day', 'week'];
+  /// The Day / Upcoming switch's values, in its order.
+  static const _kinds = ['day', 'upcoming'];
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +81,7 @@ class _CrmCalendarViewState extends State<_CrmCalendarView> {
           if (state.followups.isEmpty) {
             children = [
               const AppEmpty(
-                  message: 'No follow-ups this week.',
+                  message: 'No follow-ups coming up.',
                   icon: Icons.event_available_outlined),
               const SizedBox(height: RvmSpacing.md),
               refresh,
@@ -103,7 +103,7 @@ class _CrmCalendarViewState extends State<_CrmCalendarView> {
                     day.day == now.day);
             children = [
               TeamSegmentedTabs(
-                labels: const ['Day', 'Week'],
+                labels: const ['Day', 'Upcoming'],
                 selectedIndex: _kinds.indexOf(_kind),
                 onChanged: (i) => setState(() => _kind = _kinds[i]),
               ),
@@ -213,8 +213,8 @@ class _FollowupRow extends StatelessWidget {
         '${followup.at == null ? '' : crmTime(followup.at!)} · '
         '${followup.phoneMasked} · ${followup.stage}',
         style: RvmType.bodySm.copyWith(
-          color: overdue ? p.danger : p.textMuted,
-          fontWeight: overdue ? FontWeight.w700 : null,
+          color: overdue ? p.danger : p.text,
+          fontWeight: overdue ? FontWeight.w700 : FontWeight.w600,
         ),
       ),
       onTap: onTap,

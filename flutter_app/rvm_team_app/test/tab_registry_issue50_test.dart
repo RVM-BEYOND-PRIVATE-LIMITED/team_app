@@ -15,6 +15,7 @@ EssCapabilities _caps({
   List<String> hrScope = const [],
   bool anyRequest = false,
   bool feedbackReview = false,
+  bool wfh = true,
 }) =>
     EssCapabilities(
       tabs: tabs,
@@ -35,6 +36,17 @@ EssCapabilities _caps({
       pushEnabled: true,
       integrityRequired: false,
       feedbackReview: feedbackReview,
+      requestTypes: wfh
+          ? const [
+              LeaveBalanceType(
+                  type: 'wfh',
+                  offered: true,
+                  unit: 'count',
+                  phase: 1,
+                  used: 0,
+                  pending: 0)
+            ]
+          : const [],
     );
 
 final _capsCases = <EssCapabilities>[
@@ -79,7 +91,8 @@ List<(String, IconData)> _tabsBefore(
   return entries.isEmpty ? [('Home', Icons.home_outlined)] : entries;
 }
 
-List<HomeCard> _homeBefore(AppRole role, bool attendance) {
+List<HomeCard> _homeBefore(
+    AppRole role, bool attendance, EssCapabilities caps) {
   final perms = TeamPermissions.forRole(role);
   final modules = _accessible(role, attendance);
   return [
@@ -92,7 +105,8 @@ List<HomeCard> _homeBefore(AppRole role, bool attendance) {
     if (!attendance) ...[
       HomeCard.interviews,
       HomeCard.quickActions,
-      HomeCard.workFromHome,
+      // WFH follows the server's per-employee offer (KP, 22 Oct).
+      if (caps.wfhOffered) HomeCard.workFromHome,
       HomeCard.announcements,
     ] else
       HomeCard.quickActions,
@@ -236,8 +250,11 @@ void main() {
     test('Home cards', () {
       for (final role in rolesBefore) {
         for (final attendance in [false, true]) {
-          expect(homeCardsFor(TeamViewer(role: role, attendance: attendance)),
-              _homeBefore(role, attendance),
+          final caps = _caps();
+          expect(
+              homeCardsFor(
+                  TeamViewer(role: role, attendance: attendance, caps: caps)),
+              _homeBefore(role, attendance, caps),
               reason: '$role attendance=$attendance');
         }
       }
@@ -304,8 +321,15 @@ void main() {
             HomeCard.schedule,
             HomeCard.offThisWeek,
             HomeCard.quickActions,
-            HomeCard.workFromHome,
           ]);
+    });
+
+    test('the WFH card follows the server offer, whatever the role', () {
+      // Only the employees HR enabled see it (KP, 22 Oct): sales is not one.
+      final viewer = TeamViewer(role: AppRole.admin, caps: _caps(wfh: false));
+      expect(homeCardsFor(viewer), isNot(contains(HomeCard.workFromHome)));
+      final offered = TeamViewer(role: AppRole.admin, caps: _caps(wfh: true));
+      expect(homeCardsFor(offered), contains(HomeCard.workFromHome));
     });
 
     test('Me has a Work section with CRM and Tasks, and no Interviews', () {

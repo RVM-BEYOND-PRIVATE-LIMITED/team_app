@@ -601,6 +601,7 @@ class CrmLeadSummary extends Equatable {
     required this.stageName,
     required this.stageKind,
     required this.tagName,
+    required this.ownerId,
     required this.ownerName,
     required this.status,
     required this.nextFollowupAt,
@@ -618,6 +619,7 @@ class CrmLeadSummary extends Equatable {
   final String stageName;
   final CrmStageKind stageKind;
   final String? tagName;
+  final String? ownerId;
   final String? ownerName;
   final String status;
   final DateTime? nextFollowupAt;
@@ -650,6 +652,7 @@ class CrmLeadSummary extends Equatable {
       stageName: (stage['name'] ?? '').toString(),
       stageKind: CrmStageKind.parse(stage['kind']),
       tagName: tag?.name,
+      ownerId: owner?.userId,
       ownerName: owner?.name,
       status: (value['status'] ?? '').toString(),
       nextFollowupAt: _date(value['next_followup_at']),
@@ -670,6 +673,7 @@ class CrmLeadSummary extends Equatable {
         stageName,
         stageKind,
         tagName,
+        ownerId,
         ownerName,
         status,
         nextFollowupAt,

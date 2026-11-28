@@ -575,8 +575,14 @@ void main() {
       testWidgets(
           '${dark ? 'dark' : 'light'}: the shell at 320 px, text x3, '
           'keyboard up', (tester) async {
+        // An admin manager can be given priority tasks, so the Inbox is on
+        // screen (the CEO's is gone: nobody assigns the CEO a task).
         await pumpShell(tester,
-            dark: dark, size: const Size(320, 568), text: 3, keyboard: 300);
+            role: AppRole.adminManager,
+            dark: dark,
+            size: const Size(320, 568),
+            text: 3,
+            keyboard: 300);
         expect(tester.takeException(), isNull);
         expect(find.byType(TeamTabBar), findsOneWidget);
         for (final label in ['Home', 'Inbox', 'Wall', 'My Team', 'Me']) {

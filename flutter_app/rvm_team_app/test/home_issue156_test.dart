@@ -86,6 +86,17 @@ const _caps = EssCapabilities(
   wallModerate: false,
   pushEnabled: true,
   integrityRequired: false,
+  // HR enables WFH per employee; these fixtures keep it offered so the WFH
+  // card and sheet stay testable.
+  requestTypes: [
+    LeaveBalanceType(
+        type: 'wfh',
+        offered: true,
+        unit: 'count',
+        phase: 1,
+        used: 0,
+        pending: 0),
+  ],
 );
 
 /// How often each Home card asked the server, and how often its bloc was
@@ -362,7 +373,9 @@ void main() {
       final punch = _registerHome(reads, punch: _onDuty(), hold: hold);
       // Tall enough that every card is built: a card the list has not built
       // yet loads when it is.
-      await pumpHome(tester, role: AppRole.ceo, size: const Size(390, 2400));
+      // An admin manager can be given priority tasks, so the Inbox card is on Home.
+      await pumpHome(tester,
+          role: AppRole.adminManager, size: const Size(390, 2400));
       expect(tester.takeException(), isNull);
       expect(reads.all, [1, 1, 1, 1, 1]);
       expect(
@@ -423,7 +436,8 @@ void main() {
       final reads = _Reads();
       final punch = _registerHome(reads, punch: _onDuty());
       // A common phone: the cards near the screen are built first.
-      await pumpHome(tester, role: AppRole.ceo, size: const Size(360, 740));
+      await pumpHome(tester,
+          role: AppRole.adminManager, size: const Size(360, 740));
       expect(tester.takeException(), isNull);
 
       // No pull: jumps, never past either end of the list.
@@ -568,8 +582,7 @@ void main() {
       final name = dark ? 'dark' : 'light';
       final hourAgo = DateTime.now().subtract(const Duration(hours: 1));
 
-      testWidgets('$name: punch in is the green fade',
-          (tester) async {
+      testWidgets('$name: punch in is the green fade', (tester) async {
         await pumpButton(tester, onDuty: false, last: hourAgo, dark: dark);
         final look = _punchLook(tester);
         expect(look.fade, 1);
@@ -800,7 +813,6 @@ void main() {
         (find.text('Sales CRM'), '/crm'),
         (find.text('View logs'), '/me/attendance'),
         (find.text('Open'), '/work/hod'),
-        (find.text('Priority tasks'), '/notifications'),
         (find.text('All'), '/work/interviews'),
         (find.text('My day'), '/me/attendance'),
         (find.text('Requests & leave'), '/requests'),
@@ -811,6 +823,21 @@ void main() {
         await expectOpens(tester, router, target, path);
       }
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a CEO is given no task Inbox: nobody assigns the CEO a task',
+        (tester) async {
+      _registerHome(_Reads(), punch: _onDuty());
+      await pumpRouted(tester, role: AppRole.ceo);
+      expect(find.text('Priority tasks'), findsNothing);
+    });
+
+    testWidgets('an admin manager keeps the priority-task Inbox',
+        (tester) async {
+      _registerHome(_Reads(), punch: _onDuty());
+      final router = await pumpRouted(tester, role: AppRole.adminManager);
+      await expectOpens(
+          tester, router, find.text('Priority tasks'), '/notifications');
     });
 
     testWidgets('a head of department: the faculty card', (tester) async {

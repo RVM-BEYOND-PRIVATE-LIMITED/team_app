@@ -263,6 +263,7 @@ class EssCapabilities extends Equatable {
     required this.integrityRequired,
     this.feedbackSend = false,
     this.feedbackReview = false,
+    this.requestTypes = const [],
   });
 
   final List<String> tabs;
@@ -288,6 +289,18 @@ class EssCapabilities extends Equatable {
   final bool feedbackSend;
   final bool feedbackReview;
 
+  /// `requests.types` from `GET /me/capabilities`: the request types the
+  /// server offers this person, each with its own `offered` flag. WFH is
+  /// `offered` only for the employees HR enabled in `hr_ess_wfh_allowances`
+  /// (KP, 22 Oct), so the app can hide the WFH entry for everyone else.
+  final List<LeaveBalanceType> requestTypes;
+
+  /// True when the server offers work from home to this person. The Scheduler
+  /// enables it per employee (HR's allowance), so this is the one answer that
+  /// decides whether the WFH entry is shown at all.
+  bool get wfhOffered =>
+      requestTypes.any((type) => type.type == 'wfh' && type.offered);
+
   bool get canSeeHrTools => hrScope.isNotEmpty || approvalsAnyRequest;
 
   factory EssCapabilities.fromJson(Map<String, dynamic> j) {
@@ -298,6 +311,7 @@ class EssCapabilities extends Equatable {
     final push = _map(j['push']) ?? const {};
     final integrity = _map(j['integrity']) ?? const {};
     final feedback = _map(j['feedback']) ?? const {};
+    final requests = _map(j['requests']) ?? const {};
     return EssCapabilities(
       tabs: _strings(j['tabs']),
       sectionTime: _bool(sections['time']),
@@ -318,6 +332,9 @@ class EssCapabilities extends Equatable {
       integrityRequired: _bool(integrity['required']),
       feedbackSend: _bool(feedback['send']),
       feedbackReview: _bool(feedback['review']),
+      requestTypes: _maps(requests['types'])
+          .map(LeaveBalanceType.fromJson)
+          .toList(growable: false),
     );
   }
 
@@ -331,6 +348,7 @@ class EssCapabilities extends Equatable {
         wallPost,
         feedbackSend,
         feedbackReview,
+        requestTypes,
       ];
 }
 

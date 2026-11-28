@@ -33,6 +33,7 @@ import 'package:rvm_team_app/domain/quiz_models.dart';
 import 'package:rvm_team_app/features/crm/crm_home_screen.dart';
 import 'package:rvm_team_app/features/crm/crm_refresh.dart';
 import 'package:rvm_team_app/features/crm/crm_shared.dart';
+import 'package:rvm_team_app/features/shell/team_tab_scope.dart';
 import 'package:rvm_team_app/injection.dart';
 import 'package:rvm_team_app/platform/call_launcher.dart';
 import 'package:rvm_team_app/widgets/states.dart';
@@ -90,11 +91,15 @@ GoRouter _router({String initial = '/crm', bool asTab = false}) => GoRouter(
           path: '/crm',
           // As the shell holds a tab: the screen as a Scaffold's body, the
           // tab bar under it.
-          builder: (_, __) => asTab
-              ? const Scaffold(
-                  body: CrmHomeScreen(),
+          builder: (context, __) => asTab
+              ? Scaffold(
+                  body: TeamTabScope(
+                    // The shell's tab switcher: its back returns to Home.
+                    selectTab: (_) => GoRouter.of(context).go('/home'),
+                    child: const CrmHomeScreen(),
+                  ),
                   bottomNavigationBar:
-                      SizedBox(height: 62, child: Text('the tab bar')),
+                      const SizedBox(height: 62, child: Text('the tab bar')),
                 )
               : const CrmHomeScreen(),
         ),
@@ -256,6 +261,24 @@ void main() {
     expect(find.byType(BackButton), findsOneWidget);
   });
 
+  testWidgets('as the CRM tab: the system back returns Home, not exit',
+      (tester) async {
+    await pump(tester, asTab: true);
+    expect(find.text('Sales CRM'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('home body'), findsOneWidget);
+  });
+
+  testWidgets('a bare /crm (go without a stack): back returns Home',
+      (tester) async {
+    await pump(tester);
+    expect(find.text('Sales CRM'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('home body'), findsOneWidget);
+  });
+
   testWidgets('an open call: its form opens, then the highlight card leads',
       (tester) async {
     when(() => crm.homeSafe()).thenAnswer((_) async => (
@@ -408,11 +431,9 @@ void main() {
       await pump(tester, size: const Size(390, 844));
       await tester.tap(find.text('Start calling'));
       await tester.pumpAndSettle();
-      // KP's pre-call dialog: the next lead is shown before the dialer.
-      expect(find.text('Call this lead?'), findsOneWidget);
-      verifyNever(() => crm.startCall(any(), origin: any(named: 'origin')));
-      await tester.tap(find.text('Call now'));
-      await tester.pumpAndSettle();
+      // One tap: no confirmation dialog stands between the next lead and the
+      // dialer.
+      expect(find.text('Call this lead?'), findsNothing);
 
       verify(() => crm.next(bucket: null, autoDial: false)).called(1);
       verify(() => crm.startCall(501, origin: 'dialer')).called(1);

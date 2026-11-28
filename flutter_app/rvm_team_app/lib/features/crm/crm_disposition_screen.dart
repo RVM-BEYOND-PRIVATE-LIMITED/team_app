@@ -301,6 +301,11 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
                 altPhoneMasked: widget.lead.altPhoneMasked,
                 properties: widget.lead.properties,
                 whatsappOptOut: widget.lead.whatsappOptOut,
+                // The card follows the form: the stage and status the caller
+                // has just chosen, not the lead's original ones.
+                stageName: stage?.name,
+                statusLabel:
+                    connected == null ? null : _statusFor(connected, stage),
               ),
               const SizedBox(height: RvmSpacing.md),
               TeamFitText('Did the call connect?', style: muted),
@@ -776,6 +781,20 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
       messenger.showSnackBar(SnackBar(content: Text(failure.message)));
       router.go('/crm');
     }
+  }
+
+  /// The status the card shows for the form's choice. A connected call takes
+  /// its chosen stage's wording, so picking Converted (or any other stage)
+  /// stops the card saying "In progress"; a call that did not connect says so.
+  static String _statusFor(bool connected, CrmStage? stage) {
+    if (!connected) return 'Not connected';
+    return switch (stage?.kind) {
+      CrmStageKind.converted => 'Converted',
+      CrmStageKind.lost => 'Lost',
+      CrmStageKind.notConnected => 'Not connected',
+      CrmStageKind.inProgress => 'In progress',
+      _ => 'Open',
+    };
   }
 
   static String _mmss(Duration value) =>

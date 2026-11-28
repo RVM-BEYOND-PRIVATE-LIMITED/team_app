@@ -97,6 +97,28 @@ class CrmRepository with ConnectivityGuard {
     return _remote.lead(leadId);
   }
 
+  /// The lead panel's edit (`PATCH /crm/leads/:id`). A remark becomes the
+  /// latest remark and a timeline row; the server refuses a lead that is not
+  /// the caller's own (or in their scope).
+  Future<CrmLeadDetail> updateLead(
+    int leadId, {
+    String? name,
+    String? altPhone,
+    Map<String, String>? props,
+    String? remark,
+    String? idempotencyKey,
+  }) async {
+    await ensureOnline();
+    return _remote.updateLead(
+      leadId,
+      name: name,
+      altPhone: altPhone,
+      props: props,
+      remark: remark,
+      idempotencyKey: idempotencyKey,
+    );
+  }
+
   Future<CrmTimelinePage> timeline(int leadId,
       {String? cursor, int limit = 50}) async {
     await ensureOnline();

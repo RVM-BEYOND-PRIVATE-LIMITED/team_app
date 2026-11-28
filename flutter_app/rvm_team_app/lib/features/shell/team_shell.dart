@@ -25,6 +25,7 @@ import '../../router/module_routes.dart';
 import '../stage2/stage2_shared.dart';
 import 'open_modules.dart';
 import 'tab_registry.dart';
+import 'team_tab_scope.dart';
 
 /// The five Keka-style tabs: Home · Inbox · Wall · My Team · Me, from the tab
 /// registry ([teamTabRegistry], team_app #50).
@@ -185,6 +186,18 @@ class _TeamShellState extends State<TeamShell> {
     final repo = stage2RepositoryOrNull();
     if (repo == null) return null;
     final result = await repo.accessSafe();
+    // A 401 here is a sign-in that has ended, not "this phone" (a 403) or
+    // "signed in elsewhere" (a 200 with flags). The read is soft so it never
+    // stops the debugger mid-build; signing out is the clean way back instead
+    // of a Home whose every Scheduler read would 401.
+    final failure = result.failure;
+    if (result.data == null &&
+        (failure is UnauthorizedFailure || failure?.statusCode == 401)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        context.read<TeamAuthBloc>().add(TeamSessionExpired(failure?.message));
+      });
+    }
     return result.data;
   }
 
@@ -215,6 +228,15 @@ class _TeamShellState extends State<TeamShell> {
     ));
     final index = _index.clamp(0, tabs.length - 1);
     final open = {..._opened, tabs[index].id};
+    void selectTab(String id) {
+      final i = tabs.indexWhere((tab) => tab.id == id);
+      if (i < 0 || !mounted) return;
+      setState(() {
+        _index = i;
+        _opened.add(tabs[i].id);
+      });
+    }
+
     final shell = Scaffold(
       backgroundColor: p.bg,
       body: IndexedStack(
@@ -237,15 +259,24 @@ class _TeamShellState extends State<TeamShell> {
                 selectedIcon: tab.selectedIcon),
         ],
         selectedIndex: index,
-        onSelected: (i) => setState(() {
-          _index = i;
-          _opened.add(tabs[i].id);
-        }),
+        onSelected: (i) => selectTab(tabs[i].id),
       ),
     );
     return _GlobalAccessGate(
       future: _access ??= _loadAccess(),
-      child: shell,
+      child: TeamTabScope(
+        selectTab: selectTab,
+        child: PopScope(
+          // The shell is the app's root route: Android back on any tab but
+          // Home returns to Home instead of closing the whole app.
+          canPop: index == 0,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            if (index != 0) selectTab('home');
+          },
+          child: shell,
+        ),
+      ),
     );
   }
 }

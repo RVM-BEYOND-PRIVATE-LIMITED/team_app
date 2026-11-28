@@ -44,6 +44,7 @@ class CrmModuleState extends Equatable {
     this.status = CrmModuleStatus.unknown,
     this.module,
     this.off = false,
+    this.me,
   });
 
   final CrmModuleStatus status;
@@ -52,6 +53,12 @@ class CrmModuleState extends Equatable {
   /// A 404 from `/crm/module`: the module is off for this person. Hide the
   /// CRM entries; show no error.
   final bool off;
+
+  /// The caller in the CRM (`GET /crm/me`), asked once the module answers
+  /// that it is open. Its `capabilities` and `user_id` let the screens show
+  /// only what the server will allow (the CRM remains the authority). Null
+  /// while unknown or where the request could not be made.
+  final CrmMe? me;
 
   /// True when the CRM entries may be shown. Unknown (not asked, or an ask
   /// with no answer yet) leaves them as they were; a 200 with `crm.enabled`
@@ -65,7 +72,7 @@ class CrmModuleState extends Equatable {
   List<String> get tabs => module?.tabs ?? const [];
 
   @override
-  List<Object?> get props => [status, module, off];
+  List<Object?> get props => [status, module, off, me];
 }
 
 // ── bloc ────────────────────────────────────────────────────────────────
@@ -77,8 +84,15 @@ class CrmModuleState extends Equatable {
 /// means the module is off ([CrmModuleState.off]) and hides the entries with
 /// no error. Any other failed ask keeps the last answer, so a brief network
 /// loss never removes a screen that is already on show.
+///
+/// Once the module is open, [loadMe] asks `/crm/me` for the caller's
+/// capabilities and id. Screens read those to hide a control the server would
+/// refuse (Transfer to me for a caller, an edit on somebody else's lead); the
+/// server still checks every request.
 class CrmModuleBloc extends Bloc<CrmModuleEvent, CrmModuleState> {
-  CrmModuleBloc(this._load) : super(const CrmModuleState()) {
+  CrmModuleBloc(this._load, {Future<CrmMe> Function()? loadMe})
+      : _loadMe = loadMe,
+        super(const CrmModuleState()) {
     on<CrmModuleLoadRequested>((_, emit) => _ask(emit));
     on<CrmModuleRefreshRequested>((_, emit) async {
       if (state.status == CrmModuleStatus.unknown) return;
@@ -93,6 +107,9 @@ class CrmModuleBloc extends Bloc<CrmModuleEvent, CrmModuleState> {
 
   final Future<CrmModule> Function() _load;
 
+  /// The caller's CRM capabilities, asked after an open module answer.
+  final Future<CrmMe> Function()? _loadMe;
+
   /// Bumped on every sign-out, so an answer for an earlier session is dropped.
   int _session = 0;
   bool _asking = false;
@@ -106,6 +123,7 @@ class CrmModuleBloc extends Bloc<CrmModuleEvent, CrmModuleState> {
       status: CrmModuleStatus.loading,
       module: previous.module,
       off: previous.off,
+      me: previous.me,
     ));
     CrmModule? answer;
     var off = false;
@@ -121,7 +139,22 @@ class CrmModuleBloc extends Bloc<CrmModuleEvent, CrmModuleState> {
     if (session != _session) return;
     _asking = false;
     if (answer != null) {
-      emit(CrmModuleState(status: CrmModuleStatus.ready, module: answer));
+      CrmMe? me;
+      if (answer.enabled && _loadMe != null) {
+        try {
+          me = await _loadMe();
+          if (session != _session) return;
+        } catch (_) {
+          // The capabilities are a courtesy for the screens; the server still
+          // decides every request. Keep the last answer.
+          me = previous.me;
+        }
+      }
+      emit(CrmModuleState(
+        status: CrmModuleStatus.ready,
+        module: answer,
+        me: answer.enabled ? me : null,
+      ));
       return;
     }
     if (off) {

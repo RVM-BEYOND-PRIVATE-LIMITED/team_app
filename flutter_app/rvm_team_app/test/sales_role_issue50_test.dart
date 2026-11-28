@@ -216,7 +216,9 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('SALES EXECUTIVE'), findsOneWidget);
       expect(find.text('Quick actions'), findsOneWidget);
-      expect(find.text('Work from home'), findsOneWidget);
+      // WFH is offered only to the employees HR enabled (in practice IT), so
+      // a sales login does not see it.
+      expect(find.text('Work from home'), findsNothing);
       expect(find.text('Announcements'), findsNothing);
       expect(reads.interviews, 0);
       expect(reads.announcements, 0);

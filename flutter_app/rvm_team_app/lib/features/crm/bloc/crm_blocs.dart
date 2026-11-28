@@ -232,6 +232,13 @@ class CrmLeadWhatsappSent extends CrmLeadEvent {
   final int templateId;
 }
 
+/// The lead panel's remark saved (`PATCH /crm/leads/:id`). It becomes the
+/// latest remark and one timeline row.
+class CrmLeadRemarkUpdated extends CrmLeadEvent {
+  const CrmLeadRemarkUpdated(this.remark);
+  final String remark;
+}
+
 class CrmLeadState extends Equatable {
   const CrmLeadState({
     this.loading = false,
@@ -284,6 +291,8 @@ class CrmLeadBloc extends Bloc<CrmLeadEvent, CrmLeadState> {
     on<CrmLeadTransferRequested>((_, emit) => _transfer(emit));
     on<CrmLeadReferenceAdded>(
         (event, emit) => _reference(emit, event.name, event.phone));
+    on<CrmLeadRemarkUpdated>(
+        (event, emit) => _updateRemark(emit, event.remark));
     on<CrmLeadWhatsappSent>((event, emit) async {
       if (state.busy) return;
       emit(state.copyWith(busy: true, clearMessage: true));
@@ -351,6 +360,40 @@ class CrmLeadBloc extends Bloc<CrmLeadEvent, CrmLeadState> {
         message: result.existed
             ? 'That number is already on file.'
             : 'Reference added.',
+      ));
+    } on Failure catch (failure) {
+      emit(state.copyWith(busy: false, failure: failure));
+    }
+  }
+
+  Future<void> _updateRemark(Emitter<CrmLeadState> emit, String remark) async {
+    if (state.busy) return;
+    final text = remark.trim();
+    if (text.isEmpty) {
+      emit(state.copyWith(
+          failure: const UnknownFailure('Write a remark first.')));
+      return;
+    }
+    emit(state.copyWith(busy: true, clearMessage: true, clearFailure: true));
+    try {
+      final lead = await _repository.updateLead(
+        leadId,
+        remark: text,
+        idempotencyKey: IdempotencyInterceptor.newKey(),
+      );
+      List<CrmTimelineEvent> timeline = state.timeline;
+      try {
+        final page = await _repository.timeline(leadId);
+        timeline = page.events;
+      } catch (_) {
+        // The saved remark is the lead's answer; the timeline catches up on
+        // the next refresh if this read fails.
+      }
+      emit(state.copyWith(
+        busy: false,
+        lead: lead,
+        timeline: timeline,
+        message: 'Remark updated.',
       ));
     } on Failure catch (failure) {
       emit(state.copyWith(busy: false, failure: failure));
@@ -618,7 +661,11 @@ class CrmCalendarBloc extends Bloc<CrmCalendarEvent, CrmCalendarState> {
     final now = DateTime.now();
     final start = DateTime(now.year, now.month, now.day)
         .subtract(Duration(days: now.weekday - DateTime.monday));
-    final end = start.add(const Duration(days: 6));
+    // The server allows at most 31 days per read. The list is the current week
+    // plus the next four, so a lead whose next follow-up is next week (or
+    // later this month) is not left out, which the old Monday-to-Sunday read
+    // did.
+    final end = start.add(const Duration(days: 31));
     try {
       final followups = await _repository.followups(from: start, to: end);
       emit(CrmCalendarState(

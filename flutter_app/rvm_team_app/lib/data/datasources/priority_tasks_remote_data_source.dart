@@ -13,12 +13,22 @@ class PriorityTasksRemoteDataSource with DioExecutor {
 
   final Dio _dio;
 
+  /// The Home card's read. A refusal is a value the card shows, not a
+  /// DioException the debugger stops on (the card is optional, and a 401 here
+  /// must not look like a crash). The other calls keep the ordinary 401 path
+  /// so a spent session still ends.
   Future<PriorityInbox> inbox() => guard(() async {
-        final res = await _dio.get('/priority-tasks/inbox');
-        return PriorityInbox.fromJson((res.data as Map).cast<String, dynamic>());
+        final res = await _dio.get(
+          '/priority-tasks/inbox',
+          options: Options(validateStatus: (_) => true),
+        );
+        return PriorityInbox.fromJson(
+            (bodyOf(res) as Map).cast<String, dynamic>());
       });
 
-  Future<PriorityTask> update(String id, {String? status, String? progressNote}) => guard(() async {
+  Future<PriorityTask> update(String id,
+          {String? status, String? progressNote}) =>
+      guard(() async {
         final res = await _dio.patch('/priority-tasks/$id', data: {
           if (status != null) 'status': status,
           if (progressNote != null) 'progress_note': progressNote,
@@ -27,9 +37,11 @@ class PriorityTasksRemoteDataSource with DioExecutor {
       });
 
   Future<PriorityTask> cancel(String id, String reason) => guard(() async {
-        final res = await _dio.patch('/priority-tasks/$id/cancel', data: {'reason': reason});
+        final res = await _dio
+            .patch('/priority-tasks/$id/cancel', data: {'reason': reason});
         return PriorityTask.fromJson((res.data as Map).cast<String, dynamic>());
       });
 
-  Future<void> acknowledge(String id) => guard(() => _dio.post('/priority-tasks/$id/ack'));
+  Future<void> acknowledge(String id) =>
+      guard(() => _dio.post('/priority-tasks/$id/ack'));
 }

@@ -248,8 +248,10 @@ void configureDependencies(AuthSession session) {
         () => TeamModulesBloc(getIt<TeamModulesRepository>().modules))
     // The CRM's own tab list (#161): the shell's CRM tab and the CRM hub read
     // the same answer. A 404 from /crm/module is the module off.
-    ..registerLazySingleton<CrmModuleBloc>(
-        () => CrmModuleBloc(getIt<CrmRepository>().module))
+    ..registerLazySingleton<CrmModuleBloc>(() => CrmModuleBloc(
+          getIt<CrmRepository>().module,
+          loadMe: getIt<CrmRepository>().me,
+        ))
     // A saved call form tells the CRM's open screens (the home counts and the
     // performance cards) to reload, so the numbers never trail the web CRM.
     ..registerLazySingleton<CrmRefreshBus>(CrmRefreshBus.new);

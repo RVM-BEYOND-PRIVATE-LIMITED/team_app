@@ -6,8 +6,12 @@ import '../router/module_routes.dart';
 /// What a role may see and do in Team RVM, limited to what the Scheduler
 /// backend actually serves today. Encoded from `Scheduler_Backend`:
 ///
-/// - Priority tasks read = `requireRole(admin)` → admin, super_admin,
-///   admin_manager, hoo, ceo (admin's inheritors). NOT hr, faculty, hod.
+/// - Priority tasks (the Inbox) are for the admin-level roles, minus the CEO:
+///   in `config/reportingPolicy.js` the CEO only sets tasks and
+///   `TASK_ASSIGNEE_ROLES` leaves the CEO out, so nobody can assign one to
+///   them and the Inbox is hidden. A sales login is not admin-level, and its
+///   workspace fence (`config/salesFence.js`) admits no `/api/priority-tasks`
+///   route, so it has no Inbox either.
 /// - Faculty work (batches + student attendance) = `hasRole(faculty)`; a HOD
 ///   inherits faculty. The `GET /api/batches` reply is filtered server-side to
 ///   the caller's own batches for faculty.
@@ -49,13 +53,25 @@ class TeamPermissions {
   /// Branch announcements (Scheduler `GET /api/announcements`) on Home.
   final bool canSeeAnnouncements;
 
-  static bool _adminLevel(AppRole r) => switch (r) {
+  /// The Scheduler's task participants (`config/reportingPolicy.js`,
+  /// `TASK_ASSIGNEE_ROLES`): every staff role except the CEO. The CEO only
+  /// sets tasks, so nobody can assign one to them. A sales login is left out
+  /// too: the role is an assignee, but its workspace fence
+  /// (`config/salesFence.js`) admits no `/api/priority-tasks` route.
+  ///
+  /// The legacy role strings are not in `config/roles.js`, so the Scheduler
+  /// knows no task rule for them and they are left out as well.
+  static bool _canBeSetATask(AppRole r) => switch (r) {
         AppRole.admin ||
+        AppRole.faculty ||
         AppRole.superAdmin ||
-        AppRole.adminManager ||
+        AppRole.accountsAdmin ||
         AppRole.hoo ||
-        AppRole.ceo ||
-        AppRole.accountsAdmin =>
+        AppRole.hod ||
+        AppRole.adminManager ||
+        AppRole.hr ||
+        AppRole.hrExecutive ||
+        AppRole.hodPlacement =>
           true,
         _ => false,
       };
@@ -72,7 +88,7 @@ class TeamPermissions {
     final salesOnly = role == AppRole.salesExecutive;
     return TeamPermissions(
       role: role,
-      canSeePriorityTasks: _adminLevel(role),
+      canSeePriorityTasks: _canBeSetATask(role),
       canSeeFacultyWork: faculty,
       canSeeInterviews: !salesOnly,
       canSeeHodWork: hod,
@@ -93,7 +109,9 @@ class TeamPermissions {
 //                                      tasks
 //   Sales executive                    tasks
 //   HR                                 complaints, tasks
-//   Head of Placement / placement team placement, tasks
+//   HR Executive                       tasks (the complaints desk refuses it)
+//   Head of Placement                  placement, tasks
+//   Placement team (team_scopes row)   placement, tasks, from the server list
 //   Marketing and editors              social, tasks (attendance-only too)
 //   Appointed community moderator      moderation, plus their own role's modules
 //   CEO, Super Admin                   everything except moderation (unless
@@ -127,8 +145,14 @@ const Set<TeamModule> _salesModules = {
   TeamModule.tasks,
 };
 
+// The Scheduler's COMPLAINT_ROLES is admin_manager, hoo, super_admin, ceo and
+// hr; the HR Executive is deliberately outside it, so it gets Tasks only.
 const Set<TeamModule> _hrModules = {
   TeamModule.complaints,
+  TeamModule.tasks,
+};
+
+const Set<TeamModule> _hrExecutiveModules = {
   TeamModule.tasks,
 };
 
@@ -149,11 +173,13 @@ Set<TeamModule>? prescribedTeamModules(AppRole role) => switch (role) {
       AppRole.ceo || AppRole.superAdmin => _everythingButModeration,
       AppRole.adminManager || AppRole.hoo => _adminManagerModules,
       AppRole.salesExecutive => _salesModules,
-      AppRole.hr || AppRole.hrExecutive => _hrModules,
-      AppRole.hodPlacement ||
-      AppRole.placementHead ||
-      AppRole.placementExecutive =>
-        _placementModules,
+      AppRole.hr => _hrModules,
+      AppRole.hrExecutive => _hrExecutiveModules,
+      // The placement team is `hod_placement`, or any login with a
+      // `team_scopes` placement row (config/teamModules.js + lib/appModules.js).
+      // The legacy placement role strings are not in `config/roles.js`, so they
+      // keep the Scheduler's answer instead of a table row of their own.
+      AppRole.hodPlacement => _placementModules,
       _ => null,
     };
 
@@ -231,14 +257,33 @@ bool canSeeSecurityAlerts(AppRole role) => canAdministerAttendance(role);
 /// True when [location] is one of the finer role-only screens above and
 /// [role] may not open it. The router sends such a location to `/home`, like a
 /// module the person does not have.
-bool roleBlockedLocation(String location, AppRole role) => switch (location) {
-      '/scorecards/branches' => !canSeeBranchScorecards(role),
-      '/scorecards/ceo' => !canSeeCeoScorecard(role),
-      '/scorecards/targets' => !canSeeTargets(role),
-      '/security/phones' => !canApprovePhones(role),
-      '/security/alerts' => !canSeeSecurityAlerts(role),
-      _ => false,
-    };
+bool roleBlockedLocation(String location, AppRole role) {
+  final perms = TeamPermissions.forRole(role);
+  // The teaching screens are only offered to faculty and HOD (the app's
+  // `canSeeFacultyWork`), and every `/work/batch/:id/...` screen is one of
+  // them: a mark, an online roster, a remark.
+  if (location == '/work/batches' ||
+      location == '/work/my-day' ||
+      location == '/work/indicators' ||
+      location.startsWith('/work/batch/')) {
+    return !perms.canSeeFacultyWork;
+  }
+  return switch (location) {
+    '/scorecards/branches' => !canSeeBranchScorecards(role),
+    '/scorecards/ceo' => !canSeeCeoScorecard(role),
+    '/scorecards/targets' => !canSeeTargets(role),
+    '/security/phones' => !canApprovePhones(role),
+    '/security/alerts' => !canSeeSecurityAlerts(role),
+    // Faculty Development: FD_ROLES in config/facultyDevPolicy.js.
+    '/work/hod' => !perms.canSeeHodWork,
+    // The leaders' overview: LEADER_ROLES in the ESS policy/leaders.js.
+    '/leaders' => role != AppRole.ceo && role != AppRole.superAdmin,
+    // Every role may read its interview panel list; a sales login may not
+    // reach the Scheduler route at all (its workspace fence).
+    '/work/interviews' => !perms.canSeeInterviews,
+    _ => false,
+  };
+}
 
 /// Who is looking: what every tab, Home card and Me tile rule reads
 /// (team_app #50, item 6).

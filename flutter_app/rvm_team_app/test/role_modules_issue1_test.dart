@@ -92,21 +92,25 @@ void main() {
           ['tasks', 'crm']);
     });
 
-    test('HR', () {
-      for (final role in [AppRole.hr, AppRole.hrExecutive]) {
-        expect(modulesFor(role), {TeamModule.complaints, TeamModule.tasks});
-        expect(workTilesFor(role), ['tasks', 'complaints']);
-      }
+    test('HR, and the HR Executive without the complaints desk', () {
+      // COMPLAINT_ROLES excludes hr_executive (config/reportingPolicy.js is
+      // not the source here: controllers/studentDeskComplaintsController.js).
+      expect(modulesFor(AppRole.hr), {TeamModule.complaints, TeamModule.tasks});
+      expect(workTilesFor(AppRole.hr), ['tasks', 'complaints']);
+      expect(modulesFor(AppRole.hrExecutive), {TeamModule.tasks});
+      expect(workTilesFor(AppRole.hrExecutive), ['tasks']);
     });
 
-    test('Head of Placement and the placement team', () {
-      for (final role in [
-        AppRole.hodPlacement,
-        AppRole.placementHead,
-        AppRole.placementExecutive,
-      ]) {
-        expect(modulesFor(role), {TeamModule.placement, TeamModule.tasks});
-        expect(workTilesFor(role), ['tasks', 'placement']);
+    test('Head of Placement, and the placement team from its team scope', () {
+      expect(modulesFor(AppRole.hodPlacement),
+          {TeamModule.placement, TeamModule.tasks});
+      expect(workTilesFor(AppRole.hodPlacement), ['tasks', 'placement']);
+      // The legacy role strings are not in config/roles.js: the placement
+      // team is a team_scopes membership, so the app keeps the server answer.
+      for (final role in [AppRole.placementHead, AppRole.placementExecutive]) {
+        expect(modulesFor(role), {TeamModule.tasks});
+        expect(modulesFor(role, granted: {TeamModule.placement}),
+            {TeamModule.placement, TeamModule.tasks});
       }
     });
 
@@ -169,13 +173,20 @@ void main() {
           ['home', 'tasks', 'wall', 'team', 'me']);
       expect(tabsFor(AppRole.salesExecutive, granted: {TeamModule.crm}),
           ['home', 'crm', 'tasks', 'wall', 'team', 'me']);
-      expect(tabsFor(AppRole.hr), ['home', 'tasks', 'wall', 'team', 'me']);
+      // HR and the placement HOD are task participants too, so their Inbox
+      // is shown; the HR Executive gets no complaints desk but keeps the Inbox.
+      expect(tabsFor(AppRole.hr),
+          ['home', 'inbox', 'tasks', 'wall', 'team', 'me']);
+      expect(tabsFor(AppRole.hrExecutive),
+          ['home', 'inbox', 'tasks', 'wall', 'team', 'me']);
       expect(tabsFor(AppRole.hodPlacement),
-          ['home', 'tasks', 'wall', 'team', 'me']);
+          ['home', 'inbox', 'tasks', 'wall', 'team', 'me']);
+      // The CEO sets tasks; the Scheduler refuses to assign one to the CEO
+      // (`TASK_ASSIGNEE_ROLES`), so there is no Inbox to show.
       expect(tabsFor(AppRole.ceo),
-          ['home', 'inbox', 'tasks', 'social', 'wall', 'team', 'me']);
+          ['home', 'tasks', 'social', 'wall', 'team', 'me']);
       expect(tabsFor(AppRole.ceo, granted: {TeamModule.crm}),
-          ['home', 'crm', 'inbox', 'tasks', 'social', 'wall', 'team', 'me']);
+          ['home', 'crm', 'tasks', 'social', 'wall', 'team', 'me']);
     });
 
     test('a role the table does not name keeps its server switches', () {
@@ -209,6 +220,60 @@ void main() {
   });
 
   group('finer role rules from the plan', () {
+    test('the priority-task Inbox is only for roles that can be given a task',
+        () {
+      // Scheduler reportingPolicy.js: TASK_ASSIGNEE_ROLES is every role but
+      // the CEO's; salesFence.js keeps /api/priority-tasks from sales.
+      expect(TeamPermissions.forRole(AppRole.ceo).canSeePriorityTasks, isFalse);
+      expect(
+          TeamPermissions.forRole(AppRole.salesExecutive).canSeePriorityTasks,
+          isFalse);
+      // Legacy role strings have no Scheduler task rule, so no Inbox.
+      for (final role in [
+        AppRole.placementHead,
+        AppRole.placementExecutive,
+        AppRole.adminExecutive,
+        AppRole.unknown,
+      ]) {
+        expect(TeamPermissions.forRole(role).canSeePriorityTasks, isFalse,
+            reason: '$role is not a Scheduler task role');
+      }
+      for (final role in [
+        AppRole.admin,
+        AppRole.faculty,
+        AppRole.superAdmin,
+        AppRole.accountsAdmin,
+        AppRole.hoo,
+        AppRole.hod,
+        AppRole.adminManager,
+        AppRole.hr,
+        AppRole.hrExecutive,
+        AppRole.hodPlacement,
+      ]) {
+        expect(TeamPermissions.forRole(role).canSeePriorityTasks, isTrue,
+            reason: '$role can be given a priority task');
+      }
+    });
+
+    test('WFH is offered only when the server says so for this person', () {
+      // `GET /me/capabilities` -> requests.types carries `offered`; HR's
+      // per-employee allowance (in practice IT) is what sets it.
+      EssCapabilities caps(List<Object?> types) => EssCapabilities.fromJson({
+            'requests': {'types': types},
+          });
+      expect(
+          caps([
+            {'type': 'wfh', 'offered': true, 'unit': 'count', 'phase': 1}
+          ]).wfhOffered,
+          isTrue);
+      expect(
+          caps([
+            {'type': 'wfh', 'offered': false, 'unit': 'count', 'phase': 1}
+          ]).wfhOffered,
+          isFalse);
+      expect(caps(const []).wfhOffered, isFalse);
+    });
+
     test('rupee figures are for the HoO, CEO and Super Admin only', () {
       for (final role in [
         AppRole.adminManager,

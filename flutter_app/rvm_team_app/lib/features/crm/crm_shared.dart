@@ -67,53 +67,27 @@ Widget crmFailure(
   );
 }
 
-/// The pre-call dialog KP asked for: the lead's identity and subject shown
-/// between the call icon and the phone's dialer. Returns true when the caller
-/// taps "Call now"; Cancel, the barrier and back are false.
-Future<bool> showCrmCallDialog(
-  BuildContext context, {
-  required CrmLeadSummary summary,
-  String? altPhoneMasked,
-  Map<String, String>? properties,
-  bool whatsappOptOut = false,
-}) async {
-  final confirmed = await showTeamDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('Call this lead?'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 420),
-        child: SingleChildScrollView(
-          child: CrmLeadContextCard(
-            summary: summary,
-            altPhoneMasked: altPhoneMasked,
-            properties: properties,
-            whatsappOptOut: whatsappOptOut,
-            card: false,
-          ),
-        ),
-      ),
-      actions: [
-        TeamDialogActions(
-          confirmLabel: 'Call now',
-          onCancel: () => Navigator.pop(dialogContext, false),
-          onConfirm: () => Navigator.pop(dialogContext, true),
-        ),
-      ],
-    ),
+/// The masked number the way the CRM shows it: JetBrains Mono, one step above
+/// the caption and in the full text colour, so it reads at a glance without
+/// ever showing the real number. [onShell] is for the dark summary block.
+TextStyle crmPhoneStyle(BuildContext context, {bool onShell = false}) {
+  final p = context.palette;
+  return RvmType.mono.copyWith(
+    fontSize: 14,
+    height: 20 / 14,
+    color: onShell ? p.onShell : p.text,
+    fontWeight: FontWeight.w700,
   );
-  return confirmed == true;
 }
 
 /// Starts a call from the app: the server opens the call and returns the
 /// number once; the phone's dialer opens with it. Then the disposition form is
 /// shown, even after the app is killed (the server keeps the open call).
 ///
-/// Before the dialer takes over, KP's call icon shows the lead to the caller
-/// ([showCrmCallDialog]): who it is and what the lead is about, so nobody
-/// dials blind. The app's own screens already hold the [lead], so the dialog
-/// costs no request. Auto-dial (a saved call asking for the next one) keeps
-/// its one step and does not ask.
+/// One tap: the lead's context is already shown on the form ([CrmLeadContextCard]),
+/// so no confirmation stands between the Call button and the dialer. The other
+/// arguments are kept for the screens that already hold the lead; auto-dial
+/// (a saved call asking for the next one) is the same one step.
 Future<void> startCrmCall(
   BuildContext context, {
   required int leadId,
@@ -128,16 +102,6 @@ Future<void> startCrmCall(
   final messenger = ScaffoldMessenger.of(context);
   final router = GoRouter.of(context);
   try {
-    if (!autoDial && lead != null) {
-      final confirmed = await showCrmCallDialog(
-        context,
-        summary: lead,
-        altPhoneMasked: altPhoneMasked,
-        properties: properties,
-        whatsappOptOut: whatsappOptOut,
-      );
-      if (!confirmed || !context.mounted) return;
-    }
     final started = await repo.startCall(leadId, origin: origin);
     final number = started.phone;
     if (number == null || number.isEmpty) {
@@ -275,6 +239,10 @@ class CrmLeadTile extends StatelessWidget {
     final p = context.palette;
     final overdue = lead.overdue;
     final sub = RvmType.bodySm.copyWith(color: p.textMuted);
+    // The masked number and stage read in the full text colour, so the
+    // number is not lost in the muted follow-up line.
+    final phoneLine = RvmType.bodySm
+        .copyWith(color: p.text, fontWeight: FontWeight.w600);
     final words = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -282,7 +250,8 @@ class CrmLeadTile extends StatelessWidget {
         TeamFitText(lead.name,
             style: RvmType.body
                 .copyWith(fontWeight: FontWeight.w700, color: p.text)),
-        TeamFitText('${lead.phoneMasked} · ${lead.stageName}', style: sub),
+        TeamFitText('${lead.phoneMasked} · ${lead.stageName}',
+            style: phoneLine),
         if (lead.nextFollowupAt != null)
           TeamFitText(
             'Follow-up ${crmWhen(lead.nextFollowupAt!)}',
@@ -331,15 +300,18 @@ class CrmLeadTile extends StatelessWidget {
 }
 
 /// The lead's context — who the caller is talking to and what the lead is
-/// about — as the web CRM's lead panel shows it. Used in the pre-call dialog
-/// (KP's call-form review) and at the top of the disposition form, so the
-/// caller never dials blind.
+/// about — as the web CRM's lead panel shows it, at the top of the disposition
+/// form, so the caller never dials blind.
 ///
 /// The name, masked number and alternate, campaign and source, the stage and
 /// tag, the owner, the queue status, the attempts, the next follow-up and the
 /// last contact, the latest remark, and every filled custom field (when the
 /// screen holds the full detail). The number stays masked, as everywhere in
 /// the CRM; the real one only goes to the dialer from `startCrmCall`.
+///
+/// [stageName] and [statusLabel] let the call form show the stage its caller
+/// has just picked, instead of the one the lead had when the form opened;
+/// without them the lead's own values are used.
 class CrmLeadContextCard extends StatelessWidget {
   const CrmLeadContextCard({
     super.key,
@@ -348,6 +320,8 @@ class CrmLeadContextCard extends StatelessWidget {
     this.properties,
     this.whatsappOptOut = false,
     this.card = true,
+    this.stageName,
+    this.statusLabel,
   });
 
   final CrmLeadSummary summary;
@@ -358,6 +332,13 @@ class CrmLeadContextCard extends StatelessWidget {
   /// True draws the kit card (the disposition form); false is the bare
   /// column a dialog's content already sits on.
   final bool card;
+
+  /// The stage to show when the caller has moved the form's Stage dropdown.
+  final String? stageName;
+
+  /// The status to show for that stage; null falls back to the lead's queue
+  /// status.
+  final String? statusLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -370,7 +351,8 @@ class CrmLeadContextCard extends StatelessWidget {
     final campaign = [summary.campaignName, summary.source]
         .where((value) => value.isNotEmpty)
         .join(' · ');
-    final status = _statusLabel(summary.status);
+    final status = statusLabel ?? _statusLabel(summary.status);
+    final shownStage = stageName ?? summary.stageName;
     final filled = [
       for (final entry in (properties ?? const <String, String>{}).entries)
         if (entry.value.trim().isNotEmpty) entry,
@@ -391,8 +373,7 @@ class CrmLeadContextCard extends StatelessWidget {
                   TeamFitText(summary.name,
                       style: RvmType.h3.copyWith(color: p.text)),
                   if (phones.isNotEmpty)
-                    TeamFitText(phones,
-                        style: RvmType.mono.copyWith(color: p.textMuted)),
+                    TeamFitText(phones, style: crmPhoneStyle(context)),
                   if (campaign.isNotEmpty)
                     TeamFitText(campaign,
                         style: RvmType.bodySm.copyWith(color: p.textMuted)),
@@ -406,7 +387,7 @@ class CrmLeadContextCard extends StatelessWidget {
           spacing: RvmSpacing.sm,
           runSpacing: RvmSpacing.sm,
           children: [
-            TeamPill(label: summary.stageName, tone: TeamPillTone.dark),
+            TeamPill(label: shownStage, tone: TeamPillTone.dark),
             if (summary.tagName != null && summary.tagName!.isNotEmpty)
               TeamPill(label: summary.tagName!),
             if (summary.ownerName != null && summary.ownerName!.isNotEmpty)

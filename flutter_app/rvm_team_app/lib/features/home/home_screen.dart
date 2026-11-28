@@ -49,9 +49,13 @@ class _HomeScreenState extends State<HomeScreen> {
           return const SizedBox.shrink();
         }
         final identity = auth.identity;
+        // The shell provides its capabilities bloc above every tab: Home
+        // needs the same answer for the cards whose switch the ESS owns (WFH).
+        final caps = context.watch<CapabilitiesBloc>().state.data;
         final viewer = TeamViewer(
           role: identity?.role ?? AppRole.unknown,
           attendance: identity?.attendance == true,
+          caps: caps,
           modules: openTeamModules(),
         );
         final cards = homeCardsFor(viewer);

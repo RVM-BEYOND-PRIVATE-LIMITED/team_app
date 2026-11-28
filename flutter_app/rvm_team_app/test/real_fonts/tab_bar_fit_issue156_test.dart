@@ -86,12 +86,12 @@ void main() {
   };
 
   test('the sets are the real ones', () {
+    // The CEO gets no Inbox: nobody can assign a priority task to the CEO.
     expect([
       for (final t in sets['CEO']!) t.label
     ], [
       'Home',
       'CRM',
-      'Inbox',
       'Tasks',
       'Social',
       'Wall',

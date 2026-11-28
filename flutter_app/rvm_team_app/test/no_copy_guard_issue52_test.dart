@@ -81,12 +81,27 @@ final _textField = RegExp(r'\b(TextField|TextFormField|CupertinoTextField|'
 final _readOnly = RegExp(r'\breadOnly\s*:\s*true\b');
 final _selectionOff = RegExp(r'\benableInteractiveSelection\s*:\s*false\b');
 
+/// The CRM lead screen may copy one note (a remark). It is not the masked
+/// number: the field review asked for remarks to be copyable, and the phone
+/// stays unselectable, uncopyable and unrevealed. Only these exact findings
+/// are allowed in that file; anything else there, and any other file, fails.
+const _remarkCopyAllowed = <String, Set<String>>{
+  'lib/features/crm/crm_lead_screen.dart': {
+    'uses Clipboard',
+    'uses ClipboardData',
+    'draws Icons.copy_rounded',
+    'labels IconButton "Copy remark"',
+    'labels IconButton "Remark copied."',
+  },
+};
+
 /// Why [source] lets a sensitive value out by copy, selection or reveal, one
-/// line each; empty when it does not. Comments never count.
-List<String> copyFindings(String source) {
+/// line each; empty when it does not. Comments never count. Pass [file] to
+/// apply the narrow remark-copy allowance above.
+List<String> copyFindings(String source, {String? file}) {
   final lexed = lex(source);
   final controls = controlsIn(lexed);
-  return [
+  final found = [
     for (final m in _clipboard.allMatches(lexed.masked)) 'uses ${m.group(0)}',
     for (final m in _selectable.allMatches(lexed.masked)) 'draws ${m.group(0)}',
     for (final _ in _selectionOn.allMatches(lexed.masked))
@@ -107,6 +122,8 @@ List<String> copyFindings(String source) {
       else if (_copyLabel.hasMatch(s.text) && s.text.length <= 40)
         'labels "${s.text}"',
   ];
+  final allowed = file == null ? const <String>{} : _remarkCopyAllowed[file] ?? const {};
+  return [for (final finding in found) if (!allowed.contains(finding)) finding];
 }
 
 /// Region-wide selection: everything drawn under one can be selected and
@@ -487,7 +504,7 @@ final u = Uri(scheme: 'tel', path: number);
       expect({
         for (final MapEntry(key: path, value: files) in scanned.entries)
           for (final file in files)
-            if (copyFindings(File(file).readAsStringSync()) case final found
+            if (copyFindings(File(file).readAsStringSync(), file: file) case final found
                 when found.isNotEmpty)
               '$path: $file': found,
       }, isEmpty,
@@ -503,7 +520,7 @@ final u = Uri(scheme: 'tel', path: number);
       };
       final copying = {
         for (final MapEntry(key: file, value: source) in libSources().entries)
-          if (copyFindings(source).isNotEmpty) file,
+          if (copyFindings(source, file: file).isNotEmpty) file,
       };
       // The scanner sees real code: the document and ID card screens copy a
       // link, and the ID card shows it as selectable text.

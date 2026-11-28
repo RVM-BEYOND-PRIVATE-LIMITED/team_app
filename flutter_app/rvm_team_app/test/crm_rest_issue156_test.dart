@@ -21,7 +21,7 @@
 //   Open the lead), the sheet at 320 x 568 and text x3, keyboard up or
 //   down; a number box's limit shown only near it (and to screen readers);
 //   the loading blocks under the app bar.
-// - Follow-ups: the Day / Week tabs, each day's heading and count over its
+// - Follow-ups: the Day / Upcoming tabs, each day's heading and count over its
 //   rows, overdue in crimson with its own icon, "Refresh" after the list;
 //   Day; a row opening the lead; the empty week with Refresh; never "No
 //   follow-ups" before the answer; a pull that waits.
@@ -395,8 +395,10 @@ void main() {
         expect(tester.widget<Text>(overdue).style!.fontWeight, FontWeight.w700);
         expect(drawnColor(tester, find.text('Follow-up 5/1 10:00 AM')),
             p.textMuted);
+        // The masked number and stage read in the full text colour now, so the
+        // number is not lost in the muted follow-up line.
         expect(drawnColor(tester, find.text('98XXXXXX41 · In progress')),
-            p.textMuted);
+            p.text);
         expect(drawnColor(tester, find.text('Lead One')), p.text);
         // No real number anywhere.
         expect(find.textContaining(RegExp(r'\d{10}')), findsNothing);
@@ -463,11 +465,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Call').first);
       await tester.pumpAndSettle();
-      // KP's pre-call dialog: the lead is shown before the dialer.
-      expect(find.text('Call this lead?'), findsOneWidget);
-      verifyNever(() => crm.startCall(any(), origin: any(named: 'origin')));
-      await tester.tap(find.text('Call now'));
-      await tester.pumpAndSettle();
+      // One tap: no confirmation dialog stands between Call and the dialer.
+      expect(find.text('Call this lead?'), findsNothing);
       verify(() => crm.startCall(1, origin: 'dialer')).called(1);
       expect(dialled, [Uri(scheme: 'tel', path: '0000000000')]);
       expect(
@@ -939,10 +938,8 @@ void main() {
       await tester.tap(find.text('Log my call'));
       await tester.pumpAndSettle();
       expect(find.text('Already on file · Owner One'), findsNothing);
-      // KP's pre-call dialog: the lead is shown before the dialer.
-      expect(find.text('Call this lead?'), findsOneWidget);
-      await tester.tap(find.text('Call now'));
-      await tester.pumpAndSettle();
+      // One tap: no confirmation dialog stands between Call and the dialer.
+      expect(find.text('Call this lead?'), findsNothing);
       verify(() => crm.startCall(501, origin: 'manual')).called(1);
       expect(dialled, [Uri(scheme: 'tel', path: '0000000000')]);
       expect(
@@ -1083,7 +1080,7 @@ void main() {
             findsNothing);
         final tabs =
             tester.widget<TeamSegmentedTabs>(find.byType(TeamSegmentedTabs));
-        expect(tabs.labels, ['Day', 'Week']);
+        expect(tabs.labels, ['Day', 'Upcoming']);
         expect(tabs.selectedIndex, 1);
 
         final today = _today(0);
@@ -1105,13 +1102,13 @@ void main() {
         expect(heading.style!.fontSize, RvmType.h3.fontSize);
         expect(find.byType(TeamListCard), findsNWidgets(2));
 
-        // The overdue one: crimson words and the alert icon; the others
-        // muted with the clock in the text colour.
+        // The overdue one: crimson words and the alert icon; the others in
+        // the full text colour, with the clock in the text colour too.
         final late = find.text('9:00 AM · 98XXXXXX41 · In progress');
         expect(drawnColor(tester, late), p.danger);
         expect(drawnColor(tester, find.byIcon(Icons.error_outline)), p.danger);
         expect(drawnColor(tester, find.text('6:00 PM · 98XXXXXX42 · New')),
-            p.textMuted);
+            p.text);
         expect(drawnColor(tester, find.byIcon(Icons.schedule).first), p.text);
 
         // C01 after the list.
@@ -1132,7 +1129,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Lead One'), findsOneWidget);
       expect(find.text('Lead Three'), findsNothing);
-      await tester.tap(find.text('Week'));
+      await tester.tap(find.text('Upcoming'));
       await tester.pumpAndSettle();
       expect(find.text('Lead Three'), findsOneWidget);
 
@@ -1141,12 +1138,12 @@ void main() {
       expect(find.byKey(const ValueKey('/crm/lead/2')), findsOneWidget);
     });
 
-    testWidgets('an empty week: its message, and Refresh asks again',
+    testWidgets('an empty list: its message, and Refresh asks again',
         (tester) async {
       when(() => crm.followups(from: any(named: 'from'), to: any(named: 'to')))
           .thenAnswer((_) async => const []);
       await pump(tester, const CrmCalendarScreen());
-      expect(find.text('No follow-ups this week.'), findsOneWidget);
+      expect(find.text('No follow-ups coming up.'), findsOneWidget);
       await tester.tap(find.text('Refresh'));
       await tester.pumpAndSettle();
       verify(() =>
@@ -1163,12 +1160,12 @@ void main() {
       await pump(tester, const CrmCalendarScreen(), settle: false);
       // The very first frame, before the load has started.
       expect(find.byType(AppLoading), findsOneWidget);
-      expect(find.text('No follow-ups this week.'), findsNothing);
+      expect(find.text('No follow-ups coming up.'), findsNothing);
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byType(AppLoading), findsOneWidget);
       reply.complete(const []);
       await tester.pumpAndSettle();
-      expect(find.text('No follow-ups this week.'), findsOneWidget);
+      expect(find.text('No follow-ups coming up.'), findsOneWidget);
     });
 
     testWidgets('a pull waits for the follow-ups; a failure shows the error',
@@ -1604,8 +1601,18 @@ void main() {
       await pickFollowup(tester, 'Set next follow-up (required)');
       expect(find.textContaining('Next follow-up: '), findsOneWidget);
 
-      // Stage (C03): Converted.
+      // Stage (C03): Converted. The lead card follows the form: its stage
+      // pill and its status pill both say Converted, not the old status.
       await choose(tester, 'Stage', 'Converted');
+      final card = find.byType(CrmLeadContextCard);
+      expect(
+          find.descendant(
+              of: card, matching: find.widgetWithText(TeamPill, 'Converted')),
+          findsNWidgets(2));
+      expect(
+          find.descendant(
+              of: card, matching: find.widgetWithText(TeamPill, 'In progress')),
+          findsNothing);
       expect(find.byType(TeamOutlineButton), findsNothing);
       expect(find.text('A converted or lost lead needs no follow-up.'),
           findsOneWidget);

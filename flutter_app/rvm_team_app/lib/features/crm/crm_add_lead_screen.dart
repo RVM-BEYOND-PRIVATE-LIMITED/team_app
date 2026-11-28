@@ -8,6 +8,7 @@ import '../../domain/crm_models.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
 import 'bloc/crm_blocs.dart';
+import 'crm_module_access.dart';
 import 'crm_shared.dart';
 
 /// `/crm/add` — a walk-in or an enquiry (team_app #51, item 12). New number:
@@ -307,25 +308,26 @@ class _AddLeadFormState extends State<_AddLeadForm> {
                         origin: 'manual');
                   },
                 ),
-                TeamListRow(
-                  icon: Icons.swap_horiz,
-                  title: 'Transfer to me',
-                  onTap: () async {
-                    Navigator.of(sheet).pop();
-                    try {
-                      await crmRepository().transferToMe(lead.id,
-                          idempotencyKey: IdempotencyInterceptor.newKey());
-                      if (context.mounted) {
-                        context.push('/crm/lead/${lead.id}');
+                if (crmCanSelfTransfer())
+                  TeamListRow(
+                    icon: Icons.swap_horiz,
+                    title: 'Transfer to me',
+                    onTap: () async {
+                      Navigator.of(sheet).pop();
+                      try {
+                        await crmRepository().transferToMe(lead.id,
+                            idempotencyKey: IdempotencyInterceptor.newKey());
+                        if (context.mounted) {
+                          context.push('/crm/lead/${lead.id}');
+                        }
+                      } on Failure catch (failure) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(failure.message)));
+                        }
                       }
-                    } on Failure catch (failure) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(failure.message)));
-                      }
-                    }
-                  },
-                ),
+                    },
+                  ),
                 TeamListRow(
                   icon: Icons.open_in_new,
                   title: 'Open the lead',

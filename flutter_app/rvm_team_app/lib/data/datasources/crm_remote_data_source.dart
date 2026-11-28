@@ -83,7 +83,16 @@ class CrmRemoteDataSource with DioExecutor {
   /// The person's CRM tabs (#161). A 404 `NOT_FOUND` is the module off: the
   /// caller hides the CRM entries and shows no error.
   Future<CrmModule> module() => guard(() async {
-        final res = await _dio.get<Object?>('/crm/module', options: _options());
+        final res = await _dio.get<Object?>(
+          '/crm/module',
+          // Optional: a 401 is "no answer about the tabs", not a DioException
+          // that stops the debugger. The session's next ordinary request still
+          // decides whether it has ended.
+          options: Options(
+            extra: TeamModule.crm.requestOptions.extra,
+            validateStatus: (_) => true,
+          ),
+        );
         return CrmModule.tryParse(_map(bodyOf(res))) ??
             (throw const ParseFailure());
       });
@@ -257,6 +266,34 @@ class CrmRemoteDataSource with DioExecutor {
   Future<CrmLeadDetail> lead(int leadId) => guard(() async {
         final res =
             await _dio.get<Object?>('/crm/leads/$leadId', options: _options());
+        final detail = CrmLeadDetail.tryParse(bodyOf(res));
+        if (detail == null) throw const ParseFailure();
+        return detail;
+      });
+
+  /// `PATCH /crm/leads/:id` — the lead panel's edit. [remark] becomes the
+  /// lead's latest remark and one timeline row. The server answers
+  /// `403 CRM_NOT_YOUR_LEAD` for somebody else's lead (a caller may change
+  /// only their own).
+  Future<CrmLeadDetail> updateLead(
+    int leadId, {
+    String? name,
+    String? altPhone,
+    Map<String, String>? props,
+    String? remark,
+    String? idempotencyKey,
+  }) =>
+      guard(() async {
+        final res = await _dio.patch<Object?>(
+          '/crm/leads/$leadId',
+          data: {
+            if (name != null) 'name': name,
+            if (altPhone != null) 'alt_phone': altPhone,
+            if (props != null) 'props': props,
+            if (remark != null) 'remark': remark.trim(),
+          },
+          options: _options(idempotencyKey: idempotencyKey),
+        );
         final detail = CrmLeadDetail.tryParse(bodyOf(res));
         if (detail == null) throw const ParseFailure();
         return detail;
@@ -585,8 +622,7 @@ class CrmRemoteDataSource with DioExecutor {
           },
           options: _options(),
         );
-        return CrmPerfPersonDetail.parse(bodyOf(res),
-            employeeId: employeeId);
+        return CrmPerfPersonDetail.parse(bodyOf(res), employeeId: employeeId);
       });
 
   Future<CrmOneOnOneWeek> oneOnOnes({String? week}) => guard(() async {
@@ -608,8 +644,7 @@ class CrmRemoteDataSource with DioExecutor {
         return CrmOneOnOneDetail.parse(bodyOf(res), id: id);
       });
 
-  Future<CrmOneOnOneDetail> oneOnOneStart(int id,
-          {String? idempotencyKey}) =>
+  Future<CrmOneOnOneDetail> oneOnOneStart(int id, {String? idempotencyKey}) =>
       guard(() async {
         final res = await _dio.post<Object?>(
           '/crm/performance/one-on-ones/$id/start',
@@ -740,8 +775,8 @@ class CrmRemoteDataSource with DioExecutor {
           options: _options(idempotencyKey: idempotencyKey),
         );
         final body = perfMap(bodyOf(res));
-        final test =
-            CrmSkillTestSummary.parse(body['skill_test'] ?? body['test'] ?? body);
+        final test = CrmSkillTestSummary.parse(
+            body['skill_test'] ?? body['test'] ?? body);
         if (test == null) throw const ParseFailure();
         return test;
       });
@@ -753,8 +788,8 @@ class CrmRemoteDataSource with DioExecutor {
         );
         final body = _map(bodyOf(res));
         return [
-          for (final test in perfList(
-              body['rows'] ?? body['tests'] ?? body['skill_tests']))
+          for (final test
+              in perfList(body['rows'] ?? body['tests'] ?? body['skill_tests']))
             if (CrmSkillTestSummary.parse(test) case final parsed?) parsed,
         ];
       });
@@ -849,8 +884,7 @@ class CrmRemoteDataSource with DioExecutor {
         );
         final body = _map(bodyOf(res));
         return [
-          for (final session in perfList(
-              body['rows'] ?? body['sessions']))
+          for (final session in perfList(body['rows'] ?? body['sessions']))
             if (CrmTrainingSession.parse(session) case final parsed?) parsed,
         ];
       });

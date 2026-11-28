@@ -18,7 +18,12 @@ class TeamStage2RemoteDataSource with DioExecutor {
 
   final Dio _dio;
 
-  Options _opts(TeamModule? module, {String? key, bool soft = false}) =>
+  Options _opts(
+    TeamModule? module, {
+    String? key,
+    bool soft = false,
+    bool softAuth = false,
+  }) =>
       Options(
         extra: {
           if (module != null) ...?module.requestOptions.extra,
@@ -29,7 +34,13 @@ class TeamStage2RemoteDataSource with DioExecutor {
         // the gates whose 403s are states (device not bound, not punched in),
         // so they never reach the debugger as a thrown Failure. A 401 still
         // goes through the bearer interceptor: a spent session must end.
-        validateStatus: soft ? (status) => status != 401 : null,
+        //
+        // [softAuth] is for the whole-app access read alone: a 401 there is
+        // "this sign-in has ended", a gate state, and the shell signs out on it
+        // ([_loadAccess]) instead of letting the debugger stop on a raw
+        // DioException while the app is still building Home.
+        validateStatus:
+            softAuth ? (_) => true : (soft ? (status) => status != 401 : null),
       );
 
   Map<String, dynamic> _map(Object? body) =>
@@ -70,7 +81,7 @@ class TeamStage2RemoteDataSource with DioExecutor {
   /// crash; the gate shows the reason and offers its retry.
   Future<({TeamAccess? data, Failure? failure})> accessSafe() => _safe(
         () => _dio.get<Object?>('/team/access',
-            options: _opts(TeamModule.crm, soft: true)),
+            options: _opts(TeamModule.crm, softAuth: true)),
         TeamAccess.fromJson,
       );
 
