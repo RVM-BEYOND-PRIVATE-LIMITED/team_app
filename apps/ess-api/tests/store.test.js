@@ -249,7 +249,7 @@ describe('the Wave 2 reads and writes', () => {
     expect(db.tables.hr_attendance_devices.find((d) => d.id === '70000000-0000-4000-8000-000000000003').revoke_reason).toBe('Phone lost');
   });
 
-  it('write nothing to a Scheduler table except the seven sanctioned writes', () => {
+  it('write nothing to a Scheduler table except the eight sanctioned writes', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'src', 'lib', 'store.js'), 'utf8');
     const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
     const written = [...code.matchAll(/write\('([a-z_]+)'/g)].map((m) => m[1]);
@@ -266,6 +266,8 @@ describe('the Wave 2 reads and writes', () => {
     const allowed = new Set([
       'hr_attendance_devices', 'hr_staff_attendance', 'hr_employees',
       'hr_attendance_accounts', 'student_attendance', 'pending_alerts', 'infra_tickets',
+      // Phase 3: the employee's own Format 1 request row, and its download counter.
+      'hr_payout_slip_requests',
     ]);
     expect(written.length).toBeGreaterThan(0);
     for (const table of written) {
