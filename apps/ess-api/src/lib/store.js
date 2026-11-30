@@ -49,6 +49,8 @@ const { monthBounds } = require('./time');
  * and team_app's own hr_ess_* tables in db/migrations (hr_ess_sessions:
  * 20261101000000_hr_ess_sessions.sql; the others: 20261105000000 to 20261105000003).
  */
+const PAYOUT_REQUEST_COLUMNS = 'id, employee_id, month, status, requested_at, decided_by, decided_by_name, decided_at, hr_remark, download_count, last_downloaded_at';
+
 const COLUMNS = Object.freeze({
   user: 'id, role, faculty_id',
   // The username is what the Scheduler records as the actor's name (attendanceAdminController.js:18).
@@ -1877,6 +1879,35 @@ function createSupabaseStore(config, { client } = {}) {
     upsertBankDetails: (row) =>
       write('hr_ess_bank_details', (q) => q.upsert([row], { onConflict: 'employee_id' })
         .select(COLUMNS.bankDetails).single()),
+
+    /* ── Phase 3: Format 1 payout slips ── */
+
+    /** The payroll identity a slip needs: name and PAN. */
+    getEmployeePayroll: (employeeId) =>
+      read('hr_employees', (q) => q.select('id, full_name, employee_code, pan_number')
+        .eq('id', employeeId).maybeSingle()),
+    /** Finalised months for this person; only a row with a Net Paid figure is visible. */
+    listMyPayoutEntries: (employeeId) =>
+      list('hr_payready_entries', (q) => q.select('month, net_paid_inr, payment_date, payout_ref')
+        .eq('employee_id', employeeId).not('net_paid_inr', 'is', null)
+        .order('month', { ascending: false })),
+    getPayoutEntry: (employeeId, month) =>
+      read('hr_payready_entries', (q) => q.select('month, net_paid_inr, payment_date, payout_ref')
+        .eq('employee_id', employeeId).eq('month', month).maybeSingle()),
+    /** The caller's own request history, newest first. */
+    listMyPayoutRequests: (employeeId) =>
+      list('hr_payout_slip_requests', (q) => q.select(PAYOUT_REQUEST_COLUMNS).eq('employee_id', employeeId)
+        .order('requested_at', { ascending: false })),
+    getPayoutRequest: (id) =>
+      read('hr_payout_slip_requests', (q) => q.select(PAYOUT_REQUEST_COLUMNS).eq('id', id).maybeSingle()),
+    /** The active request for the same month, if any (the partial unique index is the backstop). */
+    getActivePayoutRequest: (employeeId, month) =>
+      read('hr_payout_slip_requests', (q) => q.select(PAYOUT_REQUEST_COLUMNS).eq('employee_id', employeeId).eq('month', month)
+        .in('status', ['pending', 'approved']).maybeSingle()),
+    createPayoutRequest: (row) =>
+      write('hr_payout_slip_requests', (q) => q.insert([row]).select(PAYOUT_REQUEST_COLUMNS).single()),
+    updatePayoutRequest: (id, patch) =>
+      write('hr_payout_slip_requests', (q) => q.update(patch).eq('id', id).select(PAYOUT_REQUEST_COLUMNS).maybeSingle()),
 
     /* ── the audit trail (health) ── */
 
