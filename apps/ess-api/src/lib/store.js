@@ -514,6 +514,20 @@ function createSupabaseStore(config, { client } = {}) {
 
   const list = async (table, build) => (await read(table, build)) || [];
 
+  /**
+   * A PayReady row for a payout slip. `bonus_inr` arrives with 20261231000153; until KP applies
+   * it by hand the same read without the column still answers, so a slip is never a 503 for a
+   * bonus that is not installed yet. A missing table fails both reads and still answers 503.
+   */
+  async function payoutEntry(build) {
+    try {
+      return await build('month, net_paid_inr, payment_date, payout_ref, bonus_inr');
+    } catch (e) {
+      if (!(e instanceof HttpError && e.code === 'MODULE_NOT_INSTALLED')) throw e;
+      return build('month, net_paid_inr, payment_date, payout_ref');
+    }
+  }
+
   /** Rows whose `column` is one of `ids`, in slices; `extend` adds the other filters. */
   async function readIn(table, columns, column, ids, extend = (q) => q) {
     const unique = [...new Set(ids.filter(Boolean))];
@@ -1887,14 +1901,13 @@ function createSupabaseStore(config, { client } = {}) {
       read('hr_employees', (q) => q.select('id, full_name, employee_code, pan_number')
         .eq('id', employeeId).maybeSingle()),
     /** Finalised months for this person; only a row with a Net Paid figure is visible. */
-    listMyPayoutEntries: (employeeId) =>
-      // '*' keeps this working before the bonus column is applied by hand.
-      list('hr_payready_entries', (q) => q.select('*')
+    listMyPayoutEntries: (employeeId) => payoutEntry((columns) =>
+      list('hr_payready_entries', (q) => q.select(columns)
         .eq('employee_id', employeeId).not('net_paid_inr', 'is', null)
-        .order('month', { ascending: false })),
-    getPayoutEntry: (employeeId, month) =>
-      read('hr_payready_entries', (q) => q.select('*')
-        .eq('employee_id', employeeId).eq('month', month).maybeSingle()),
+        .order('month', { ascending: false }))),
+    getPayoutEntry: (employeeId, month) => payoutEntry((columns) =>
+      read('hr_payready_entries', (q) => q.select(columns)
+        .eq('employee_id', employeeId).eq('month', month).maybeSingle())),
     /** The caller's own request history, newest first. */
     listMyPayoutRequests: (employeeId) =>
       list('hr_payout_slip_requests', (q) => q.select(PAYOUT_REQUEST_COLUMNS).eq('employee_id', employeeId)
