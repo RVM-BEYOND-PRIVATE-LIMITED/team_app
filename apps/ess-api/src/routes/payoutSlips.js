@@ -127,6 +127,7 @@ function downloadMyPayoutSlip({ store }) {
       monthLabel: monthLabel(request.month),
       paymentDate: entry.payment_date,
       netPaidInr: entry.net_paid_inr,
+      bonusInr: entry.bonus_inr,
       refCode: entry.payout_ref || `RVM-PAY-${request.month}`,
       hrApprovedBy: request.decided_by_name,
     });
