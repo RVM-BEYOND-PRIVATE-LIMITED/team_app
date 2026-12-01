@@ -25,7 +25,7 @@ const dt = (d) => {
 };
 
 function buildFormat1PayoutPdf({
-  employeeName, panNumber, monthLabel, paymentDate, netPaidInr, refCode, hrApprovedBy,
+  employeeName, panNumber, monthLabel, paymentDate, netPaidInr, bonusInr = 0, refCode, hrApprovedBy,
 }) {
   return new Promise((resolve, reject) => {
     try {
@@ -79,6 +79,10 @@ function buildFormat1PayoutPdf({
         .text('NET AMOUNT PAID (BANK TRANSFER / NEFT)', left + 18, bandY + 16, { width: width - 36 });
       doc.fillColor(TEAL).font('Helvetica-Bold').fontSize(24)
         .text(inr(netPaidInr), left + 18, bandY + 32, { width: width - 36, align: 'right' });
+      if (Number(bonusInr) > 0) {
+        doc.fillColor(MUTED).font('Helvetica').fontSize(8.5)
+          .text(`Bonus included: ${inr(bonusInr)}`, left + 18, bandY + 60, { width: width - 36, align: 'right' });
+      }
 
       // Notices
       doc.fillColor(INK).font('Helvetica-Bold').fontSize(8.5)
