@@ -1888,11 +1888,12 @@ function createSupabaseStore(config, { client } = {}) {
         .eq('id', employeeId).maybeSingle()),
     /** Finalised months for this person; only a row with a Net Paid figure is visible. */
     listMyPayoutEntries: (employeeId) =>
-      list('hr_payready_entries', (q) => q.select('month, net_paid_inr, payment_date, payout_ref, bonus_inr')
+      // '*' keeps this working before the bonus column is applied by hand.
+      list('hr_payready_entries', (q) => q.select('*')
         .eq('employee_id', employeeId).not('net_paid_inr', 'is', null)
         .order('month', { ascending: false })),
     getPayoutEntry: (employeeId, month) =>
-      read('hr_payready_entries', (q) => q.select('month, net_paid_inr, payment_date, payout_ref, bonus_inr')
+      read('hr_payready_entries', (q) => q.select('*')
         .eq('employee_id', employeeId).eq('month', month).maybeSingle()),
     /** The caller's own request history, newest first. */
     listMyPayoutRequests: (employeeId) =>
