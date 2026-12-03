@@ -7,10 +7,19 @@ import '../../app_feedback.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
 import 'bloc/data_requests_bloc.dart';
 
 /// A8: the employee's own requests to correct or delete their data, with HR's
 /// answer. (Google Play's data-deletion requirement.)
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 24; kit
+/// team.data_requests): the dark app bar with Refresh (C01), "New request" as
+/// the screen's one orange fade (C02), each request as a soft card with its
+/// status pill and HR's answer, and the form as a kit sheet (C03). The real
+/// strings, data and handlers are unchanged; the kit's routing and approval
+/// lines have no data here, so they are not drawn.
 class DataRequestsScreen extends StatelessWidget {
   const DataRequestsScreen({super.key});
 
@@ -27,26 +36,21 @@ class DataRequestsScreen extends StatelessWidget {
 class _DataRequestsView extends StatelessWidget {
   const _DataRequestsView();
 
+  void _refresh(BuildContext context) => context
+      .read<DataRequestsBloc>()
+      .add(const DataRequestsRefreshed());
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Data requests'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: () => context
-                .read<DataRequestsBloc>()
-                .add(const DataRequestsRefreshed()),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openSheet(context),
-        icon: const Icon(Icons.add),
-        label: const Text('New request'),
-      ),
+    return TeamScaffold(
+      title: 'Data requests',
+      actions: [
+        TeamHeaderAction(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Refresh',
+          onPressed: () => _refresh(context),
+        ),
+      ],
       body: BlocConsumer<DataRequestsBloc, DataRequestsState>(
         listenWhen: (a, b) =>
             a.createdNonce != b.createdNonce ||
@@ -68,57 +72,75 @@ class _DataRequestsView extends StatelessWidget {
           switch (state.status) {
             case LoadStatus.initial:
             case LoadStatus.loading:
-              if (state.requests.isEmpty) return const AppLoading();
-              return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                itemCount: state.requests.length,
-                separatorBuilder: (_, __) =>
-                    const SizedBox(height: RvmSpacing.sm),
-                itemBuilder: (context, i) =>
-                    _RequestCard(request: state.requests[i]),
-              );
+              if (state.requests.isEmpty) {
+                return const AppLoading(label: 'Loading your data requests');
+              }
+              return _list(context, state.requests);
             case LoadStatus.failure:
               if (state.requests.isEmpty) {
                 return AppError(
                   message:
                       state.failure?.message ?? 'Could not load your requests.',
-                  onRetry: () => context
-                      .read<DataRequestsBloc>()
-                      .add(const DataRequestsRefreshed()),
+                  onRetry: () => _refresh(context),
                 );
               }
-              return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                itemCount: state.requests.length,
-                separatorBuilder: (_, __) =>
-                    const SizedBox(height: RvmSpacing.sm),
-                itemBuilder: (context, i) =>
-                    _RequestCard(request: state.requests[i]),
-              );
+              return _list(context, state.requests);
             case LoadStatus.empty:
-              return const AppEmpty(
-                icon: Icons.privacy_tip_outlined,
-                message:
-                    'No requests yet.\nRaise one to correct or delete your data.',
-              );
+              return _empty(context);
             case LoadStatus.success:
-              return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                itemCount: state.requests.length,
-                separatorBuilder: (_, __) =>
-                    const SizedBox(height: RvmSpacing.sm),
-                itemBuilder: (context, i) =>
-                    _RequestCard(request: state.requests[i]),
-              );
+              return _list(context, state.requests);
           }
         },
       ),
     );
   }
 
+  Widget _newRequestButton(BuildContext context) => TeamFadeButton(
+        label: 'New request',
+        icon: Icons.add_rounded,
+        block: true,
+        onPressed: () => _openSheet(context),
+      );
+
+  Widget _empty(BuildContext context) => Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                RvmSpacing.s5, RvmSpacing.s5, RvmSpacing.s5, 0),
+            child: _newRequestButton(context),
+          ),
+          const Expanded(
+            child: AppEmpty(
+              icon: Icons.privacy_tip_outlined,
+              message:
+                  'No requests yet.\nRaise one to correct or delete your data.',
+            ),
+          ),
+        ],
+      );
+
+  Widget _list(BuildContext context, List<EssDataRequest> requests) {
+    return RefreshIndicator(
+      onRefresh: () async {
+        _refresh(context);
+      },
+      child: ListView(
+        padding: const EdgeInsets.all(RvmSpacing.s5),
+        children: [
+          _newRequestButton(context),
+          const SizedBox(height: RvmSpacing.md),
+          for (final request in requests) ...[
+            _RequestCard(request: request),
+            const SizedBox(height: RvmSpacing.md),
+          ],
+        ],
+      ),
+    );
+  }
+
   Future<void> _openSheet(BuildContext context) async {
     final bloc = context.read<DataRequestsBloc>();
-    await showModalBottomSheet<void>(
+    await showTeamSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -134,75 +156,69 @@ class _RequestCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(RvmSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                    child: Text(request.kindLabel,
-                        style: Theme.of(context).textTheme.titleMedium)),
-                _StatusChip(status: request.status),
-              ],
-            ),
-            const SizedBox(height: RvmSpacing.sm),
-            Text(request.details,
-                style: Theme.of(context).textTheme.bodyMedium),
-            if (request.resolutionNote != null) ...[
-              const SizedBox(height: RvmSpacing.sm),
-              Container(
-                padding: const EdgeInsets.all(RvmSpacing.sm),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(RvmRadii.sm),
+    final p = context.palette;
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.xs,
+            children: [
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Flexible(
+                  child: TeamFitText(request.kindLabel,
+                      style: RvmType.h3.copyWith(color: p.text)),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('HR: ${request.resolutionNote}',
-                        style: Theme.of(context).textTheme.bodyMedium),
-                    if (request.resolvedByName != null)
-                      Text('— ${request.resolvedByName}',
-                          style: Theme.of(context).textTheme.bodySmall),
-                  ],
-                ),
+              ]),
+              TeamPill(
+                label: _statusLabel(request.status),
+                tone: _statusTone(request.status),
               ),
             ],
+          ),
+          const SizedBox(height: RvmSpacing.sm),
+          Text(request.details, style: RvmType.body.copyWith(color: p.text)),
+          if (request.resolutionNote != null) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            Container(
+              padding: const EdgeInsets.all(RvmSpacing.sm),
+              decoration: BoxDecoration(
+                color: p.surface2,
+                borderRadius: BorderRadius.circular(RvmRadius.sm),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('HR: ${request.resolutionNote}',
+                      style: RvmType.bodySm.copyWith(color: p.text)),
+                  if (request.resolvedByName != null)
+                    Text('— ${request.resolvedByName}',
+                        style: RvmType.caption.copyWith(color: p.textMuted)),
+                ],
+              ),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
-}
 
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.status});
-  final String status;
+  static String _statusLabel(String status) => switch (status) {
+        'done' => 'Done',
+        'rejected' => 'Rejected',
+        _ => 'Open',
+      };
 
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final scheme = Theme.of(context).colorScheme;
-    final (label, color) = switch (status) {
-      'done' => ('Done', p.success),
-      'rejected' => ('Rejected', p.danger),
-      _ => ('Open', scheme.primary),
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(RvmRadii.sm),
-      ),
-      child: Text(label,
-          style:
-              Theme.of(context).textTheme.labelMedium?.copyWith(color: color)),
-    );
-  }
+  /// Good news is the yellow fill, bad is the crimson tint, and an open
+  /// request is the warning (dark words, a yellow outline).
+  static TeamPillTone _statusTone(String status) => switch (status) {
+        'done' => TeamPillTone.success,
+        'rejected' => TeamPillTone.danger,
+        _ => TeamPillTone.warning,
+      };
 }
 
 class _NewRequestSheet extends StatefulWidget {
@@ -212,6 +228,9 @@ class _NewRequestSheet extends StatefulWidget {
   State<_NewRequestSheet> createState() => _NewRequestSheetState();
 }
 
+/// The sheet's controller belongs to it and is let go only once it is gone,
+/// not when it answers (the #156 review's disposed-controller bug, commit
+/// 6dfeda0).
 class _NewRequestSheetState extends State<_NewRequestSheet> {
   final _details = TextEditingController();
   String _kind = 'correct';
@@ -226,55 +245,47 @@ class _NewRequestSheetState extends State<_NewRequestSheet> {
   Widget build(BuildContext context) {
     final submitting =
         context.select<DataRequestsBloc, bool>((b) => b.state.submitting);
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.only(
-        left: RvmSpacing.md,
-        right: RvmSpacing.md,
+        left: RvmSpacing.s5,
+        right: RvmSpacing.s5,
         top: RvmSpacing.sm,
-        bottom: MediaQuery.of(context).viewInsets.bottom + RvmSpacing.lg,
+        bottom: MediaQuery.of(context).viewInsets.bottom + RvmSpacing.s5,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('New data request',
-              style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: RvmSpacing.md),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(
-                  value: 'correct',
-                  label: Text('Correct'),
-                  icon: Icon(Icons.edit_outlined)),
-              ButtonSegment(
-                  value: 'delete',
-                  label: Text('Delete'),
-                  icon: Icon(Icons.delete_outline)),
-            ],
-            selected: {_kind},
-            onSelectionChanged: (s) => setState(() => _kind = s.first),
+          TeamSheetHeader(
+            title: 'New data request',
+            icon: Icons.privacy_tip_outlined,
+            onClose: () => Navigator.of(context).pop(),
           ),
           const SizedBox(height: RvmSpacing.md),
-          TextField(
-            controller: _details,
-            minLines: 3,
-            maxLines: 6,
-            maxLength: 2000,
-            decoration: const InputDecoration(
-              labelText: 'What should HR change or delete?',
-              alignLabelWithHint: true,
-              border: OutlineInputBorder(),
+          TeamSegmentedTabs(
+            labels: const ['Correct', 'Delete'],
+            selectedIndex: _kind == 'delete' ? 1 : 0,
+            expand: true,
+            onChanged: (i) =>
+                setState(() => _kind = i == 0 ? 'correct' : 'delete'),
+          ),
+          const SizedBox(height: RvmSpacing.md),
+          TeamField(
+            label: 'What should HR change or delete?',
+            child: TextField(
+              controller: _details,
+              minLines: 3,
+              maxLines: 6,
+              maxLength: 2000,
+              decoration: const InputDecoration(),
             ),
           ),
           const SizedBox(height: RvmSpacing.sm),
-          FilledButton(
+          TeamFadeButton(
+            label: 'Send to HR',
+            block: true,
+            busy: submitting,
             onPressed: submitting ? null : _submit,
-            child: submitting
-                ? const SizedBox(
-                    height: 18,
-                    width: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('Send to HR'),
           ),
         ],
       ),

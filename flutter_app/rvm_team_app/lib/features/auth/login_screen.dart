@@ -10,7 +10,30 @@ import '../../bloc/team_auth_bloc.dart';
 import '../../domain/models.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
+import 'auth_message.dart';
 
+/// Sign-in (`/login`).
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 20; kit team.login, 12
+/// controls): the shell app bar with the rvm logo (components.html
+/// `app-bar` root-with-logo; sign-in is a root, so no back), then the white
+/// work area (`.body`: 20 round the edge, 16 between blocks) in the kit's
+/// order. Each step shows one form, its h2 and muted line, the kit fields
+/// (the label above a 56 high, radius 16 box), the message as a caption,
+/// and its one main action as the screen's one fade (README rule 1; the kit
+/// gives the fade to the first main action shown: C02 and C06 in their
+/// states, so C10 "Sign in" on the plain form), the other actions as text
+/// buttons:
+///
+/// - two-step sign-in (C01-C04): "Check your email", Sign-in code, Verify
+///   and sign in, Resend code, Use a different account;
+/// - the attendance code (C05-C07): "Enter the code", Sign-in code, Verify
+///   and sign in, Back;
+/// - the form (C08-C12): "Sign in to Team RVM", User ID / phone / email,
+///   Password (with its show / hide), Sign in, Forgot password?, Send me a
+///   sign-in code instead, then "RVM Beyond Pvt Ltd" as the last caption.
+///
+/// The strings, the checks and the handlers are the ones the screen had.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -51,39 +74,35 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    // The app bar is the shell, so the status bar over it takes the shell's
+    // light icons from the theme (AppBarTheme.systemOverlayStyle).
     return Scaffold(
+      backgroundColor: p.bg,
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        // components.html app-bar root-with-logo: the 60 px logo in the
+        // primary orange (7.09:1 on the shell), 16 from the edge. Its
+        // clear space, its own height (15), holds on every side of the
+        // 56 px bar.
+        title: const RvmLogo(width: RvmLogo.compact),
+      ),
       body: Column(
         children: [
           const OfflineBanner(),
           Expanded(
             child: SafeArea(
+              top: false,
               child: BlocBuilder<TeamAuthBloc, TeamAuthState>(
                 builder: (context, state) => SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(24, 40, 24, 24),
+                  // `.body{padding:var(--space-5)}`.
+                  padding: const EdgeInsets.all(RvmSpacing.s5),
                   child: Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 460),
-                      child: TeamCard(
-                        padding: const EdgeInsets.all(20),
-                        child: _content(context, state),
-                      ),
+                      child: _content(context, state),
                     ),
                   ),
                 ),
-              ),
-            ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Text(
-                'RVM Beyond Pvt Ltd',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: p.subtle,
-                      fontSize: 11,
-                      letterSpacing: 0.3,
-                    ),
               ),
             ),
           ),
@@ -103,70 +122,40 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _attendanceCodeStep(BuildContext context, TeamAuthState state) {
-    final scheme = Theme.of(context).colorScheme;
     final code = state.attendanceCode!;
     return Form(
       key: _codeFormKey,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Enter the code',
-              style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: RvmSpacing.xs),
-          Text(
-            'We sent a 6-digit code to ${code.sentTo ?? 'you'} by ${code.channel ?? 'SMS'}. '
-            'It is valid for ${code.ttlMinutes} minutes.',
-            style: Theme.of(context)
-                .textTheme
-                .bodyMedium
-                ?.copyWith(color: scheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: RvmSpacing.xl),
-          TextFormField(
+      child: _AuthColumn(
+        title: 'Enter the code',
+        lead: 'We sent a 6-digit code to ${code.sentTo ?? 'you'} by '
+            '${code.channel ?? 'SMS'}. It is valid for ${code.ttlMinutes} '
+            'minutes.',
+        fields: [
+          // C05.
+          _CodeField(
             controller: _attCode,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            textInputAction: TextInputAction.done,
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(6)
-            ],
-            textAlign: TextAlign.center,
-            style: Theme.of(context)
-                .textTheme
-                .titleLarge
-                ?.copyWith(letterSpacing: 8),
-            onFieldSubmitted: (_) => _submitCode(code.challengeId),
-            decoration: const InputDecoration(
-                labelText: 'Sign-in code',
-                prefixIcon: Icon(Icons.pin_outlined)),
-            validator: (v) => RegExp(r'^\d{6}$').hasMatch(v?.trim() ?? '')
-                ? null
-                : 'Enter the 6-digit code',
+            onSubmitted: () => _submitCode(code.challengeId),
           ),
-          if (state.errorMessage != null) ...[
-            const SizedBox(height: RvmSpacing.md),
-            _ErrorNote(state.errorMessage!),
-          ],
-          const SizedBox(height: RvmSpacing.lg),
-          FilledButton(
-            onPressed:
-                state.submitting ? null : () => _submitCode(code.challengeId),
-            child: state.submitting
-                ? const SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2.4))
-                : const Text('Verify and sign in'),
+        ],
+        message: state.errorMessage,
+        actions: [
+          // C06: the step's one main action, the fade.
+          TeamFadeButton(
+            label: 'Verify and sign in',
+            block: true,
+            busy: state.submitting,
+            onPressed: () => _submitCode(code.challengeId),
           ),
-          const SizedBox(height: RvmSpacing.sm),
-          TextButton(
-            onPressed: state.submitting
-                ? null
-                : () => context
-                    .read<TeamAuthBloc>()
-                    .add(const TeamAttendanceBack()),
-            child: const Text('Back'),
+          // C07.
+          Center(
+            child: TeamTextButton(
+              label: 'Back',
+              onPressed: state.submitting
+                  ? null
+                  : () => context
+                      .read<TeamAuthBloc>()
+                      .add(const TeamAttendanceBack()),
+            ),
           ),
         ],
       ),
@@ -196,101 +185,170 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _form(BuildContext context, TeamAuthState state) {
-    final scheme = Theme.of(context).colorScheme;
+    final p = context.palette;
     return Form(
       key: _formKey,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const _AppLogo(),
-          const SizedBox(height: RvmSpacing.lg),
-          Text('Sign in to Team RVM',
-              style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: RvmSpacing.xs),
-          Text(
-              'One sign-in for everyone. Use your User ID, registered phone, email or employee code and your password.',
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
-                  ?.copyWith(color: scheme.onSurfaceVariant)),
-          const SizedBox(height: RvmSpacing.xl),
-          TextFormField(
-            controller: _username,
-            textInputAction: TextInputAction.next,
-            autofillHints: const [AutofillHints.username],
-            decoration: const InputDecoration(
-                labelText: 'User ID / phone / email',
-                prefixIcon: Icon(Icons.person_outline)),
-            validator: (v) => validateIdentifier(v ?? '',
-                emptyMessage: 'Enter your User ID, phone or email'),
-          ),
-          const SizedBox(height: RvmSpacing.md),
-          TextFormField(
-            controller: _password,
-            obscureText: _obscure,
-            textInputAction: TextInputAction.done,
-            autofillHints: const [AutofillHints.password],
-            onFieldSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              labelText: 'Password',
-              prefixIcon: const Icon(Icons.lock_outline),
-              suffixIcon: IconButton(
-                onPressed: () => setState(() => _obscure = !_obscure),
-                icon: Icon(_obscure
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined),
-              ),
+      child: _AuthColumn(
+        title: 'Sign in to Team RVM',
+        lead: 'One sign-in for everyone. Use your User ID, registered phone, '
+            'email or employee code and your password.',
+        fields: [
+          // C08.
+          TeamField(
+            label: 'User ID / phone / email',
+            child: TextFormField(
+              controller: _username,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [AutofillHints.username],
+              validator: (v) => validateIdentifier(v ?? '',
+                  emptyMessage: 'Enter your User ID, phone or email'),
             ),
-            validator: (v) =>
-                (v == null || v.isEmpty) ? 'Enter your password' : null,
           ),
-          if (state.errorMessage != null) ...[
-            const SizedBox(height: RvmSpacing.md),
-            _ErrorNote(state.errorMessage!),
-          ],
-          const SizedBox(height: RvmSpacing.lg),
-          FilledButton(
-            onPressed: state.submitting ? null : _submit,
-            child: state.submitting
-                ? const SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2.4))
-                : const Text('Sign in'),
-          ),
-          const SizedBox(height: RvmSpacing.sm),
-          TextButton(
-              onPressed: () => context.push('/forgot'),
-              child: const Text('Forgot password?')),
-          const Divider(height: RvmSpacing.lg),
-          TextButton.icon(
-            onPressed: state.submitting ? null : _requestCode,
-            icon: const Icon(Icons.pin_outlined),
-            label: const Text('Send me a sign-in code instead'),
+          // C09, with its show / hide.
+          TeamField(
+            label: 'Password',
+            child: TextFormField(
+              controller: _password,
+              obscureText: _obscure,
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.password],
+              onFieldSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                suffixIcon: IconButton(
+                  tooltip: _obscure ? 'Show password' : 'Hide password',
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                  icon: Icon(_obscure
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined),
+                ),
+              ),
+              validator: (v) =>
+                  (v == null || v.isEmpty) ? 'Enter your password' : null,
+            ),
           ),
         ],
+        message: state.errorMessage,
+        actions: [
+          // C10: the screen's one fade.
+          TeamFadeButton(
+            label: 'Sign in',
+            block: true,
+            busy: state.submitting,
+            onPressed: _submit,
+          ),
+          // C11.
+          Center(
+            child: TeamTextButton(
+              label: 'Forgot password?',
+              onPressed: () => context.push('/forgot'),
+            ),
+          ),
+          // C12.
+          Center(
+            child: TeamTextButton(
+              label: 'Send me a sign-in code instead',
+              onPressed: state.submitting ? null : _requestCode,
+            ),
+          ),
+        ],
+        // The company line, the body's last caption (KP, 26 Oct).
+        footer: Text(
+          'RVM Beyond Pvt Ltd',
+          textAlign: TextAlign.center,
+          style: RvmType.caption.copyWith(color: p.textMuted),
+        ),
       ),
     );
   }
 }
 
-/// The Team RVM app mark on its own, in place of the old people icon. The
-/// company line sits at the bottom of the sign-in screen (KP, 26 Oct).
-class _AppLogo extends StatelessWidget {
-  const _AppLogo();
+/// One sign-in step in the kit's order (team.login design.html `.body`):
+/// the [title] as the h2 and the [lead] as a muted body line, the [fields]
+/// as the form stack (`.stack`, 12 apart), the [message] as a caption, the
+/// [actions] as the button stack (12 apart), then an optional [footer]; the
+/// body's blocks are 16 apart (`.body{gap:var(--space-4)}`).
+class _AuthColumn extends StatelessWidget {
+  const _AuthColumn({
+    required this.title,
+    required this.lead,
+    required this.fields,
+    required this.actions,
+    this.message,
+    this.footer,
+  });
+
+  final String title;
+  final String lead;
+  final List<Widget> fields;
+  final String? message;
+  final List<Widget> actions;
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Image.asset(
-      'assets/branding/team_rvm_logo.png',
-      height: 38,
-      fit: BoxFit.contain,
-      errorBuilder: (_, __, ___) => Text('rvm',
-          style: TextStyle(
-              color: p.primary,
-              fontWeight: FontWeight.w800,
-              fontSize: 26)),
+    Widget stack(List<Widget> children) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: RvmSpacing.s3,
+          children: children,
+        );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: RvmSpacing.md,
+      children: [
+        Semantics(
+          header: true,
+          child: TeamFitText(title, style: RvmType.h2.copyWith(color: p.text)),
+        ),
+        Text(lead, style: RvmType.body.copyWith(color: p.textMuted)),
+        stack(fields),
+        if (message != null) AuthMessage(message!),
+        stack(actions),
+        if (footer != null) footer!,
+      ],
+    );
+  }
+}
+
+/// The 6-digit sign-in code (C01, C05): the kit field "Sign-in code", the
+/// digits in JetBrains Mono (README: numbers that must line up), centred
+/// and spaced, on the field's 22 px line so the box stays 56 high.
+class _CodeField extends StatelessWidget {
+  const _CodeField({
+    required this.controller,
+    required this.onSubmitted,
+    this.autofillHints,
+  });
+
+  final TextEditingController controller;
+  final VoidCallback onSubmitted;
+  final Iterable<String>? autofillHints;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return TeamField(
+      label: 'Sign-in code',
+      child: TextFormField(
+        controller: controller,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.done,
+        autofillHints: autofillHints,
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(6)
+        ],
+        textAlign: TextAlign.center,
+        style: RvmType.mono.copyWith(
+            fontSize: 20, height: 22 / 20, letterSpacing: 8, color: p.text),
+        onFieldSubmitted: (_) => onSubmitted(),
+        validator: (v) => RegExp(r'^\d{6}$').hasMatch(v?.trim() ?? '')
+            ? null
+            : 'Enter the 6-digit code',
+      ),
     );
   }
 }
@@ -322,124 +380,52 @@ class _TwoFactorStepState extends State<_TwoFactorStep> {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final state = widget.state;
     final challenge = widget.challenge;
     return Form(
       key: _formKey,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: p.cardElevated,
-              borderRadius: BorderRadius.circular(RvmRadii.lg),
-            ),
-            child: Icon(Icons.mark_email_read_outlined,
-                size: 26, color: p.primary),
-          ),
-          const SizedBox(height: RvmSpacing.lg),
-          Text('Check your email', style: theme.textTheme.headlineSmall),
-          const SizedBox(height: RvmSpacing.xs),
-          Text(
-            'Two-step sign-in is on for this account. Enter the 6-digit code sent to '
-            '${challenge.sentTo ?? 'your email'}.',
-            style: theme.textTheme.bodyMedium
-                ?.copyWith(color: scheme.onSurfaceVariant),
-          ),
-          const SizedBox(height: RvmSpacing.xl),
-          TextFormField(
+      child: _AuthColumn(
+        title: 'Check your email',
+        lead: 'Two-step sign-in is on for this account. Enter the 6-digit '
+            'code sent to ${challenge.sentTo ?? 'your email'}.',
+        fields: [
+          // C01.
+          _CodeField(
             controller: _code,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            textInputAction: TextInputAction.done,
+            onSubmitted: _verify,
             autofillHints: const [AutofillHints.oneTimeCode],
-            inputFormatters: [
-              FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(6)
-            ],
-            textAlign: TextAlign.center,
-            style: theme.textTheme.titleLarge?.copyWith(letterSpacing: 8),
-            onFieldSubmitted: (_) => _verify(),
-            decoration: const InputDecoration(
-                labelText: 'Sign-in code',
-                prefixIcon: Icon(Icons.pin_outlined)),
-            validator: (v) => RegExp(r'^\d{6}$').hasMatch(v?.trim() ?? '')
-                ? null
-                : 'Enter the 6-digit code',
-          ),
-          if (state.errorMessage != null) ...[
-            const SizedBox(height: RvmSpacing.md),
-            _ErrorNote(state.errorMessage!),
-          ],
-          const SizedBox(height: RvmSpacing.lg),
-          FilledButton(
-            onPressed: state.submitting ? null : _verify,
-            child: state.submitting
-                ? const SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2.4))
-                : const Text('Verify and sign in'),
-          ),
-          const SizedBox(height: RvmSpacing.sm),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              TextButton(
-                onPressed: state.submitting
-                    ? null
-                    : () => context
-                        .read<TeamAuthBloc>()
-                        .add(const TeamTwoFactorResendRequested()),
-                child: const Text('Resend code'),
-              ),
-              TextButton(
-                onPressed: state.submitting
-                    ? null
-                    : () => context
-                        .read<TeamAuthBloc>()
-                        .add(const TeamTwoFactorCancelled()),
-                child: const Text('Use a different account'),
-              ),
-            ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ErrorNote extends StatelessWidget {
-  const _ErrorNote(this.message);
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return Container(
-      padding: const EdgeInsets.all(RvmSpacing.sm + 2),
-      decoration: BoxDecoration(
-        color: p.danger.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(RvmRadii.sm),
-        border: Border.all(color: p.danger.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.error_outline_rounded,
-              size: 18, color: p.danger),
-          const SizedBox(width: RvmSpacing.sm),
-          Expanded(
-            child: Text(message,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: p.danger)),
+        message: state.errorMessage,
+        actions: [
+          // C02: the step's one main action, the fade.
+          TeamFadeButton(
+            label: 'Verify and sign in',
+            block: true,
+            busy: state.submitting,
+            onPressed: _verify,
+          ),
+          // C03.
+          Center(
+            child: TeamTextButton(
+              label: 'Resend code',
+              onPressed: state.submitting
+                  ? null
+                  : () => context
+                      .read<TeamAuthBloc>()
+                      .add(const TeamTwoFactorResendRequested()),
+            ),
+          ),
+          // C04.
+          Center(
+            child: TeamTextButton(
+              label: 'Use a different account',
+              onPressed: state.submitting
+                  ? null
+                  : () => context
+                      .read<TeamAuthBloc>()
+                      .add(const TeamTwoFactorCancelled()),
+            ),
           ),
         ],
       ),

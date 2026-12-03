@@ -8,11 +8,19 @@ import '../../data/repositories/ess_repository.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
-import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
 import 'colleague_profile_sheet.dart';
 
 /// E2/E8: colleague search by name or employee code. Email to everyone; phone where the rule
 /// allows it (HR, or a manager above the person) — the server already applied the rule.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 25; kit
+/// team.directory, 3 controls): the shell header with the back button, the
+/// white work area with the search field (C01) and the people as kit rows in
+/// one card (C03: the photo or initials, the name, the job role, the notice
+/// mark), each opening the colleague's sheet. The loading blocks, the error
+/// with Retry (C02) and the empty state are the kit's. No fade. The search
+/// still waits 350 ms after the last letter.
 class DirectoryScreen extends StatefulWidget {
   const DirectoryScreen({super.key});
 
@@ -71,74 +79,96 @@ class _DirectoryScreenState extends State<DirectoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Column(
+    final p = context.palette;
+    // The words, the field and the results scroll together: with the
+    // keyboard up and text x3 (the subtitle alone wraps to three lines) a
+    // fixed header over the results would overflow a 320 x 568 phone.
+    return TeamScaffold(
+      title: 'Directory',
+      body: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: RvmSpacing.s5),
         children: [
-          TeamPageHeader(
-              title: 'Directory',
-              subtitle: const Text('Search a colleague by name or code')),
           Padding(
+            // `.body` sides; 16 above the words and the field, 12 under.
             padding: const EdgeInsets.fromLTRB(
-                RvmSpacing.md, RvmSpacing.md, RvmSpacing.md, RvmSpacing.sm),
-            child: TextField(
-              controller: _query,
-              autofocus: true,
-              onChanged: _onChanged,
-              textInputAction: TextInputAction.search,
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                hintText: 'Name or employee code',
-                border: OutlineInputBorder(),
-              ),
+                RvmSpacing.s5, RvmSpacing.md, RvmSpacing.s5, RvmSpacing.s3),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Search a colleague by name or code',
+                    style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                const SizedBox(height: RvmSpacing.s3),
+                TextField(
+                  controller: _query,
+                  autofocus: true,
+                  onChanged: _onChanged,
+                  textInputAction: TextInputAction.search,
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Name or employee code',
+                  ),
+                ),
+              ],
             ),
           ),
-          Expanded(child: _body()),
+          ..._results(p),
         ],
       ),
     );
   }
 
-  Widget _body() {
-    final p = context.palette;
-    if (_loading && _people.isEmpty) return const AppLoading();
+  List<Widget> _results(RvmPalette p) {
+    if (_loading && _people.isEmpty) {
+      return const [AppLoading(label: 'Searching the directory')];
+    }
     if (_failure != null && _people.isEmpty) {
-      return AppError(
-          message: _failure!.message,
-          onRetry: () => _search(_query.text.trim()));
+      return [
+        AppError(
+            message: _failure!.message,
+            onRetry: () => _search(_query.text.trim()))
+      ];
     }
     if (_people.isEmpty) {
-      return const AppEmpty(
-          icon: Icons.person_search_outlined,
-          message: 'No colleagues matched.');
+      return const [
+        AppEmpty(
+            icon: Icons.person_search_outlined,
+            message: 'No colleagues matched.'),
+      ];
     }
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(
-          RvmSpacing.md, RvmSpacing.sm, RvmSpacing.md, RvmSpacing.lg),
-      itemCount: _people.length + (_truncated ? 1 : 0),
-      separatorBuilder: (_, __) => const SizedBox(height: RvmSpacing.sm),
-      itemBuilder: (context, i) {
-        if (i == _people.length) {
-          return const Padding(
-              padding: EdgeInsets.all(8),
-              child: Text('Showing the first 50 — narrow your search.'));
-        }
-        final c = _people[i];
-        return Card(
-          child: ListTile(
-            onTap: () => showColleagueProfile(context, c),
-            leading: CircleAvatar(
-                child: Text(c.fullName.trim().isEmpty
-                    ? '?'
-                    : c.fullName.trim().substring(0, 1).toUpperCase())),
-            title: Text(c.fullName),
-            subtitle: Text(c.designation ?? 'Job role not recorded'),
-            trailing: c.noticePeriod
-                ? Icon(Icons.info_outline, color: p.warning)
-                : Icon(Icons.chevron_right_rounded,
-                    size: 18, color: p.subtle),
-          ),
-        );
-      },
-    );
+    return [
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: RvmSpacing.s5),
+        child: TeamListCard(rows: [
+          for (final c in _people)
+            TeamListRow(
+              onTap: () => showColleagueProfile(context, c),
+              leading: TeamAvatar(
+                  name: c.fullName,
+                  photoUrl: c.photoUrl,
+                  photoCacheKey: c.photoCacheKey,
+                  size: 40),
+              title: c.fullName,
+              subtitle: c.designation ?? 'Job role not recorded',
+              trailing: c.noticePeriod
+                  ? Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.info_outline, color: p.warning),
+                      const SizedBox(width: RvmSpacing.xs),
+                      Icon(Icons.chevron_right_rounded,
+                          size: 18, color: p.textMuted),
+                    ])
+                  : null,
+            ),
+        ]),
+      ),
+      if (_truncated) ...[
+        const SizedBox(height: RvmSpacing.s3),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: RvmSpacing.s5),
+          child: Text('Showing the first 50 — narrow your search.',
+              style: RvmType.bodySm.copyWith(color: p.textMuted)),
+        ),
+      ],
+    ];
   }
 }

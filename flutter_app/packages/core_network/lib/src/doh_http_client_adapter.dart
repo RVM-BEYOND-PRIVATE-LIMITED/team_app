@@ -14,7 +14,7 @@ import 'package:dio/io.dart';
 /// fallback lookup itself needs no DNS to work.
 class DohResolver {
   DohResolver({String? endpoint, HttpClient Function()? client})
-        : _endpoint = endpoint ?? defaultEndpoint,
+      : _endpoint = endpoint ?? defaultEndpoint,
         _client = client ?? HttpClient.new;
 
   static const defaultEndpoint = 'https://1.1.1.1/dns-query';
@@ -37,12 +37,14 @@ class DohResolver {
   Future<InternetAddress?> _lookupOverHttps(String host) async {
     final client = _client();
     try {
-      final uri = Uri.parse('$_endpoint?name=${Uri.encodeQueryComponent(host)}&type=A');
+      final uri =
+          Uri.parse('$_endpoint?name=${Uri.encodeQueryComponent(host)}&type=A');
       final request = await client.getUrl(uri).timeout(_timeout);
       request.headers.set(HttpHeaders.acceptHeader, 'application/dns-json');
       final response = await request.close().timeout(_timeout);
       if (response.statusCode != HttpStatus.ok) return null;
-      final body = await response.transform(utf8.decoder).join().timeout(_timeout);
+      final body =
+          await response.transform(utf8.decoder).join().timeout(_timeout);
       return _firstAddress(body);
     } catch (_) {
       return null;
@@ -72,7 +74,8 @@ abstract final class DohHttpClientAdapter {
   static IOHttpClientAdapter create({DohResolver? resolver}) {
     final doh = resolver ?? DohResolver();
     return IOHttpClientAdapter(
-      createHttpClient: () => HttpClient()..connectionFactory = _connectVia(doh),
+      createHttpClient: () =>
+          HttpClient()..connectionFactory = _connectVia(doh),
     );
   }
 
@@ -83,7 +86,8 @@ abstract final class DohHttpClientAdapter {
   /// `connectionFactory` — it only upgrades on its own default path — so for
   /// `https` we must upgrade the socket here. We secure it with the URL host
   /// (not the resolved IP) so the SNI and certificate check stay correct.
-  static Future<ConnectionTask<Socket>> Function(Uri, String?, int?) _connectVia(DohResolver doh) {
+  static Future<ConnectionTask<Socket>> Function(Uri, String?, int?)
+      _connectVia(DohResolver doh) {
     return (url, proxyHost, proxyPort) async {
       final host = proxyHost ?? url.host;
       final port = proxyHost != null ? (proxyPort ?? 80) : url.port;
@@ -96,7 +100,8 @@ abstract final class DohHttpClientAdapter {
       }
       final task = await Socket.startConnect(address, port);
       if (url.scheme != 'https') return task;
-      final tls = task.socket.then((socket) => SecureSocket.secure(socket, host: url.host));
+      final tls = task.socket
+          .then((socket) => SecureSocket.secure(socket, host: url.host));
       return ConnectionTask.fromSocket<Socket>(tls, task.cancel);
     };
   }

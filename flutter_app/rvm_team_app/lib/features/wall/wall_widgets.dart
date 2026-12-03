@@ -30,41 +30,44 @@ const wallReactionLabels = <String, String>{
 
 /// Facebook-style reaction picker: long-press Like opens this sheet with big
 /// emojis. Returns the picked key, or null when dismissed.
+///
+/// rvm-ds@1 (team_app #156, plan step 21; no kit drawing, "needs design"):
+/// the sheet's h3 "React", then the six reactions as 56 x 64 tiles (each at
+/// least the kit's 48 tap target), the current one on the orange tint (the
+/// kit's highlight), each named under its emoji in the caption. A Wrap, so
+/// a 320 px phone or large text flows them onto a second row.
 Future<String?> showFbReactionPicker(BuildContext context, {String? current}) {
-  return showModalBottomSheet<String>(
+  return showTeamSheet<String>(
     context: context,
     showDragHandle: true,
-    builder: (_) => SafeArea(
+    builder: (sheet) => SafeArea(
       child: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('React', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 12),
-              // Wrap instead of Row: on 320px phones six fixed chips
-              // overflowed by ~3px. Wrap centers and flows to a second
-              // row when needed, so no device can overflow.
-              Center(
-                child: Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 2,
-                  runSpacing: 8,
-                  children: [
-                    for (final r in wallReactions.entries)
-                      _PickerEmoji(
-                        emoji: r.value,
-                        label: wallReactionLabels[r.key] ?? r.key,
-                        selected: current == r.key,
-                        onTap: () => Navigator.pop(context, r.key),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        padding: const EdgeInsets.fromLTRB(
+            RvmSpacing.s5, 0, RvmSpacing.s5, RvmSpacing.s5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const TeamSheetHeader(title: 'React'),
+            const SizedBox(height: RvmSpacing.s3),
+            // Wrap instead of Row: on 320px phones six fixed chips
+            // overflowed by ~3px. Wrap centers and flows to a second
+            // row when needed, so no device can overflow.
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: RvmSpacing.xs,
+              runSpacing: RvmSpacing.sm,
+              children: [
+                for (final r in wallReactions.entries)
+                  _PickerEmoji(
+                    emoji: r.value,
+                    label: wallReactionLabels[r.key] ?? r.key,
+                    selected: current == r.key,
+                    onTap: () => Navigator.pop(sheet, r.key),
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
     ),
@@ -84,34 +87,44 @@ class _PickerEmoji extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    // Fixed width keeps every label on one line and lets the parent Wrap
-    // measure exactly — no RenderFlex overflow on 320px phones.
-    return SizedBox(
-      width: 52,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
-          decoration: BoxDecoration(
-            color: selected ? scheme.primaryContainer : null,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(emoji, style: const TextStyle(fontSize: 28)),
-              const SizedBox(height: 2),
-              Text(label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelSmall
-                      ?.copyWith(fontSize: 10)),
-            ],
+    final p = context.palette;
+    // A fixed width keeps every tile alike and lets the Wrap measure
+    // exactly; the label shrinks to fit rather than overflow.
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      excludeSemantics: true,
+      child: SizedBox(
+        width: 56,
+        child: Material(
+          color: selected ? p.primaryTint : Colors.transparent,
+          borderRadius: BorderRadius.circular(RvmRadius.md),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(RvmRadius.md),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 64),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 2, vertical: RvmSpacing.xs + 2),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(emoji, style: const TextStyle(fontSize: 28)),
+                    const SizedBox(height: 2),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(label,
+                          maxLines: 1,
+                          textAlign: TextAlign.center,
+                          style: RvmType.caption.copyWith(color: p.text)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -121,6 +134,9 @@ class _PickerEmoji extends StatelessWidget {
 
 /// Facebook-style summary: overlapping top emojis + total on the left,
 /// comments on the right. Tapping the left opens who-reacted.
+///
+/// rvm-ds@1: the emojis on white discs with the border colour's ring, the
+/// counts in the muted body-sm; each side a 48 px tall tap target.
 class FbReactionSummary extends StatelessWidget {
   const FbReactionSummary(
       {super.key,
@@ -135,75 +151,56 @@ class FbReactionSummary extends StatelessWidget {
   final VoidCallback? onWhoReacted;
   final VoidCallback? onOpen;
 
-  List<String> get _top {
-    final c = counts?.counts ?? const <String, int>{};
-    final sorted = c.entries.toList()
-      ..sort((a, b) => b.value.compareTo(a.value));
-    return sorted.where((e) => e.value > 0).take(3).map((e) => e.key).toList();
-  }
-
   @override
   Widget build(BuildContext context) {
     if (total <= 0 && (commentCount ?? 0) <= 0) {
       return const SizedBox.shrink();
     }
-    final text = Theme.of(context).textTheme.bodySmall;
+    final p = context.palette;
+    final text = RvmType.bodySm.copyWith(color: p.textMuted);
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.only(top: RvmSpacing.xs),
       child: Row(
         children: [
           if (total > 0)
             InkWell(
               onTap: onWhoReacted,
-              borderRadius: BorderRadius.circular(6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox(
-                    width: _top.isEmpty ? 0 : 20.0 + (_top.length - 1) * 14.0,
-                    height: 22,
-                    child: Stack(
-                      children: [
-                        for (var i = 0; i < _top.length; i++)
-                          Positioned(
-                            left: i * 14.0,
-                            child: Container(
-                              width: 22,
-                              height: 22,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Theme.of(context).cardColor,
-                                border: Border.all(
-                                    color: Theme.of(context)
-                                        .dividerColor
-                                        .withValues(alpha: 0.4)),
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(wallReactions[_top[i]] ?? '👍',
-                                  style: const TextStyle(fontSize: 13)),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  Text('$total',
-                      style: text?.copyWith(
-                          color:
-                              Theme.of(context).colorScheme.onSurfaceVariant)),
-                ],
+              borderRadius: BorderRadius.circular(RvmRadius.sm),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: RvmSize.tapMin),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _StackedEmojis(counts: counts, size: 22, step: 14),
+                    const SizedBox(width: RvmSpacing.xs),
+                    Text('$total', style: text),
+                  ],
+                ),
               ),
             ),
-          const Spacer(),
-          if ((commentCount ?? 0) > 0)
-            InkWell(
-              onTap: onOpen,
-              borderRadius: BorderRadius.circular(6),
-              child: Text(
-                  '$commentCount comment${commentCount == 1 ? '' : 's'}',
-                  style: text?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
-            ),
+          // The comments at the row's end.
+          Expanded(
+            child: (commentCount ?? 0) > 0
+                ? Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: InkWell(
+                      onTap: onOpen,
+                      borderRadius: BorderRadius.circular(RvmRadius.sm),
+                      child: ConstrainedBox(
+                        constraints:
+                            const BoxConstraints(minHeight: RvmSize.tapMin),
+                        child: Align(
+                          widthFactor: 1,
+                          child: Text(
+                              '$commentCount comment${commentCount == 1 ? '' : 's'}',
+                              textAlign: TextAlign.end,
+                              style: text),
+                        ),
+                      ),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
         ],
       ),
     );
@@ -212,6 +209,10 @@ class FbReactionSummary extends StatelessWidget {
 
 /// Facebook-style Like + Comment action row. Tap Like toggles 'like',
 /// long-press opens the emoji picker. Shows current reaction when set.
+///
+/// rvm-ds@1 (kit WallPostCard C09, C10: button text): a border-coloured
+/// rule, then Like (with the reaction's emoji and name once reacted) and
+/// Comment as the kit's text buttons, each half the row, 48 high.
 class FbPostReactionBar extends StatelessWidget {
   const FbPostReactionBar(
       {super.key,
@@ -224,7 +225,7 @@ class FbPostReactionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final p = context.palette;
     final liked = myReaction != null;
     final label = myReaction == null
         ? 'Like'
@@ -233,7 +234,7 @@ class FbPostReactionBar extends StatelessWidget {
         myReaction == null ? '👍' : (wallReactions[myReaction] ?? '👍');
     return Column(
       children: [
-        const Divider(height: 13),
+        Divider(height: RvmSpacing.md, color: p.border),
         Row(
           children: [
             Expanded(
@@ -248,31 +249,30 @@ class FbPostReactionBar extends StatelessWidget {
                     onReact(picked);
                   }
                 },
-                child: TextButton.icon(
-                  onPressed: () {
-                    if (liked) {
-                      onReact(null);
-                    } else {
-                      onReact('like');
-                    }
-                  },
-                  icon: Text(icon, style: const TextStyle(fontSize: 18)),
-                  label: Text(label,
-                      style: TextStyle(
-                          color:
-                              liked ? scheme.primary : scheme.onSurfaceVariant,
-                          fontWeight:
-                              liked ? FontWeight.w700 : FontWeight.w500)),
+                child: Center(
+                  child: TeamTextButton(
+                    label: label,
+                    size: TeamButtonSize.md,
+                    leading: Text(icon, style: const TextStyle(fontSize: 18)),
+                    onPressed: () {
+                      if (liked) {
+                        onReact(null);
+                      } else {
+                        onReact('like');
+                      }
+                    },
+                  ),
                 ),
               ),
             ),
             Expanded(
-              child: TextButton.icon(
-                onPressed: onOpen,
-                icon: Icon(Icons.mode_comment_outlined,
-                    size: 18, color: scheme.onSurfaceVariant),
-                label: Text('Comment',
-                    style: TextStyle(color: scheme.onSurfaceVariant)),
+              child: Center(
+                child: TeamTextButton(
+                  label: 'Comment',
+                  size: TeamButtonSize.md,
+                  icon: Icons.mode_comment_outlined,
+                  onPressed: onOpen,
+                ),
               ),
             ),
           ],
@@ -300,7 +300,7 @@ class FbCommentReactionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final p = context.palette;
     if (total <= 0 && myReaction == null) {
       // Still offer Like so a comment with no reactions can get one.
       return Row(
@@ -319,18 +319,18 @@ class FbCommentReactionBar extends StatelessWidget {
         if (total > 0)
           InkWell(
             onTap: onWhoReacted,
-            borderRadius: BorderRadius.circular(6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _StackedEmojis(counts: counts),
-                const SizedBox(width: 4),
-                Text('$total',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: scheme.onSurfaceVariant)),
-              ],
+            borderRadius: BorderRadius.circular(RvmRadius.sm),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: RvmSize.tapMin),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _StackedEmojis(counts: counts, size: 20, step: 12),
+                  const SizedBox(width: RvmSpacing.xs),
+                  Text('$total',
+                      style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                ],
+              ),
             ),
           ),
         _LikeLink(
@@ -343,12 +343,17 @@ class FbCommentReactionBar extends StatelessWidget {
   }
 }
 
+/// The top three reactions as overlapping emojis on white discs with the
+/// border colour's ring.
 class _StackedEmojis extends StatelessWidget {
-  const _StackedEmojis({this.counts});
+  const _StackedEmojis({this.counts, required this.size, required this.step});
   final WallReactionCounts? counts;
+  final double size;
+  final double step;
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final c = counts?.counts ?? const <String, int>{};
     final sorted = c.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
@@ -356,27 +361,24 @@ class _StackedEmojis extends StatelessWidget {
         sorted.where((e) => e.value > 0).take(3).map((e) => e.key).toList();
     if (top.isEmpty) return const SizedBox.shrink();
     return SizedBox(
-      width: 18.0 + (top.length - 1) * 12.0,
-      height: 20,
+      width: size + (top.length - 1) * step,
+      height: size,
       child: Stack(
         children: [
           for (var i = 0; i < top.length; i++)
             Positioned(
-              left: i * 12.0,
+              left: i * step,
               child: Container(
-                width: 20,
-                height: 20,
+                width: size,
+                height: size,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Theme.of(context).cardColor,
-                  border: Border.all(
-                      color: Theme.of(context)
-                          .dividerColor
-                          .withValues(alpha: 0.4)),
+                  color: p.bg,
+                  border: Border.all(color: p.border),
                 ),
                 alignment: Alignment.center,
                 child: Text(wallReactions[top[i]] ?? '👍',
-                    style: const TextStyle(fontSize: 12)),
+                    style: TextStyle(fontSize: size * 0.6)),
               ),
             ),
         ],
@@ -385,6 +387,8 @@ class _StackedEmojis extends StatelessWidget {
   }
 }
 
+/// A comment's Like (the kit's small text button, 48 tall), long-press for
+/// the picker.
 class _LikeLink extends StatelessWidget {
   const _LikeLink(
       {this.myReaction, required this.onReact, this.counts, this.total = 0});
@@ -395,7 +399,6 @@ class _LikeLink extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final liked = myReaction != null;
     return GestureDetector(
       onLongPress: () async {
@@ -407,11 +410,9 @@ class _LikeLink extends StatelessWidget {
           onReact(picked);
         }
       },
-      child: TextButton(
-        style: TextButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            minimumSize: const Size(0, 30),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+      child: TeamTextButton(
+        label: liked ? (wallReactionLabels[myReaction] ?? 'Liked') : 'Like',
+        size: TeamButtonSize.sm,
         onPressed: () {
           if (liked) {
             onReact(null);
@@ -419,24 +420,27 @@ class _LikeLink extends StatelessWidget {
             onReact('like');
           }
         },
-        child: Text(
-            liked ? (wallReactionLabels[myReaction] ?? 'Liked') : 'Like',
-            style: TextStyle(
-                fontSize: 12,
-                color: liked ? scheme.primary : scheme.onSurfaceVariant,
-                fontWeight: liked ? FontWeight.w700 : FontWeight.w500)),
       ),
     );
   }
 }
 
+/// Birthdays, work anniversaries, new joiners and promotions in the Wall's
+/// window (kit team.wall C15, C16).
+///
+/// rvm-ds@1 template pass: "Celebrations" as the h3 with its count pill,
+/// then each one as a kit row in one card (the photo or initials, the name,
+/// the kind and the day), opening its sheet; "Wish" as the kit's text
+/// button at the row's end (its own node for screen readers), or the check
+/// and "Wished" once sent. The kinds keep their icons, in the text colour on
+/// the grey icon box (no kind is good or bad news, so no colour of its
+/// own).
 class CelebrationsCard extends StatelessWidget {
   const CelebrationsCard({super.key, required this.celebrations});
   final WallCelebrations celebrations;
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
     final bloc = context.read<WallBloc>();
     final items = <_CelebrationItem>[
       for (final c in celebrations.birthdays)
@@ -474,114 +478,99 @@ class CelebrationsCard extends StatelessWidget {
         ),
     ];
     if (items.isEmpty) return const SizedBox.shrink();
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(
-            RvmSpacing.md, RvmSpacing.md, RvmSpacing.md, RvmSpacing.sm),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.celebration_outlined,
-                    size: 18, color: p.secondary),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text('Celebrations',
-                      style: Theme.of(context).textTheme.titleMedium),
-                ),
-                Text('${items.length}',
-                    style: Theme.of(context)
-                        .textTheme
-                        .labelSmall
-                        ?.copyWith(color: p.subtle)),
-              ],
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              height: 150,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: items.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 10),
-                itemBuilder: (context, i) => _CelebrationIcon(
-                  item: items[i],
-                  onTap: () => _openCelebration(context, items[i]),
-                ),
-              ),
-            ),
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: TeamSectionHeader(
+              title: 'Celebrations', count: '${items.length}'),
         ),
-      ),
+        const SizedBox(height: RvmSpacing.s3),
+        TeamListCard(rows: [
+          for (final item in items)
+            _CelebrationRow(
+              item: item,
+              onTap: () => _openCelebration(context, item),
+            ),
+        ]),
+      ],
     );
   }
 
   void _openCelebration(BuildContext context, _CelebrationItem item) {
-    final p = context.palette;
     final card = item.card;
-    showModalBottomSheet<void>(
+    showTeamSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (sheetContext) => Padding(
-        padding: const EdgeInsets.fromLTRB(
-            RvmSpacing.lg, 0, RvmSpacing.lg, RvmSpacing.lg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CircleAvatar(
-              radius: 30,
-              backgroundColor: item.kind.soft(p),
-              child: Icon(item.kind.icon, color: item.kind.color(p), size: 28),
+      builder: (sheetContext) {
+        final p = sheetContext.palette;
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+                RvmSpacing.s5, 0, RvmSpacing.s5, RvmSpacing.s5),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: TeamIconBadge(
+                      icon: item.kind.icon,
+                      size: 64,
+                      iconSize: 28,
+                      radius: RvmRadius.full),
+                ),
+                const SizedBox(height: RvmSpacing.s3),
+                TeamFitText(card.employee.fullName,
+                    textAlign: TextAlign.center,
+                    style: RvmType.h2.copyWith(color: p.text)),
+                const SizedBox(height: RvmSpacing.xs),
+                TeamFitText(
+                  [
+                    item.kind.label(card.on),
+                    if (card.wishCount > 0) '${card.wishCount} wishes',
+                  ].join(' · '),
+                  textAlign: TextAlign.center,
+                  style: RvmType.bodySm.copyWith(color: p.textMuted),
+                ),
+                if (item.onWish != null) ...[
+                  const SizedBox(height: RvmSpacing.md),
+                  if (card.wishedByMe)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.check_circle,
+                            color: p.text, size: RvmSize.iconSm),
+                        const SizedBox(width: RvmSpacing.sm),
+                        Flexible(
+                          child: Text('Already wished',
+                              style: RvmType.label.copyWith(color: p.text)),
+                        ),
+                      ],
+                    )
+                  else
+                    TeamDarkButton(
+                      label: 'Send wishes',
+                      icon: Icons.celebration_outlined,
+                      block: true,
+                      onPressed: () {
+                        item.onWish!();
+                        Navigator.of(sheetContext).pop();
+                      },
+                    ),
+                ],
+              ],
             ),
-            const SizedBox(height: RvmSpacing.sm),
-            Text(card.employee.fullName,
-                textAlign: TextAlign.center,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 2),
-            Text(
-              [
-                item.kind.label(card.on),
-                if (card.wishCount > 0) '${card.wishCount} wishes',
-              ].join(' · '),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: RvmSpacing.md),
-            if (item.onWish != null)
-              SizedBox(
-                width: double.infinity,
-                child: card.wishedByMe
-                    ? Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.check_circle,
-                              color: p.success, size: 18),
-                          SizedBox(width: 6),
-                          Text('Already wished'),
-                        ],
-                      )
-                    : FilledButton.icon(
-                        onPressed: () {
-                          item.onWish!();
-                          Navigator.of(sheetContext).pop();
-                        },
-                        icon: const Icon(Icons.celebration_outlined, size: 18),
-                        label: const Text('Send wishes'),
-                      ),
-              ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
 
-/// One celebration kind, one look: birthdays, work anniversaries, promotions
-/// and new joiners each carry their own color and icon. Backend `9310fb7`
-/// (contract 0.13.0) sends recent promotions and accepts a `promotion` wish.
+/// One celebration kind, one icon: birthdays, work anniversaries, promotions
+/// and new joiners. Backend `9310fb7` (contract 0.13.0) sends recent
+/// promotions and accepts a `promotion` wish.
 enum _CelebrationKind { birthday, anniversary, newJoiner, promotion }
 
 extension on _CelebrationKind {
@@ -590,20 +579,6 @@ extension on _CelebrationKind {
         _CelebrationKind.anniversary => Icons.workspace_premium_outlined,
         _CelebrationKind.newJoiner => Icons.waving_hand_outlined,
         _CelebrationKind.promotion => Icons.trending_up_rounded,
-      };
-
-  Color color(RvmPalette p) => switch (this) {
-        _CelebrationKind.birthday => p.danger,
-        _CelebrationKind.anniversary => p.warning,
-        _CelebrationKind.newJoiner => p.success,
-        _CelebrationKind.promotion => p.info,
-      };
-
-  Color soft(RvmPalette p) => switch (this) {
-        _CelebrationKind.birthday => p.dangerSoft,
-        _CelebrationKind.anniversary => p.warningSoft,
-        _CelebrationKind.newJoiner => p.successSoft,
-        _CelebrationKind.promotion => p.infoSoft,
       };
 
   String label(String? on) => switch (this) {
@@ -628,8 +603,12 @@ class _CelebrationItem {
   final VoidCallback? onWish;
 }
 
-class _CelebrationIcon extends StatelessWidget {
-  const _CelebrationIcon({required this.item, required this.onTap});
+/// A celebration as a kit row (C15): the photo or initials with the kind's
+/// icon on a small disc at its corner, the name, the kind and day; then
+/// Wish (C16), or the check and "Wished" once sent, at the row's end (under
+/// the words at large text).
+class _CelebrationRow extends StatelessWidget {
+  const _CelebrationRow({required this.item, required this.onTap});
   final _CelebrationItem item;
   final VoidCallback onTap;
 
@@ -639,95 +618,75 @@ class _CelebrationIcon extends StatelessWidget {
     final card = item.card;
     final name = card.employee.fullName.trim();
     final label = name.isEmpty ? 'Someone' : name;
-    final done = item.onWish == null || card.wishedByMe;
-    return SizedBox(
-      width: 82,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(RvmRadii.md),
-        child: Column(
-          children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  width: 50,
-                  height: 50,
-                  decoration: BoxDecoration(
-                    color: item.kind.soft(p),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                        color: item.kind.color(p).withValues(alpha: 0.35)),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(item.kind.icon, color: item.kind.color(p), size: 24),
-                ),
-                Positioned(
-                  right: -2,
-                  bottom: -2,
-                  child: Container(
-                    width: 18,
-                    height: 18,
-                    decoration: BoxDecoration(
-                      color: done ? p.success : p.secondary,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: p.card, width: 1.5),
-                    ),
-                    child: Icon(done ? Icons.check : Icons.auto_awesome,
-                        size: 10, color: Colors.white),
-                  ),
-                ),
-              ],
+    final row = TeamListRow(
+      onTap: onTap,
+      trailing: const SizedBox.shrink(),
+      leading: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          TeamAvatar(
+            name: label,
+            photoUrl: card.employee.photoUrl,
+            photoCacheKey: card.employee.photoCacheKey,
+            size: 40,
+          ),
+          Positioned(
+            right: -4,
+            bottom: -4,
+            child: Container(
+              width: 20,
+              height: 20,
+              decoration: BoxDecoration(
+                color: p.surface2,
+                shape: BoxShape.circle,
+                border: Border.all(color: p.surface, width: 1.5),
+              ),
+              child: Icon(item.kind.icon, size: 12, color: p.text),
             ),
-            const SizedBox(height: 6),
-            Text(label,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: Theme.of(context)
-                    .textTheme
-                    .labelSmall
-                    ?.copyWith(color: p.ink, fontSize: 9.5)),
-            const SizedBox(height: 1),
-            Text(_shortKind(item.kind),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: Theme.of(context)
-                    .textTheme
-                    .labelSmall
-                    ?.copyWith(fontSize: 8.5, color: item.kind.color(p))),
-            const Spacer(),
-            if (item.onWish != null && !card.wishedByMe)
-              SizedBox(
-                height: 24,
-                child: TextButton(
-                  onPressed: item.onWish,
-                  style: TextButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    minimumSize: const Size(0, 24),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    foregroundColor: p.secondary,
-                  ),
-                  child: const Text('Wish',
-                      style:
-                          TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
-                ),
-              )
-            else
-              const SizedBox(height: 24),
-          ],
-        ),
+          ),
+        ],
       ),
+      title: label,
+      subtitle: item.kind.label(card.on),
     );
+    final Widget end;
+    if (item.onWish != null && !card.wishedByMe) {
+      end = TeamTextButton(
+          label: 'Wish', size: TeamButtonSize.sm, onPressed: item.onWish);
+    } else if (item.onWish != null) {
+      end = Semantics(
+        label: 'Wished',
+        excludeSemantics: true,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: RvmSpacing.sm),
+          child: Icon(Icons.check_circle, size: RvmSize.iconSm, color: p.text),
+        ),
+      );
+    } else {
+      return row;
+    }
+    // Beside the row while it takes under a third of the width; at large
+    // text it goes under the words, which keep the row's width (at 320 px
+    // and text x3 the day broke inside "2026-11-26").
+    return LayoutBuilder(builder: (context, box) {
+      final wish = teamButtonOneLineWidth(context, 'Wish',
+          size: TeamButtonSize.sm, horizontalPadding: RvmSpacing.sm);
+      if (wish <= box.maxWidth / 3) {
+        return Row(children: [Expanded(child: row), end]);
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          row,
+          Padding(
+            // Under the words: past the 40 px avatar and its 12 px gap.
+            padding: const EdgeInsets.only(left: 40 + RvmSpacing.s3 - 8),
+            child: end,
+          ),
+        ],
+      );
+    });
   }
-
-  static String _shortKind(_CelebrationKind kind) => switch (kind) {
-        _CelebrationKind.birthday => 'Birthday',
-        _CelebrationKind.anniversary => 'Anniversary',
-        _CelebrationKind.newJoiner => 'New joiner',
-        _CelebrationKind.promotion => 'Promotion',
-      };
 }
 
 /// RVM's twelve praise badges, grouped by what they are about
@@ -754,18 +713,14 @@ class GivePraiseCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(RvmSpacing.md),
-        child: Column(
+    return TeamCard(
+      child: Builder(
+        builder: (context) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                TeamIconBadge(
-                    icon: Icons.emoji_events_outlined,
-                    color: p.secondary,
-                    background: p.cardElevated),
+                const TeamIconBadge(icon: Icons.emoji_events_outlined),
                 const SizedBox(width: RvmSpacing.sm),
                 Expanded(
                   child: Column(
@@ -792,7 +747,7 @@ class GivePraiseCard extends StatelessWidget {
                       _badgeGroupIcons[b.forGroup] ??
                           Icons.emoji_events_outlined,
                       size: 15,
-                      color: p.secondary,
+                      color: p.text,
                     ),
                     label:
                         Text(b.label, style: const TextStyle(fontSize: 11.5)),
@@ -808,6 +763,12 @@ class GivePraiseCard extends StatelessWidget {
   }
 }
 
+/// An announcement (kit team.wall C17, C18): a kit card, the orange tint
+/// (the kit's highlight: something needs the reader) while it waits for an
+/// acknowledgement; the megaphone and the title as the h3, the pin when
+/// pinned, the words, then "Acknowledge" as the dark pill (C17) or
+/// "Acknowledged" with its check, or "Mark read" as the text button (C18)
+/// while unread.
 class AnnouncementCard extends StatelessWidget {
   const AnnouncementCard({super.key, required this.announcement});
   final WallAnnouncement announcement;
@@ -816,57 +777,84 @@ class AnnouncementCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final read = announcement.readAt != null;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(RvmSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.campaign_outlined, size: 18),
-                const SizedBox(width: 6),
-                Expanded(
-                    child: Text(announcement.title,
-                        style: Theme.of(context).textTheme.titleMedium)),
-                if (announcement.pinned) const Icon(Icons.push_pin, size: 16),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(announcement.body),
-            if (announcement.needsAck) ...[
-              const SizedBox(height: RvmSpacing.sm),
-              if (announcement.acked)
-                Row(children: [
-                  Icon(Icons.verified_outlined,
-                      size: 16, color: p.success),
-                  SizedBox(width: 4),
-                  Text('Acknowledged')
-                ])
-              else
-                FilledButton.tonal(
-                  onPressed: () => context
-                      .read<WallBloc>()
-                      .add(WallAnnouncementAcked(announcement.id)),
-                  child: const Text('Acknowledge'),
-                ),
-            ] else if (!read)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: () => context
-                      .read<WallBloc>()
-                      .add(WallAnnouncementRead(announcement.id)),
-                  child: const Text('Mark read'),
+    final waiting = announcement.needsAck && !announcement.acked;
+    return TeamCard(
+      variant: waiting ? TeamCardVariant.highlight : TeamCardVariant.surface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(Icons.campaign_outlined,
+                    size: RvmSize.iconMd, color: p.text),
+              ),
+              const SizedBox(width: RvmSpacing.sm),
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: TeamFitText(announcement.title,
+                      style: RvmType.h3.copyWith(color: p.text)),
                 ),
               ),
-          ],
-        ),
+              if (announcement.pinned) ...[
+                const SizedBox(width: RvmSpacing.sm),
+                Semantics(
+                  label: 'Pinned',
+                  child:
+                      Icon(Icons.push_pin, size: RvmSize.iconSm, color: p.text),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: RvmSpacing.sm),
+          Text(announcement.body, style: RvmType.body.copyWith(color: p.text)),
+          if (announcement.needsAck) ...[
+            const SizedBox(height: RvmSpacing.s3),
+            if (announcement.acked)
+              Row(children: [
+                Icon(Icons.verified_outlined,
+                    size: RvmSize.iconSm, color: p.text),
+                const SizedBox(width: RvmSpacing.xs),
+                Flexible(
+                  child: Text('Acknowledged',
+                      style: RvmType.label.copyWith(color: p.text)),
+                ),
+              ])
+            else
+              TeamDarkButton(
+                label: 'Acknowledge',
+                block: true,
+                onPressed: () => context
+                    .read<WallBloc>()
+                    .add(WallAnnouncementAcked(announcement.id)),
+              ),
+          ] else if (!read)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TeamTextButton(
+                label: 'Mark read',
+                size: TeamButtonSize.sm,
+                onPressed: () => context
+                    .read<WallBloc>()
+                    .add(WallAnnouncementRead(announcement.id)),
+              ),
+            ),
+        ],
       ),
     );
   }
 }
 
+/// A post on the Wall (kit component team.cmp.WallPostCard, a template
+/// pass): a kit card; the author (photo or initials, the name in 15/700,
+/// when and their role in the muted caption), the praise badge or "Poll"
+/// as a grey pill, the post's menu (Edit, Delete, Report: C01-C03, a 48
+/// px button); the words; who a praise or wish is for; the poll (C04-C06);
+/// the reactions' summary and Like / Comment (C07-C10, long-press Like for
+/// the picker).
 class WallPostCard extends StatelessWidget {
   const WallPostCard({
     super.key,
@@ -891,107 +879,129 @@ class WallPostCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    // Compact by design (KP): tight padding and gaps so more of the feed fits
-    // on one screen, with the author's role on the meta line for context.
+    final muted = RvmType.bodySm.copyWith(color: p.textMuted);
+    // Compact by design (KP): the author's role on the meta line for
+    // context.
     final meta = [
       _when(post.createdAt),
       if (post.author?.designation != null &&
           post.author!.designation!.isNotEmpty)
         post.author!.designation!,
     ].where((s) => s.isNotEmpty).join(' · ');
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _Avatar(name: post.author?.fullName ?? '?'),
-                const SizedBox(width: RvmSpacing.sm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(post.author?.fullName ?? 'Someone',
-                          style: Theme.of(context).textTheme.titleSmall),
-                      if (meta.isNotEmpty)
-                        Text(meta,
-                            style: Theme.of(context).textTheme.labelSmall),
+    final chip = post.kind == 'praise'
+        ? (post.badgeLabel ?? 'Praise')
+        : post.kind == 'poll'
+            ? 'Poll'
+            : null;
+    return TeamCard(
+      padding: const EdgeInsets.fromLTRB(
+          RvmSpacing.md, RvmSpacing.md, RvmSpacing.md, RvmSpacing.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _Avatar(
+                name: post.author?.fullName ?? '?',
+                photoUrl: post.author?.photoUrl,
+                photoCacheKey: post.author?.photoCacheKey,
+              ),
+              const SizedBox(width: RvmSpacing.s3),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TeamFitText(post.author?.fullName ?? 'Someone',
+                        style: RvmType.body.copyWith(
+                            fontWeight: FontWeight.w700, color: p.text)),
+                    if (meta.isNotEmpty)
+                      TeamFitText(meta,
+                          style: RvmType.caption.copyWith(color: p.textMuted)),
+                    if (chip != null) ...[
+                      const SizedBox(height: RvmSpacing.xs),
+                      TeamPill(label: chip),
                     ],
-                  ),
+                  ],
                 ),
-                if (post.kind == 'praise')
-                  _Chip(
-                      label: post.badgeLabel ?? 'Praise',
-                      color: p.secondary)
-                else if (post.kind == 'poll')
-                  _Chip(label: 'Poll', color: p.brand),
-                if (onEdit != null || onDelete != null || onReport != null)
-                  PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_vert, size: 18),
-                    onSelected: (v) {
-                      if (v == 'edit') onEdit?.call();
-                      if (v == 'delete') onDelete?.call();
-                      if (v == 'report') onReport?.call();
-                    },
-                    itemBuilder: (_) => [
-                      if (onEdit != null)
-                        const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                      if (onDelete != null)
-                        const PopupMenuItem(
-                            value: 'delete', child: Text('Delete')),
-                      if (onReport != null)
-                        const PopupMenuItem(
-                            value: 'report', child: Text('Report')),
-                    ],
-                  ),
-              ],
-            ),
-            if (post.body != null && post.body!.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(post.body!),
+              ),
+              if (onEdit != null || onDelete != null || onReport != null)
+                PopupMenuButton<String>(
+                  tooltip: 'Post actions',
+                  icon: Icon(Icons.more_vert,
+                      size: RvmSize.iconMd, color: p.text),
+                  style: IconButton.styleFrom(
+                      minimumSize: const Size.square(RvmSize.tapMin)),
+                  onSelected: (v) {
+                    if (v == 'edit') onEdit?.call();
+                    if (v == 'delete') onDelete?.call();
+                    if (v == 'report') onReport?.call();
+                  },
+                  itemBuilder: (_) => [
+                    if (onEdit != null)
+                      const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                    if (onDelete != null)
+                      const PopupMenuItem(
+                          value: 'delete', child: Text('Delete')),
+                    if (onReport != null)
+                      const PopupMenuItem(
+                          value: 'report', child: Text('Report')),
+                  ],
+                ),
             ],
-            if (post.isPraise && post.about != null) ...[
-              const SizedBox(height: 4),
-              Text('For ${post.about!.fullName}',
-                  style: Theme.of(context).textTheme.bodySmall),
-            ] else if (post.kind == 'wish' && post.about != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                  [
-                    'For ${post.about!.fullName}',
-                    if (post.occasion == 'birthday')
-                      'Birthday'
-                    else if (post.occasion == 'anniversary')
-                      'Work anniversary',
-                  ].join(' · '),
-                  style: Theme.of(context).textTheme.bodySmall),
-            ],
-            if (post.poll != null) ...[
-              const SizedBox(height: 6),
-              _PollBlock(
-                  poll: post.poll!,
-                  postId: post.id,
-                  mine: post.mine,
-                  onChanged: onPollChanged ?? () {}),
-            ],
-            // Facebook-style: summary (stacked emojis + total · comments)
-            // then Like | Comment actions. Long-press Like opens the picker.
-            FbReactionSummary(
-              counts: post.reactions,
-              total: post.reactions?.total ?? 0,
-              commentCount: post.commentCount,
-              onWhoReacted: onWhoReacted,
-              onOpen: onOpen,
-            ),
-            FbPostReactionBar(
-              myReaction: post.myReaction,
-              onReact: onReact,
-              onOpen: onOpen,
-            ),
+          ),
+          if (post.body != null && post.body!.isNotEmpty) ...[
+            const SizedBox(height: RvmSpacing.s3),
+            Text(post.body!, style: RvmType.body.copyWith(color: p.text)),
           ],
-        ),
+          if ((post.isPraise || post.kind == 'wish') && post.about != null) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            Row(children: [
+              TeamAvatar(
+                name: post.about!.fullName,
+                photoUrl: post.about!.photoUrl,
+                photoCacheKey: post.about!.photoCacheKey,
+                size: 20,
+              ),
+              const SizedBox(width: RvmSpacing.sm),
+              Flexible(
+                child: Text(
+                    post.isPraise
+                        ? 'For ${post.about!.fullName}'
+                        : [
+                            'For ${post.about!.fullName}',
+                            if (post.occasion == 'birthday')
+                              'Birthday'
+                            else if (post.occasion == 'anniversary')
+                              'Work anniversary',
+                          ].join(' · '),
+                    style: muted),
+              ),
+            ]),
+          ],
+          if (post.poll != null) ...[
+            const SizedBox(height: RvmSpacing.s3),
+            _PollBlock(
+                poll: post.poll!,
+                postId: post.id,
+                mine: post.mine,
+                onChanged: onPollChanged ?? () {}),
+          ],
+          // Facebook-style: summary (stacked emojis + total · comments)
+          // then Like | Comment actions. Long-press Like opens the picker.
+          FbReactionSummary(
+            counts: post.reactions,
+            total: post.reactions?.total ?? 0,
+            commentCount: post.commentCount,
+            onWhoReacted: onWhoReacted,
+            onOpen: onOpen,
+          ),
+          FbPostReactionBar(
+            myReaction: post.myReaction,
+            onReact: onReact,
+            onOpen: onOpen,
+          ),
+        ],
       ),
     );
   }
@@ -1007,6 +1017,11 @@ class WallPostCard extends StatelessWidget {
   }
 }
 
+/// A poll in a post (WallPostCard C04-C06): each option as the outline
+/// pill with its votes and share (C04; the one you chose carries the
+/// check), the count and closing day in the muted caption, "Withdraw my
+/// vote" as the crimson outline pill (C05), and for its author "Add option"
+/// and "Close poll" as text buttons (C06).
 class _PollBlock extends StatelessWidget {
   const _PollBlock(
       {required this.poll,
@@ -1020,13 +1035,14 @@ class _PollBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final total = poll.totalVotes == 0 ? 1 : poll.totalVotes;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final o in poll.options)
           Padding(
-            padding: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
             child: OutlinedButton(
               onPressed: poll.closed
                   ? null
@@ -1041,8 +1057,26 @@ class _PollBlock extends StatelessWidget {
                     },
               child: Row(
                 children: [
-                  Expanded(child: Text(o.label, textAlign: TextAlign.left)),
-                  Text('${o.votes} · ${(o.votes * 100 / total).round()}%'),
+                  if (poll.myOptionIds.contains(o.id)) ...[
+                    Icon(Icons.check_rounded,
+                        size: RvmSize.iconSm, semanticLabel: 'Your vote'),
+                    const SizedBox(width: RvmSpacing.sm),
+                  ],
+                  // The option and its votes share the line while they
+                  // fit; at large text the votes go under the option.
+                  Expanded(
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: RvmSpacing.sm,
+                      children: [
+                        TeamFitText(o.label, textAlign: TextAlign.left),
+                        Text('${o.votes} · ${(o.votes * 100 / total).round()}%',
+                            style: RvmType.mono
+                                .copyWith(fontSize: RvmType.bodySm.fontSize)),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1051,34 +1085,37 @@ class _PollBlock extends StatelessWidget {
           poll.closed
               ? 'Poll closed'
               : '${poll.totalVotes} vote${poll.totalVotes == 1 ? '' : 's'}${poll.closesOn != null ? ' · closes ${poll.closesOn}' : ''}',
-          style: Theme.of(context).textTheme.labelSmall,
+          style: RvmType.caption.copyWith(color: p.textMuted),
         ),
-        if (!poll.closed && poll.myOptionIds.isNotEmpty)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () async {
-                try {
-                  await getIt<EssRepository>().withdrawPollVote(postId);
-                  onChanged();
-                } on Failure catch (f) {
-                  if (context.mounted) _snack(context, f.message);
-                }
-              },
-              child: const Text('Withdraw my vote'),
-            ),
+        if (!poll.closed && poll.myOptionIds.isNotEmpty) ...[
+          const SizedBox(height: RvmSpacing.sm),
+          TeamDangerOutlineButton(
+            label: 'Withdraw my vote',
+            size: TeamButtonSize.md,
+            block: true,
+            onPressed: () async {
+              try {
+                await getIt<EssRepository>().withdrawPollVote(postId);
+                onChanged();
+              } on Failure catch (f) {
+                if (context.mounted) _snack(context, f.message);
+              }
+            },
           ),
+        ],
         if (mine && !poll.closed)
           Wrap(
-            spacing: 8,
+            spacing: RvmSpacing.sm,
             children: [
               if (!poll.optionsLocked)
-                TextButton(
-                    onPressed: () => _addOption(context),
-                    child: const Text('Add option')),
-              TextButton(
-                  onPressed: () => _close(context),
-                  child: const Text('Close poll')),
+                TeamTextButton(
+                    label: 'Add option',
+                    size: TeamButtonSize.sm,
+                    onPressed: () => _addOption(context)),
+              TeamTextButton(
+                  label: 'Close poll',
+                  size: TeamButtonSize.sm,
+                  onPressed: () => _close(context)),
             ],
           ),
       ],
@@ -1086,24 +1123,13 @@ class _PollBlock extends StatelessWidget {
   }
 
   Future<void> _addOption(BuildContext context) async {
-    final controller = TextEditingController();
-    final label = await showDialog<String>(
+    final label = await showTeamDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Add an option'),
-        content: TextField(
-            controller: controller,
-            maxLength: 120,
-            decoration: const InputDecoration(hintText: 'Option')),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, controller.text.trim()),
-              child: const Text('Add')),
-        ],
+      builder: (_) => const WallTextDialog(
+        title: 'Add an option',
+        hint: 'Option',
+        confirmLabel: 'Add',
+        maxLength: 120,
       ),
     );
     if (label == null || label.isEmpty || !context.mounted) return;
@@ -1130,36 +1156,95 @@ class _PollBlock extends StatelessWidget {
         ..showSnackBar(SnackBar(content: Text(message)));
 }
 
-class _Avatar extends StatelessWidget {
-  const _Avatar({required this.name});
-  final String name;
+/// A dialog that asks for one piece of text (a poll option, a post's new
+/// words, a report's reason) and gives it back trimmed on [confirmLabel]
+/// (nothing on Cancel).
+///
+/// It owns its field's controller and lets it go only once it is gone (the
+/// #6dfeda0 pattern): the Wall's dialogs made a controller before opening
+/// and never disposed it, and disposing it right after the dialog answered
+/// would break its closing fade, which still draws the field. The look is
+/// the kit's parts (no kit drawing of a dialog, "needs design"): the field
+/// as the theme's 56 / radius 16 box, [TeamDialogActions] for Cancel and
+/// the dark confirm.
+class WallTextDialog extends StatefulWidget {
+  const WallTextDialog({
+    super.key,
+    required this.title,
+    required this.confirmLabel,
+    this.initial = '',
+    this.hint,
+    this.maxLength,
+    this.minLines = 1,
+    this.maxLines = 1,
+  });
+
+  final String title;
+  final String confirmLabel;
+  final String initial;
+  final String? hint;
+  final int? maxLength;
+  final int minLines;
+  final int maxLines;
+
   @override
-  Widget build(BuildContext context) {
-    final s = name.trim();
-    return CircleAvatar(
-        child: Text(s.isEmpty ? '?' : s.substring(0, 1).toUpperCase()));
-  }
+  State<WallTextDialog> createState() => _WallTextDialogState();
 }
 
-class _Chip extends StatelessWidget {
-  const _Chip({required this.label, required this.color});
-  final String label;
-  final Color color;
+class _WallTextDialogState extends State<WallTextDialog> {
+  late final TextEditingController _text =
+      TextEditingController(text: widget.initial);
+
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(999)),
-        child: Text(label,
-            style: Theme.of(context)
-                .textTheme
-                .labelSmall
-                ?.copyWith(color: color, fontWeight: FontWeight.w600)),
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.title),
+        content: SingleChildScrollView(
+          child: TextField(
+            controller: _text,
+            autofocus: true,
+            minLines: widget.minLines,
+            maxLines: widget.maxLines,
+            maxLength: widget.maxLength,
+            buildCounter: TeamField.limitCounter,
+            decoration: InputDecoration(hintText: widget.hint),
+          ),
+        ),
+        actions: [
+          TeamDialogActions(
+            confirmLabel: widget.confirmLabel,
+            onConfirm: () => Navigator.of(context).pop(_text.text.trim()),
+          ),
+        ],
+      );
+}
+
+class _Avatar extends StatelessWidget {
+  const _Avatar({required this.name, this.photoUrl, this.photoCacheKey});
+  final String name;
+  final String? photoUrl;
+  final String? photoCacheKey;
+  @override
+  Widget build(BuildContext context) => TeamAvatar(
+        name: name,
+        photoUrl: photoUrl,
+        photoCacheKey: photoCacheKey,
+        size: 40,
       );
 }
 
 /// F2: "who reacted" for one post, grouped by reaction.
+///
+/// rvm-ds@1 (kit component team.cmp.ReactionBreakdownSheet, a template
+/// pass with no controls; "needs design"): the sheet's h3 "Who reacted",
+/// grey skeleton rows while it loads (never a spinner), the reason in
+/// crimson when it fails, then each reaction's emoji and count as a label
+/// over its people as kit rows (the photo or initials, the name, the code).
 class ReactionBreakdownSheet extends StatefulWidget {
   const ReactionBreakdownSheet({super.key, this.postId, this.commentId})
       : assert(postId != null || commentId != null);
@@ -1203,47 +1288,64 @@ class _ReactionBreakdownSheetState extends State<ReactionBreakdownSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    const edge = EdgeInsets.symmetric(horizontal: RvmSpacing.s5);
+    Widget centred(String text, Color color) => Center(
+          child: Padding(
+            padding: edge,
+            child: Text(text,
+                textAlign: TextAlign.center,
+                style: RvmType.bodySm.copyWith(color: color)),
+          ),
+        );
     return SizedBox(
       height: 320,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                RvmSpacing.md, 0, RvmSpacing.md, RvmSpacing.sm),
-            child: Text('Who reacted',
-                style: Theme.of(context).textTheme.titleLarge),
+          const Padding(
+            padding: edge,
+            child: TeamSheetHeader(title: 'Who reacted'),
           ),
+          const SizedBox(height: RvmSpacing.sm),
           if (_loading)
-            const Expanded(child: Center(child: CircularProgressIndicator()))
+            Expanded(
+              child: Semantics(
+                container: true,
+                label: 'Loading',
+                child: const SingleChildScrollView(
+                  padding: edge,
+                  child: TeamSkeletonList(rows: 3),
+                ),
+              ),
+            )
           else if (_error != null)
-            Expanded(child: Center(child: Text(_error!)))
+            Expanded(child: centred(_error!, p.danger))
           else if (_groups.isEmpty)
-            const Expanded(child: Center(child: Text('No reactions yet.')))
+            Expanded(child: centred('No reactions yet.', p.textMuted))
           else
             Expanded(
               child: ListView(
+                padding: const EdgeInsets.fromLTRB(
+                    RvmSpacing.s5, 0, RvmSpacing.s5, RvmSpacing.md),
                 children: [
                   for (final g in _groups) ...[
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                          RvmSpacing.md, RvmSpacing.sm, RvmSpacing.md, 2),
+                      padding: const EdgeInsets.only(
+                          top: RvmSpacing.sm, bottom: RvmSpacing.xs),
                       child: Text(
                           '${wallReactions[g.reaction] ?? g.reaction} ${g.count}',
-                          style: Theme.of(context).textTheme.titleSmall),
+                          style: RvmType.label.copyWith(color: p.text)),
                     ),
-                    for (final p in g.people)
-                      ListTile(
-                        dense: true,
-                        leading: CircleAvatar(
-                            child: Text(p.fullName.isEmpty
-                                ? '?'
-                                : p.fullName.substring(0, 1).toUpperCase())),
-                        title: Text(p.fullName),
-                        subtitle: p.employeeCode == null
-                            ? null
-                            : Text(p.employeeCode!),
-                      ),
+                    TeamListCard(rows: [
+                      for (final person in g.people)
+                        TeamListRow(
+                          leading: TeamAvatar(name: person.fullName, size: 40),
+                          title:
+                              person.fullName.isEmpty ? '?' : person.fullName,
+                          subtitle: person.employeeCode,
+                        ),
+                    ]),
                   ],
                 ],
               ),

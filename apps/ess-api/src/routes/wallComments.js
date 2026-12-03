@@ -1,7 +1,7 @@
 const { HttpError, MESSAGES, asyncRoute } = require('../lib/errors');
 const { bodyWith, requiredText, idParam, invalid } = require('../lib/validate');
 const { withinEditWindow } = require('../policy/wall');
-const { resolveMentions, peopleFor, notFound, seesHidden } = require('../lib/wallKit');
+const { resolveMentions, peopleFor, authorWithPhoto, notFound, seesHidden } = require('../lib/wallKit');
 const { commentView } = require('./wallViews');
 const { notifyMentions, notifyReply } = require('../lib/wallNotify');
 const { recordAfter } = require('../lib/audit');
@@ -63,7 +63,7 @@ function createWallComment({ store, now }) {
       await notifyReply({ store, author: employee, repliedToEmployeeId: parent.employee_id, postId, commentId: created.id });
     }
     res.status(201).json({
-      comment: commentView(created, { me: employee.id, author: employee, mentioned, myReaction: null }),
+      comment: commentView(created, { me: employee.id, author: await authorWithPhoto(store, employee), mentioned, myReaction: null }),
     });
   });
 }

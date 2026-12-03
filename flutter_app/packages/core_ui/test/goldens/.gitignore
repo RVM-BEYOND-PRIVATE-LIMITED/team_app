@@ -1,0 +1,2 @@
+# flutter test writes the diff images of a failing golden here.
+failures/

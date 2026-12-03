@@ -6,11 +6,13 @@ import '../../app_feedback.dart';
 import '../../data/repositories/ess_repository.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
+import '../../widgets/states.dart';
+import '../../widgets/team_overlays.dart';
 
 /// The Home card's work-from-home flow (KP, 22 Oct 2026): HR enables selected
 /// employees with a fixed monthly limit; the employee sees what is left and files
 /// a whole day through the normal leave request and approval chain.
-Future<void> showWfhSheet(BuildContext context) => showModalBottomSheet<void>(
+Future<void> showWfhSheet(BuildContext context) => showTeamSheet<void>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -48,7 +50,7 @@ class _WfhSheetState extends State<_WfhSheet> {
 
   Future<void> _pickDay() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: _day.isBefore(now) ? now : _day,
       firstDate: DateTime(now.year, now.month, now.day),
@@ -98,8 +100,7 @@ class _WfhSheetState extends State<_WfhSheet> {
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const SizedBox(
-                height: 140, child: Center(child: CircularProgressIndicator()));
+            return const AppLoading(label: 'Loading your WFH allowance');
           }
           if (snapshot.hasError) {
             final error = snapshot.error;

@@ -530,6 +530,10 @@ class TeamAuthBloc extends Bloc<TeamAuthEvent, TeamAuthState> {
   Future<void> _onSignedOut(
       TeamSignedOut e, Emitter<TeamAuthState> emit) async {
     _pending = null;
+    // Leave the shell before the best-effort server sign-out. Otherwise the
+    // still-mounted Home/Me tabs can rebuild and start fresh reads during the
+    // network call, after the person has already asked to leave.
+    emit(const TeamAuthState(status: TeamAuthStatus.unauthenticated));
     try {
       await _ess.signOut();
     } on Failure {
@@ -539,8 +543,9 @@ class TeamAuthBloc extends Bloc<TeamAuthEvent, TeamAuthState> {
     }
     try {
       await _session.signOutAll();
-    } finally {
-      emit(const TeamAuthState(status: TeamAuthStatus.unauthenticated));
+    } catch (_) {
+      // The token is already being cleared by signOutAll in the normal case;
+      // a secure-storage problem must not put the app back on the shell.
     }
   }
 

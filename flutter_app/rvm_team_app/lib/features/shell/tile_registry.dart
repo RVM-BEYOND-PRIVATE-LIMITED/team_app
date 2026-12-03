@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../auth/team_permissions.dart';
 import '../../router/module_routes.dart';
 import '../../router/sensitive_routes.dart';
+import '../crm/crm_module_access.dart';
 
 // The Home cards and the Me tiles, each with the rule that decides who sees it
 // (team_app #50, item 6). The screens draw what these lists return, in order.
@@ -42,11 +43,8 @@ class HomeCardSpec {
 /// Scheduler reads, so they are for portal sign-ins only; the ESS cards work
 /// for everyone.
 final List<HomeCardSpec> homeCardRegistry = [
-  HomeCardSpec(
-      HomeCard.crm,
-      (v) =>
-          v.modules.contains(TeamModule.crm) &&
-          v.role == AppRole.salesExecutive),
+  HomeCardSpec(HomeCard.crm,
+      (v) => v.canUseModule(TeamModule.crm) && crmEntriesAllowed()),
   const HomeCardSpec(HomeCard.schedule, _everyone),
   const HomeCardSpec(HomeCard.offThisWeek, _everyone),
   HomeCardSpec(HomeCard.faculty, (v) => v.perms.canSeeFacultyWork),
@@ -56,7 +54,11 @@ final List<HomeCardSpec> homeCardRegistry = [
   HomeCardSpec(
       HomeCard.interviews, (v) => _portal(v) && v.perms.canSeeInterviews),
   const HomeCardSpec(HomeCard.quickActions, _everyone),
-  const HomeCardSpec(HomeCard.workFromHome, _portal),
+  // Work from home is offered only to the employees HR enabled (KP, 22 Oct):
+  // in practice the IT department. The server says so in `requests.types`
+  // (`wfh.offered`), so every other user type never sees the card.
+  HomeCardSpec(HomeCard.workFromHome,
+      (v) => _portal(v) && (v.caps?.wfhOffered ?? false)),
   HomeCardSpec(
       HomeCard.announcements, (v) => _portal(v) && v.perms.canSeeAnnouncements),
 ];
@@ -198,72 +200,70 @@ final List<MeSectionSpec> meSectionRegistry = [
         title: 'My Tasks',
         subtitle: 'Shoots you are tagged on',
         route: '/tasks',
-        visible: (v) => v.modules.contains(TeamModule.tasks)),
+        visible: (v) => _portal(v) && v.canUseModule(TeamModule.tasks)),
     MeTileSpec(
         id: 'social',
         icon: Icons.photo_camera_back_outlined,
         title: 'Social media',
         subtitle: 'Cards, shoots and the calendar',
         route: '/social',
-        visible: (v) => v.modules.contains(TeamModule.social)),
+        visible: (v) => _portal(v) && v.canUseModule(TeamModule.social)),
     MeTileSpec(
         id: 'ops',
         icon: Icons.dashboard_customize_outlined,
         title: 'Operations',
         subtitle: 'Pending counts and branch health',
         route: '/ops',
-        visible: (v) => v.modules.contains(TeamModule.ops)),
+        visible: (v) => v.canUseModule(TeamModule.ops)),
     MeTileSpec(
         id: 'fees',
         icon: Icons.call_outlined,
         title: 'Fees follow-ups',
         subtitle: 'Overdue students and calls',
         route: '/fees',
-        visible: (v) => v.modules.contains(TeamModule.fees)),
+        visible: (v) => v.canUseModule(TeamModule.fees)),
     MeTileSpec(
         id: 'scorecards',
         icon: Icons.leaderboard_outlined,
         title: 'Scorecards',
         subtitle: 'Your numbers and the branches',
         route: '/scorecards',
-        visible: (v) => v.modules.contains(TeamModule.scorecards)),
+        visible: (v) => v.canUseModule(TeamModule.scorecards)),
     MeTileSpec(
         id: 'desk',
         icon: Icons.support_agent_outlined,
         title: 'Student desk',
         subtitle: 'Link a phone, phone changes, extra views',
         route: '/desk',
-        visible: (v) => v.modules.contains(TeamModule.desk)),
+        visible: (v) => v.canUseModule(TeamModule.desk)),
     MeTileSpec(
         id: 'placement',
         icon: Icons.work_outline,
         title: 'Placement',
         subtitle: 'Company follow-ups and proof checks',
         route: '/placement',
-        visible: (v) => v.modules.contains(TeamModule.placement)),
+        visible: (v) => v.canUseModule(TeamModule.placement)),
     MeTileSpec(
         id: 'complaints',
         icon: Icons.report_problem_outlined,
         title: 'Complaints',
         subtitle: 'Student complaints and clocks',
         route: '/complaints',
-        visible: (v) => v.modules.contains(TeamModule.complaints)),
+        visible: (v) => v.canUseModule(TeamModule.complaints)),
     MeTileSpec(
         id: 'moderation',
         icon: Icons.gavel_outlined,
         title: 'Moderation',
         subtitle: 'Reported community posts',
         route: '/moderation',
-        visible: (v) => v.modules.contains(TeamModule.moderation)),
+        visible: (v) => v.canUseModule(TeamModule.moderation)),
     MeTileSpec(
         id: 'crm',
         icon: Icons.support_agent_outlined,
         title: 'Sales CRM',
         subtitle: 'Call leads and follow-ups',
         route: '/crm',
-        visible: (v) =>
-            v.modules.contains(TeamModule.crm) &&
-            v.role == AppRole.salesExecutive),
+        visible: (v) => v.canUseModule(TeamModule.crm) && crmEntriesAllowed()),
     MeTileSpec(
         id: 'batches',
         icon: Icons.menu_book_outlined,
@@ -315,6 +315,20 @@ final List<MeSectionSpec> meSectionRegistry = [
         subtitle: 'Requests, location reports, phones',
         route: '/hr/tools',
         visible: (v) => _portal(v) && (v.caps?.canSeeHrTools ?? false)),
+    MeTileSpec(
+        id: 'security-phones',
+        icon: Icons.phone_android,
+        title: 'New phone approvals',
+        subtitle: 'Approve a new sign-in phone',
+        route: '/security/phones',
+        visible: (v) => _portal(v) && canApprovePhones(v.role)),
+    MeTileSpec(
+        id: 'security-alerts',
+        icon: Icons.notification_important_outlined,
+        title: 'Security alerts',
+        subtitle: 'New phones, off-shift use, many records opened',
+        route: '/security/alerts',
+        visible: (v) => _portal(v) && canSeeSecurityAlerts(v.role)),
   ]),
   const MeSectionSpec('Account', [
     // The same route serves both kinds of sign-in: the screen shows the

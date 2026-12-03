@@ -13,9 +13,55 @@ import 'bloc/crm_blocs.dart';
 import 'crm_shared.dart';
 import 'voice_remarks.dart';
 
+/// The script answer choices (team_app #160), the same words as the web form.
+const _educationOptions = <String>[
+  '10th',
+  '12th',
+  'ITI',
+  'Diploma',
+  'B.Tech / B.E.',
+  'B.Sc',
+  'B.Com',
+  'BA',
+  'M.Tech',
+  'MBA',
+];
+
+const _workExperienceOptions = <String>[
+  'Fresher',
+  '0–1 year',
+  '1–3 years',
+  '3–5 years',
+  '5–10 years',
+  '10+ years',
+];
+
+const _otherOption = 'Other';
+const _courseOtherOption = 'Other (type below)';
+
 /// `/crm/lead/:id/dispose?callId=&origin=` — the mandatory form after a call
 /// (team_app #51, items 9–11). It reads the setup and the lead again, so a form
 /// lost to an app kill comes back exactly as the server has it.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 18; kit
+/// team.crm_disposition, 14 controls): the app bar "Call form" (also over
+/// the loading blocks and the error) with the form timer at its end, then
+/// the work area in the kit's order: the lead card (KP's call-form review:
+/// the identity and context the web CRM shows, so the caller knows whom
+/// they are calling); "Did the call connect?" with the Connected / Not
+/// connected chips (C01, C02); when
+/// connected, the form stack Stage, Tag, Remark (C03 to C05), the script
+/// answers (C06 to C08) and the next follow-up as an outline button (C09)
+/// or the final-stage note; when not, Why not? (C10), the try-again chips
+/// (C11), the picked time as an outline button (C12) and the remark (C13);
+/// then the server's message and "Save and finish", the screen's one fade
+/// (C14). Fields sit on the white work area, their labels above them.
+///
+/// The form timer (#156 "keep the CRM form timer") counts up every second
+/// as before, "Form mm:ss" in figures of one width, shell-muted on the app
+/// bar and danger-on-shell after ten minutes, the same words and threshold.
+/// It stays on the app bar, in sight while the form scrolls; the kit draws
+/// it as a caption under the name.
 class CrmDispositionScreen extends StatefulWidget {
   const CrmDispositionScreen({
     super.key,
@@ -40,6 +86,7 @@ class _CrmDispositionScreenState extends State<CrmDispositionScreen> {
   CrmSetup? _setup;
   CrmLeadDetail? _lead;
   CrmDispositionBloc? _bloc;
+  List<String> _courseNames = CrmCourses.fallback;
 
   @override
   void initState() {
@@ -58,6 +105,9 @@ class _CrmDispositionScreenState extends State<CrmDispositionScreen> {
       _loading = true;
       _failure = null;
     });
+    // The public course catalog is a convenience: the form opens from the
+    // setup and the lead, and keeps the fallback when this read fails.
+    _loadCourses();
     try {
       final results = await Future.wait([
         crmRepository().setup(),
@@ -72,6 +122,7 @@ class _CrmDispositionScreenState extends State<CrmDispositionScreen> {
         callId: widget.callId,
         lead: lead,
         remarkIdempotencyKey: IdempotencyInterceptor.newKey(),
+        autoDial: widget.autoDial,
       );
       setState(() {
         _setup = setup;
@@ -88,15 +139,30 @@ class _CrmDispositionScreenState extends State<CrmDispositionScreen> {
     }
   }
 
+  Future<void> _loadCourses() async {
+    try {
+      final names = await crmRepository().courseNames();
+      if (!mounted) return;
+      setState(() => _courseNames = names);
+    } catch (_) {
+      // The fallback stays; a course can still be picked or typed.
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     if (_loading) {
-      return const Scaffold(body: AppLoading(label: 'Opening the form…'));
+      // The kit's loading state: the app bar over grey blocks.
+      return Scaffold(
+        backgroundColor: p.bg,
+        appBar: AppBar(title: const Text('Call form')),
+        body: const AppLoading(label: 'Opening the form…'),
+      );
     }
     if (_failure != null || _setup == null || _lead == null || _bloc == null) {
       return Scaffold(
-        backgroundColor: p.canvas,
+        backgroundColor: p.bg,
         appBar: AppBar(title: const Text('Call form')),
         body: crmFailure(_failure, onRetry: _load),
       );
@@ -106,6 +172,8 @@ class _CrmDispositionScreenState extends State<CrmDispositionScreen> {
       child: _CrmDispositionForm(
         setup: _setup!,
         lead: _lead!,
+        callId: widget.callId,
+        courseNames: _courseNames,
         origin: widget.origin,
         autoDial: widget.autoDial,
       ),
@@ -117,12 +185,16 @@ class _CrmDispositionForm extends StatefulWidget {
   const _CrmDispositionForm({
     required this.setup,
     required this.lead,
+    required this.callId,
+    required this.courseNames,
     required this.origin,
     required this.autoDial,
   });
 
   final CrmSetup setup;
   final CrmLeadDetail lead;
+  final int callId;
+  final List<String> courseNames;
   final String origin;
   final bool autoDial;
 
@@ -138,10 +210,15 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
   Timer? _ticker;
   Duration _open = Duration.zero;
   bool _handledSaved = false;
+  bool _educationOther = false;
+  bool _experienceOther = false;
+  bool _courseOther = false;
+  CrmCallContext? _context;
 
   @override
   void initState() {
     super.initState();
+    _context = CrmCallContextStore.take(widget.callId);
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _open += const Duration(seconds: 1));
     });
@@ -171,286 +248,335 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
       builder: (context, state) {
         final draft = state.draft;
         final connected = draft.connected;
-        final stages = widget.setup.nextStages(widget.lead.summary.stageId);
-        final stage = draft.stageId == null
-            ? null
-            : widget.setup.stage(draft.stageId!);
+        final stages =
+            widget.setup.connectedStages(widget.lead.summary.stageId);
+        final stage =
+            draft.stageId == null ? null : widget.setup.stage(draft.stageId!);
         final tags = stage?.tags ?? const <CrmTag>[];
+        final muted = RvmType.body.copyWith(color: p.textMuted);
+        final late = _open > const Duration(minutes: 10);
         return Scaffold(
-          backgroundColor: p.canvas,
+          backgroundColor: p.bg,
           appBar: AppBar(
-            title: Text(widget.lead.summary.name),
+            // Pack 01 team.crm_disposition: "Dispose · [lead]" with the form
+            // time in a dark pill at the end.
+            title: Text('Dispose · ${widget.lead.summary.name}'),
             actions: [
+              // #158: the Sales Knowledge Base while this call is open.
+              IconButton(
+                tooltip: 'Knowledge Base',
+                onPressed: () => context.push('/crm/knowledge-base'),
+                icon: const Icon(Icons.menu_book_outlined),
+              ),
               Padding(
-                padding: const EdgeInsets.only(right: 12),
+                padding: const EdgeInsets.only(right: RvmSpacing.md),
                 child: Center(
-                  child: Text(
-                    'Form ${_mmss(_open)}',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: _open > const Duration(minutes: 10)
-                              ? p.danger
-                              : p.muted,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: p.shellSurface2,
+                      borderRadius: BorderRadius.circular(RvmRadius.full),
+                    ),
+                    // The bar is 56 high and its actions take their width
+                    // before the title: the timer grows with the text size up
+                    // to 1.5 times, like the compact bar's title.
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.5,
+                      child: Text(
+                        'Form ${_mmss(_open)}',
+                        // On the app bar, so on the shell: the shell's muted
+                        // and, after ten minutes, its danger colour (kit
+                        // README "On dark use danger-on-shell"), bolder then
+                        // so the change does not rest on colour alone. The
+                        // kit's caption, in figures of one width so the
+                        // ticking clock does not shift.
+                        style: RvmType.caption.copyWith(
+                          color: late ? p.dangerOnShell : p.shellMuted,
+                          fontWeight: late ? FontWeight.w800 : null,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
+                      ),
+                    ),
                   ),
                 ),
               ),
             ],
           ),
           body: ListView(
-            padding: const EdgeInsets.all(RvmSpacing.md),
+            // `.body{padding:var(--space-5);gap:var(--space-4)}`.
+            padding: const EdgeInsets.all(RvmSpacing.s5),
             children: [
-              TeamCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Did the call connect?',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: RvmSpacing.sm),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ChoiceChip(
-                            selected: connected == true,
-                            onSelected: (_) => context
-                                .read<CrmDispositionBloc>()
-                                .add(const CrmDispositionConnected(true)),
-                            label: const Text('Connected'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: ChoiceChip(
-                            selected: connected == false,
-                            onSelected: (_) => context
-                                .read<CrmDispositionBloc>()
-                                .add(const CrmDispositionConnected(false)),
-                            label: const Text('Not connected'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+              // KP's call-form review: the caller must see whom they are
+              // calling. The card carries the web lead's context (identity,
+              // campaign, stage, owner and the filled details) above the form,
+              // instead of the name alone.
+              CrmLeadContextCard(
+                summary: widget.lead.summary,
+                altPhoneMasked: widget.lead.altPhoneMasked,
+                properties: widget.lead.properties,
+                whatsappOptOut: widget.lead.whatsappOptOut,
+                // The card follows the form: the stage and status the caller
+                // has just chosen, not the lead's original ones.
+                stageName: stage?.name,
+                statusLabel:
+                    connected == null ? null : _statusFor(connected, stage),
+              ),
+              if (_context?.lastCall != null) ...[
+                const SizedBox(height: RvmSpacing.md),
+                const TeamSectionHeader(title: 'Last call'),
+                const SizedBox(height: RvmSpacing.sm),
+                _LastCallCard(call: _context!.lastCall!),
+              ],
+              const SizedBox(height: RvmSpacing.md),
+              TeamFitText('Did the call connect?', style: muted),
+              const SizedBox(height: RvmSpacing.md),
+              // C01, C02 (`.chips`).
+              Wrap(
+                spacing: RvmSpacing.sm,
+                // Rows of 48 px tap targets that touch: the pills
+                // sit 12 apart (the kit draws 8, which 48 px targets
+                // around 36 px chips cannot keep).
+                runSpacing: 0,
+                children: [
+                  ChoiceChip(
+                    selected: connected == true,
+                    onSelected: (_) => context
+                        .read<CrmDispositionBloc>()
+                        .add(const CrmDispositionConnected(true)),
+                    label: const TeamFitText('Connected', oneLine: true),
+                  ),
+                  ChoiceChip(
+                    selected: connected == false,
+                    onSelected: (_) => context
+                        .read<CrmDispositionBloc>()
+                        .add(const CrmDispositionConnected(false)),
+                    label: const TeamFitText('Not connected', oneLine: true),
+                  ),
+                ],
               ),
               if (connected == true) ...[
                 const SizedBox(height: RvmSpacing.md),
-                TeamCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      DropdownButtonFormField<int>(
-                        initialValue: draft.stageId,
-                        decoration:
-                            const InputDecoration(labelText: 'Stage'),
-                        items: [
-                          for (final stage in stages)
-                            DropdownMenuItem(
-                                value: stage.id, child: Text(stage.name)),
-                        ],
-                        onChanged: (id) {
-                          final stage = id == null
-                              ? null
-                              : widget.setup.stage(id);
-                          if (stage != null) {
-                            context
-                                .read<CrmDispositionBloc>()
-                                .add(CrmDispositionStage(stage));
-                          }
-                        },
-                      ),
-                      if (tags.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        DropdownButtonFormField<int>(
-                          initialValue: draft.tagId,
-                          decoration: const InputDecoration(labelText: 'Tag'),
-                          items: [
-                            for (final tag in tags)
-                              DropdownMenuItem(
-                                  value: tag.id, child: Text(tag.name)),
-                          ],
-                          onChanged: (id) => context
-                              .read<CrmDispositionBloc>()
-                              .add(CrmDispositionTag(id)),
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _remark,
-                        minLines: 2,
-                        maxLines: 5,
-                        maxLength: 2000,
-                        onChanged: (value) => context
-                            .read<CrmDispositionBloc>()
-                            .add(CrmDispositionRemark(value)),
-                        decoration: InputDecoration(
-                          labelText: 'Remark (required)',
-                          suffixIcon: IconButton(
-                            tooltip: 'Speak the remark',
-                            onPressed: () => _speak(_remark),
-                            icon: const Icon(Icons.mic_none),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      ExpansionTile(
-                        tilePadding: EdgeInsets.zero,
-                        childrenPadding: EdgeInsets.zero,
-                        title: const Text('Script answers (optional)'),
-                        children: [
-                          TextField(
-                            controller: _education,
-                            maxLength: 300,
-                            onChanged: (value) => _script(),
-                            decoration:
-                                const InputDecoration(labelText: 'Education'),
-                          ),
-                          TextField(
-                            controller: _experience,
-                            maxLength: 300,
-                            onChanged: (value) => _script(),
-                            decoration: const InputDecoration(
-                                labelText: 'Work experience'),
-                          ),
-                          TextField(
-                            controller: _course,
-                            maxLength: 300,
-                            onChanged: (value) => _script(),
-                            decoration: const InputDecoration(
-                                labelText: 'Course package'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      if (!(stage?.isFinal ?? false)) ...[
-                        OutlinedButton.icon(
-                          onPressed: () => _pickFollowup(context, draft),
-                          icon: const Icon(Icons.event_outlined),
-                          label: Text(draft.nextFollowupAt == null
-                              ? 'Set next follow-up (required)'
-                              : 'Next follow-up: ${crmWhen(draft.nextFollowupAt!)}'),
-                        ),
-                        const SizedBox(height: 4),
-                      ] else
-                        const Padding(
-                          padding: EdgeInsets.only(bottom: 8),
-                          child: Text(
-                              'A converted or lost lead needs no follow-up.'),
-                        ),
+                // C03 to C05, the form stack (`.stack{gap:var(--space-3)}`).
+                TeamField(
+                  label: 'Stage',
+                  child: DropdownButtonFormField<int>(
+                    initialValue: draft.stageId,
+                    isExpanded: true,
+                    icon: TeamField.dropdownIcon,
+                    decoration: TeamField.dropdownDecoration,
+                    style: RvmType.body.copyWith(color: p.text),
+                    iconEnabledColor: p.textMuted,
+                    borderRadius: BorderRadius.circular(RvmRadius.md),
+                    items: [
+                      for (final stage in stages)
+                        DropdownMenuItem(
+                            value: stage.id,
+                            child: Text(stage.name,
+                                overflow: TextOverflow.ellipsis)),
                     ],
+                    onChanged: (id) {
+                      final stage = id == null ? null : widget.setup.stage(id);
+                      if (stage != null) {
+                        context
+                            .read<CrmDispositionBloc>()
+                            .add(CrmDispositionStage(stage));
+                      }
+                    },
                   ),
                 ),
+                if (tags.isNotEmpty) ...[
+                  const SizedBox(height: RvmSpacing.s3),
+                  TeamField(
+                    label: 'Tag',
+                    child: DropdownButtonFormField<int>(
+                      initialValue: draft.tagId,
+                      isExpanded: true,
+                      icon: TeamField.dropdownIcon,
+                      decoration: TeamField.dropdownDecoration,
+                      style: RvmType.body.copyWith(color: p.text),
+                      iconEnabledColor: p.textMuted,
+                      borderRadius: BorderRadius.circular(RvmRadius.md),
+                      items: [
+                        for (final tag in tags)
+                          DropdownMenuItem(
+                              value: tag.id,
+                              child: Text(tag.name,
+                                  overflow: TextOverflow.ellipsis)),
+                      ],
+                      onChanged: (id) => context
+                          .read<CrmDispositionBloc>()
+                          .add(CrmDispositionTag(id)),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: RvmSpacing.s3),
+                TeamField(
+                  label: 'Remark (required)',
+                  child: _remarkField(context),
+                ),
+                const SizedBox(height: RvmSpacing.md),
+                // C06 to C08: the script answers, folded as before; open,
+                // the kit's stack under its muted heading.
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: EdgeInsets.zero,
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                  iconColor: p.textMuted,
+                  collapsedIconColor: p.textMuted,
+                  expansionAnimationStyle: RvmMotion.reduced(context)
+                      ? AnimationStyle.noAnimation
+                      : AnimationStyle(
+                          duration: RvmMotion.base, curve: RvmMotion.curve),
+                  title: TeamFitText('Script answers (optional)', style: muted),
+                  children: [
+                    _scriptAnswer(
+                      label: 'Education',
+                      value: draft.education,
+                      other: _educationOther,
+                      options: _educationOptions,
+                      otherLabel: _otherOption,
+                      controller: _education,
+                      onValue: (value) => _chooseScript(education: value),
+                      onTyped: (value) => _typeScript(education: value),
+                      onOther: _otherEducation,
+                    ),
+                    const SizedBox(height: RvmSpacing.s3),
+                    _scriptAnswer(
+                      label: 'Work experience',
+                      value: draft.workExperience,
+                      other: _experienceOther,
+                      options: _workExperienceOptions,
+                      otherLabel: _otherOption,
+                      controller: _experience,
+                      onValue: (value) => _chooseScript(workExperience: value),
+                      onTyped: (value) => _typeScript(workExperience: value),
+                      onOther: _otherExperience,
+                    ),
+                    const SizedBox(height: RvmSpacing.s3),
+                    _scriptAnswer(
+                      label: 'Course package',
+                      value: draft.coursePackage,
+                      other: _courseOther,
+                      options: _courseOptions(
+                          _courseOther ? '' : draft.coursePackage),
+                      otherLabel: _courseOtherOption,
+                      controller: _course,
+                      onValue: (value) => _chooseScript(coursePackage: value),
+                      onTyped: (value) => _typeScript(coursePackage: value),
+                      onOther: _otherCourse,
+                    ),
+                    const SizedBox(height: RvmSpacing.xs),
+                  ],
+                ),
+                const SizedBox(height: RvmSpacing.md),
+                if (!(stage?.isFinal ?? false))
+                  // C09: outline-lg, full width, with the calendar.
+                  TeamOutlineButton(
+                    label: draft.nextFollowupAt == null
+                        ? 'Set next follow-up (required)'
+                        : 'Next follow-up: ${crmWhen(draft.nextFollowupAt!)}',
+                    icon: Icons.calendar_today_outlined,
+                    block: true,
+                    onPressed: () => _pickFollowup(context, draft),
+                  )
+                else
+                  TeamFitText('A converted or lost lead needs no follow-up.',
+                      style: muted),
               ],
               if (connected == false) ...[
                 const SizedBox(height: RvmSpacing.md),
-                TeamCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      DropdownButtonFormField<String>(
-                        initialValue: draft.reason,
-                        decoration:
-                            const InputDecoration(labelText: 'Why not?'),
-                        items: [
-                          for (final reason in widget.setup.reasons)
-                            DropdownMenuItem(
-                                value: reason.code,
-                                child: Text(reason.label)),
-                        ],
-                        onChanged: (code) {
-                          if (code != null) {
-                            context
-                                .read<CrmDispositionBloc>()
-                                .add(CrmDispositionReason(code));
-                          }
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      Text('Try again',
-                          style: Theme.of(context).textTheme.labelLarge),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final preset in widget.setup.followupPresets)
-                            ChoiceChip(
-                              selected: draft.nextTry == preset.code,
-                              onSelected: (_) => context
-                                  .read<CrmDispositionBloc>()
-                                  .add(CrmDispositionNextTry(preset.code)),
-                              label: Text(preset.label),
-                            ),
-                          ChoiceChip(
-                            selected: draft.nextTry == 'pick',
-                            onSelected: (_) => context
-                                .read<CrmDispositionBloc>()
-                                .add(const CrmDispositionNextTry('pick')),
-                            label: const Text('Pick a time'),
-                          ),
-                        ],
-                      ),
-                      if (draft.nextTry == 'pick') ...[
-                        const SizedBox(height: 8),
-                        OutlinedButton.icon(
-                          onPressed: () => _pickFollowup(context, draft),
-                          icon: const Icon(Icons.event_outlined),
-                          label: Text(draft.nextFollowupAt == null
-                              ? 'Pick date and time'
-                              : crmWhen(draft.nextFollowupAt!)),
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _remark,
-                        minLines: 2,
-                        maxLines: 5,
-                        maxLength: 2000,
-                        onChanged: (value) => context
-                            .read<CrmDispositionBloc>()
-                            .add(CrmDispositionRemark(value)),
-                        decoration: InputDecoration(
-                          labelText: 'Remark',
-                          suffixIcon: IconButton(
-                            tooltip: 'Speak the remark',
-                            onPressed: () => _speak(_remark),
-                            icon: const Icon(Icons.mic_none),
-                          ),
-                        ),
-                      ),
+                // C10.
+                TeamField(
+                  label: 'Why not?',
+                  child: DropdownButtonFormField<String>(
+                    initialValue: draft.reason,
+                    isExpanded: true,
+                    icon: TeamField.dropdownIcon,
+                    decoration: TeamField.dropdownDecoration,
+                    style: RvmType.body.copyWith(color: p.text),
+                    iconEnabledColor: p.textMuted,
+                    borderRadius: BorderRadius.circular(RvmRadius.md),
+                    items: [
+                      for (final reason in widget.setup.reasons)
+                        DropdownMenuItem(
+                            value: reason.code,
+                            child: Text(reason.label,
+                                overflow: TextOverflow.ellipsis)),
                     ],
+                    onChanged: (code) {
+                      if (code != null) {
+                        context
+                            .read<CrmDispositionBloc>()
+                            .add(CrmDispositionReason(code));
+                      }
+                    },
                   ),
                 ),
+                const SizedBox(height: RvmSpacing.md),
+                TeamFitText('Try again', style: muted),
+                const SizedBox(height: RvmSpacing.md),
+                // C11: the presets and "Pick a time" (`.chips`).
+                Wrap(
+                  spacing: RvmSpacing.sm,
+                  // Rows of 48 px tap targets that touch: the pills
+                  // sit 12 apart (the kit draws 8, which 48 px targets
+                  // around 36 px chips cannot keep).
+                  runSpacing: 0,
+                  children: [
+                    for (final preset in widget.setup.followupPresets)
+                      ChoiceChip(
+                        selected: draft.nextTry == preset.code,
+                        onSelected: (_) => context
+                            .read<CrmDispositionBloc>()
+                            .add(CrmDispositionNextTry(preset.code)),
+                        label: TeamFitText(preset.label, oneLine: true),
+                      ),
+                    ChoiceChip(
+                      selected: draft.nextTry == 'pick',
+                      onSelected: (_) => context
+                          .read<CrmDispositionBloc>()
+                          .add(const CrmDispositionNextTry('pick')),
+                      label: const TeamFitText('Pick a time', oneLine: true),
+                    ),
+                  ],
+                ),
+                if (draft.nextTry == 'pick') ...[
+                  const SizedBox(height: RvmSpacing.md),
+                  // C12: outline-lg, full width, with the calendar.
+                  TeamOutlineButton(
+                    label: draft.nextFollowupAt == null
+                        ? 'Pick date and time'
+                        : crmWhen(draft.nextFollowupAt!),
+                    icon: Icons.calendar_today_outlined,
+                    block: true,
+                    onPressed: () => _pickFollowup(context, draft),
+                  ),
+                ],
+                const SizedBox(height: RvmSpacing.md),
+                // C13.
+                TeamField(label: 'Remark', child: _remarkField(context)),
               ],
               if (state.failure != null) ...[
                 const SizedBox(height: RvmSpacing.md),
-                Text(
-                  state.failure!.message,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: p.danger),
-                ),
+                // The server's or the form's message (`.cap`), in crimson:
+                // it is an error.
+                Text(state.failure!.message,
+                    style: RvmType.caption.copyWith(color: p.danger)),
               ],
-              const SizedBox(height: RvmSpacing.lg),
-              FilledButton.icon(
+              const SizedBox(height: RvmSpacing.md),
+              // C14: the screen's one fade, primary-lg, full width.
+              TeamFadeButton(
+                label: state.submitting ? 'Saving…' : 'Save and finish',
+                block: true,
                 onPressed: connected == null || state.submitting
                     ? null
                     : () => context
                         .read<CrmDispositionBloc>()
                         .add(const CrmDispositionSubmit()),
-                style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(52)),
-                icon: state.submitting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.save_outlined),
-                label: Text(state.submitting ? 'Saving…' : 'Save and finish'),
               ),
-              const SizedBox(height: RvmSpacing.lg),
             ],
           ),
         );
@@ -458,12 +584,169 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
     );
   }
 
-  void _script() {
+  /// The remark box (C05 when connected, C13 when not; one text for both):
+  /// the kit's text-area (`.input.area`, about 96 high: three lines), up to
+  /// five lines and 2000 letters, with "Speak the remark" at its end.
+  Widget _remarkField(BuildContext context) => TextField(
+        controller: _remark,
+        minLines: 3,
+        maxLines: 5,
+        maxLength: 2000,
+        buildCounter: TeamField.limitCounter,
+        onChanged: (value) =>
+            context.read<CrmDispositionBloc>().add(CrmDispositionRemark(value)),
+        decoration: InputDecoration(
+          suffixIcon: IconButton(
+            tooltip: 'Speak the remark',
+            onPressed: () => _speak(_remark),
+            icon: const Icon(Icons.mic_none),
+          ),
+        ),
+      );
+
+  /// One script answer (C06 to C08): the kit's dropdown over the shared
+  /// "Other" text box. A preset is sent as its own words; Other opens the
+  /// box, whose trimmed value (at most 300 letters) is sent instead.
+  Widget _scriptAnswer({
+    required String label,
+    required String value,
+    required bool other,
+    required List<String> options,
+    required String otherLabel,
+    required TextEditingController controller,
+    required ValueChanged<String> onValue,
+    required ValueChanged<String> onTyped,
+    required VoidCallback onOther,
+  }) {
+    final p = context.palette;
+    final showOther = other || (value.isNotEmpty && !options.contains(value));
+    final selected = showOther ? otherLabel : (value.isEmpty ? null : value);
+    final choices = [...options];
+    if (!choices.contains(otherLabel)) choices.add(otherLabel);
+    return TeamField(
+      label: label,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DropdownButtonFormField<String>(
+            initialValue: selected,
+            isExpanded: true,
+            icon: TeamField.dropdownIcon,
+            decoration: TeamField.dropdownDecoration,
+            style: RvmType.body.copyWith(color: p.text),
+            iconEnabledColor: p.textMuted,
+            borderRadius: BorderRadius.circular(RvmRadius.md),
+            hint: const Text('Choose'),
+            items: [
+              for (final choice in choices)
+                DropdownMenuItem(
+                    value: choice,
+                    child: Text(choice, overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: (next) {
+              if (next == null) return;
+              if (next == otherLabel) {
+                onOther();
+              } else {
+                onValue(next);
+              }
+            },
+          ),
+          if (showOther) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            TextField(
+              controller: controller,
+              maxLength: 300,
+              buildCounter: TeamField.limitCounter,
+              decoration: const InputDecoration(hintText: 'Type here'),
+              onChanged: onTyped,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// The course names the server sent, plus a current value that the catalog
+  /// no longer lists. "Other (type below)" is added by [_scriptAnswer].
+  List<String> _courseOptions(String current) {
+    final names = <String>{...widget.courseNames};
+    if (current.isNotEmpty && current != _courseOtherOption) names.add(current);
+    final sorted = names.toList()..sort();
+    return sorted;
+  }
+
+  /// A preset chosen in a script dropdown. Leaving Other hides and clears its
+  /// box, so a stale typed value is never sent.
+  void _chooseScript({
+    String? education,
+    String? workExperience,
+    String? coursePackage,
+  }) {
+    if (education != null) {
+      setState(() {
+        _educationOther = false;
+        _education.clear();
+      });
+    }
+    if (workExperience != null) {
+      setState(() {
+        _experienceOther = false;
+        _experience.clear();
+      });
+    }
+    if (coursePackage != null) {
+      setState(() {
+        _courseOther = false;
+        _course.clear();
+      });
+    }
     context.read<CrmDispositionBloc>().add(CrmDispositionScript(
-          education: _education.text,
-          workExperience: _experience.text,
-          coursePackage: _course.text,
+          education: education,
+          workExperience: workExperience,
+          coursePackage: coursePackage,
         ));
+  }
+
+  /// Text typed in an Other box. The box is already open, so this only sends
+  /// the answer; the draft trims it and leaves a blank out.
+  void _typeScript({
+    String? education,
+    String? workExperience,
+    String? coursePackage,
+  }) {
+    context.read<CrmDispositionBloc>().add(CrmDispositionScript(
+          education: education,
+          workExperience: workExperience,
+          coursePackage: coursePackage,
+        ));
+  }
+
+  void _otherEducation() {
+    if (_educationOther) return;
+    setState(() => _educationOther = true);
+    _education.clear();
+    context
+        .read<CrmDispositionBloc>()
+        .add(const CrmDispositionScript(education: ''));
+  }
+
+  void _otherExperience() {
+    if (_experienceOther) return;
+    setState(() => _experienceOther = true);
+    _experience.clear();
+    context
+        .read<CrmDispositionBloc>()
+        .add(const CrmDispositionScript(workExperience: ''));
+  }
+
+  void _otherCourse() {
+    if (_courseOther) return;
+    setState(() => _courseOther = true);
+    _course.clear();
+    context
+        .read<CrmDispositionBloc>()
+        .add(const CrmDispositionScript(coursePackage: ''));
   }
 
   Future<void> _speak(TextEditingController controller) async {
@@ -480,8 +763,8 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
 
   Future<void> _pickFollowup(
       BuildContext context, CrmDispositionDraft draft) async {
-    final initial = draft.nextFollowupAt ??
-        DateTime.now().add(const Duration(hours: 1));
+    final initial =
+        draft.nextFollowupAt ?? DateTime.now().add(const Duration(hours: 1));
     final at = await pickCrmDateTime(context, initial);
     if (at != null && context.mounted) {
       context.read<CrmDispositionBloc>().add(CrmDispositionFollowup(at));
@@ -491,6 +774,10 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
   Future<void> _afterSaved(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     final router = GoRouter.of(context);
+    // The saved call changed the home counts and the caller's scores. The CRM
+    // home keeps its route (and its bloc) under this form, so tell it to reload
+    // at once instead of showing the pre-call numbers when it comes back.
+    crmRefreshBusOrNull()?.callSaved();
     if (!widget.autoDial) {
       router.go('/crm');
       return;
@@ -498,20 +785,101 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
     try {
       final next = await crmRepository().next();
       if (!context.mounted) return;
+      if (next.reason == 'disposition_pending') {
+        final opened = await finishOpenCrmCall(context);
+        if (opened) return;
+        if (context.mounted) {
+          messenger.showSnackBar(const SnackBar(
+              content: Text("Finish the open call's form first.")));
+        }
+        router.go('/crm');
+        return;
+      }
       if (next.lead == null) {
         messenger.showSnackBar(const SnackBar(
             content: Text('Saved. No lead is waiting for you.')));
         router.go('/crm');
         return;
       }
-      await startCrmCall(context, leadId: next.lead!.id);
+      await startCrmCall(context,
+          leadId: next.lead!.id,
+          lead: next.lead!.summary,
+          altPhoneMasked: next.lead!.altPhoneMasked,
+          properties: next.lead!.properties,
+          whatsappOptOut: next.lead!.whatsappOptOut,
+          autoDial: true);
     } on Failure catch (failure) {
       messenger.showSnackBar(SnackBar(content: Text(failure.message)));
       router.go('/crm');
     }
   }
 
+  /// The status the card shows for the form's choice. A connected call takes
+  /// its chosen stage's wording, so picking Converted (or any other stage)
+  /// stops the card saying "In progress"; a call that did not connect says so.
+  static String _statusFor(bool connected, CrmStage? stage) {
+    if (!connected) return 'Not connected';
+    return switch (stage?.kind) {
+      CrmStageKind.converted => 'Converted',
+      CrmStageKind.lost => 'Lost',
+      CrmStageKind.notConnected => 'Not connected',
+      CrmStageKind.inProgress => 'In progress',
+      _ => 'Open',
+    };
+  }
+
   static String _mmss(Duration value) =>
       '${value.inMinutes.toString().padLeft(2, '0')}:'
       '${(value.inSeconds % 60).toString().padLeft(2, '0')}';
+}
+
+
+/// Pack 01 calling: the last saved call's context (who, outcome, remark and
+/// the script answers), carried by the start-call reply.
+class _LastCallCard extends StatelessWidget {
+  const _LastCallCard({required this.call});
+
+  final CrmPreviousCall call;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final script = [
+      if ((call.script['education'] ?? '').toString().isNotEmpty)
+        ('Education', call.script['education'].toString()),
+      if ((call.script['work_experience'] ?? '').toString().isNotEmpty)
+        ('Work experience', call.script['work_experience'].toString()),
+      if ((call.script['course_package'] ?? '').toString().isNotEmpty)
+        ('Course package', call.script['course_package'].toString()),
+    ];
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TeamInfoRow(
+            label: 'When',
+            value: call.at == null ? 'Earlier' : crmWhen(call.at!),
+          ),
+          if (call.byName != null && call.byName!.isNotEmpty)
+            TeamInfoRow(label: 'By', value: call.byName!),
+          TeamInfoRow(
+            label: 'Outcome',
+            value: call.connected ? 'Connected' : 'Not connected',
+          ),
+          if (call.reason != null && call.reason!.isNotEmpty)
+            TeamInfoRow(label: 'Reason', value: call.reason!),
+          if (call.remark != null && call.remark!.isNotEmpty) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            Text(call.remark!,
+                style: RvmType.body.copyWith(color: p.text)),
+          ],
+          if (script.isNotEmpty) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            for (final row in script)
+              TeamInfoRow(label: row.$1, value: row.$2),
+          ],
+        ],
+      ),
+    );
+  }
 }

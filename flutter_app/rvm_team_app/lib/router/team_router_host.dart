@@ -1,8 +1,10 @@
+import 'package:domain/domain.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
+import '../auth/team_permissions.dart';
 import '../bloc/team_auth_bloc.dart';
 import '../bloc/team_modules_bloc.dart';
 import 'app_router.dart';
@@ -52,7 +54,14 @@ class _TeamRouterHostState extends State<TeamRouterHost> {
   late final GoRouter _router = createRouter(
     widget.auth,
     navigatorKey: widget.navigatorKey,
-    modules: () => widget.modules.state.modules.open,
+    modules: () {
+      final identity = widget.auth.state.identity;
+      return accessibleTeamModules(
+        role: identity?.role ?? AppRole.unknown,
+        attendance: identity?.attendance == true,
+        granted: widget.modules.state.modules.open,
+      );
+    },
     onModuleBlocked: _hold,
     secureRoster: widget.secureRoster,
   );

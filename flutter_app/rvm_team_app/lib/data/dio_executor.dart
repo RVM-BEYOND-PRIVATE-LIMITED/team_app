@@ -81,5 +81,12 @@ Failure failureFromResponse(int status, dynamic data) {
     message ??= data['message']?.toString();
     code ??= data['code']?.toString();
   }
+  // A server that leaks a parser exception into its error body is not showing
+  // staff anything they can act on (and the raw text can name internals).
+  if (message != null &&
+      (message.contains('Invalid date format') ||
+          message.startsWith('FormatException'))) {
+    message = 'A date on this record could not be read. Please tell HR.';
+  }
   return Failure.fromStatus(status, message, code);
 }

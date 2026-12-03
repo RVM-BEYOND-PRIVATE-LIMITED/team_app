@@ -21,6 +21,19 @@ import 'appearance_sheet.dart';
 import '../shell/open_modules.dart';
 import '../shell/tile_registry.dart';
 
+/// The Me tab: the signed-in person, Appearance, their pages by section,
+/// and Sign out.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 21; kit team.me, 7
+/// controls): the tab's collapsing shell header with the logo and Refresh
+/// (C03, C04), then the white work area: the person (photo or initials, the
+/// name as the h2, the role pill, the HR record's lines or the email and
+/// phone in the muted caption); the Appearance row while the dark theme is
+/// open to the account (it stays on Me: kit question Q5); each section's
+/// title as the h3 over its pages as rows in one card (C01, C06); then
+/// "Sign out" as the crimson outline pill (C02, C07) and the build line. No
+/// fade: Me has no single main action. The loading blocks and the error
+/// with Retry (C05) are the kit's.
 class MeScreen extends StatelessWidget {
   const MeScreen({super.key});
 
@@ -28,6 +41,11 @@ class MeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final auth = context.watch<TeamAuthBloc>().state;
+    // Same as Home: do not create the Me blóc/gate after sign-out, while the
+    // router is still on its way to the login form.
+    if (auth.status != TeamAuthStatus.authenticated) {
+      return const SizedBox.shrink();
+    }
     if (auth.identity?.attendance == true) {
       return _AttendanceMe(auth: auth);
     }
@@ -42,7 +60,7 @@ class MeScreen extends StatelessWidget {
                   ? auth.identity!.username!.trim()
                   : 'Me');
           return Scaffold(
-            backgroundColor: p.canvas,
+            backgroundColor: p.bg,
             body: NestedScrollView(
               headerSliverBuilder: (context, innerBoxIsScrolled) => [
                 TeamCollapsingHeader(
@@ -61,7 +79,7 @@ class MeScreen extends StatelessWidget {
                   expanded: TeamPageHeader(
                     title: title,
                     eyebrow: 'My account',
-                    subtitle: const Text('Your Profile'),
+                    subtitle: const TeamFitText('Your Profile'),
                     actions: [
                       const TeamBrandMark(),
                       Builder(
@@ -125,7 +143,7 @@ class _AttendanceMe extends StatelessWidget {
               ? fallback.trim()
               : 'Me';
           return Scaffold(
-            backgroundColor: p.canvas,
+            backgroundColor: p.bg,
             body: NestedScrollView(
               headerSliverBuilder: (context, innerBoxIsScrolled) => [
                 TeamCollapsingHeader(
@@ -134,7 +152,7 @@ class _AttendanceMe extends StatelessWidget {
                   expanded: TeamPageHeader(
                     title: title,
                     eyebrow: 'My account',
-                    subtitle: const Text('Your Profile'),
+                    subtitle: const TeamFitText('Your Profile'),
                     actions: [const TeamBrandMark()],
                   ),
                 ),
@@ -177,9 +195,12 @@ class _MeBody extends StatelessWidget {
     ));
     final profileData = profile;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      // `.body{padding:var(--space-5);gap:var(--space-4)}`.
+      padding: const EdgeInsets.all(RvmSpacing.s5),
       children: [
         _ProfileHeader(profile: profileData, employee: attendanceEmployee),
+        // Appearance stays on Me (kit question Q5), while the dark theme
+        // is open to the account.
         if (themeState?.open == true) ...[
           const SizedBox(height: RvmSpacing.lg),
           const _Section(
@@ -187,14 +208,13 @@ class _MeBody extends StatelessWidget {
             children: [_AppearanceTile()],
           ),
         ],
-        const SizedBox(height: RvmSpacing.lg),
-        for (var i = 0; i < sections.length; i++) ...[
-          if (i > 0) const SizedBox(height: RvmSpacing.md),
+        for (final section in sections) ...[
+          const SizedBox(height: RvmSpacing.lg),
           _Section(
-            title: sections[i].title,
+            title: section.title,
             children: [
-              for (final tile in sections[i].tiles)
-                _Tile(
+              for (final tile in section.tiles)
+                TeamListRow(
                     icon: tile.icon,
                     title: tile.title,
                     subtitle: tile.subtitle,
@@ -203,42 +223,68 @@ class _MeBody extends StatelessWidget {
           ),
         ],
         if (kDebugMode && !attendanceOnly) ...[
-          const SizedBox(height: RvmSpacing.md),
+          const SizedBox(height: RvmSpacing.lg),
           _Section(
             title: 'Developer',
             children: [
-              ListTile(
-                leading: const Icon(Icons.warning_amber_rounded),
-                title: const Text('Send test crash'),
-                subtitle: const Text('Fatal test report to Crashlytics'),
+              TeamListRow(
+                icon: Icons.speed_rounded,
+                title: 'Metric components',
+                subtitle: 'Design preview (#157, debug only)',
+                onTap: () => context.push('/dev/metrics'),
+              ),
+              TeamListRow(
+                icon: Icons.warning_amber_rounded,
+                title: 'Send test crash',
+                subtitle: 'Fatal test report to Crashlytics',
                 onTap: () => _sendTestCrash(context),
               ),
             ],
           ),
         ],
         const SizedBox(height: RvmSpacing.lg),
-        OutlinedButton.icon(
-          onPressed: () =>
-              context.read<TeamAuthBloc>().add(const TeamSignedOut()),
-          icon: const Icon(Icons.logout),
-          label: const Text('Sign out'),
+        // C02, C07: the kit's danger-outline-lg. It asks first: signing out
+        // cannot be undone without the User ID and password.
+        TeamDangerOutlineButton(
+          label: 'Sign out',
+          icon: Icons.logout,
+          block: true,
+          onPressed: () => _confirmSignOut(context),
         ),
-        const SizedBox(height: RvmSpacing.sm),
+        const SizedBox(height: RvmSpacing.md),
         // Which build is actually on the phone. Cable installs used to pick up
         // a stale APK and there was no way to tell the difference; this line
         // makes it obvious (issues 22/23).
         Center(
           child: Text(
             'Team RVM v$appVersion',
-            style: Theme.of(context)
-                .textTheme
-                .labelSmall
-                ?.copyWith(fontSize: 10.5, color: p.subtle),
+            textAlign: TextAlign.center,
+            style: RvmType.caption.copyWith(color: p.textMuted),
           ),
         ),
-        const SizedBox(height: RvmSpacing.lg),
       ],
     );
+  }
+
+  Future<void> _confirmSignOut(BuildContext context) async {
+    final ok = await showTeamDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text(
+            'You will need your User ID and password to sign in again.'),
+        actions: [
+          TeamDialogActions(
+            confirmLabel: 'Sign out',
+            destructive: true,
+            onCancel: () => Navigator.pop(dialogContext, false),
+            onConfirm: () => Navigator.pop(dialogContext, true),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    context.read<TeamAuthBloc>().add(const TeamSignedOut());
   }
 
   Future<void> _sendTestCrash(BuildContext context) async {
@@ -254,6 +300,11 @@ class _MeBody extends StatelessWidget {
   }
 }
 
+/// The person, on the white work area (team.me design.html: the name as
+/// the h2, the lines under it as captions): the photo or the initials (the
+/// work area's avatar, surface-2), the name, the role as a grey pill (in
+/// upper case, as tests pin it), then the HR record's designation and code
+/// line for an attendance-only sign-in, or the email and phone.
 class _ProfileHeader extends StatelessWidget {
   const _ProfileHeader({this.profile, this.employee});
   final TeamProfile? profile;
@@ -264,79 +315,61 @@ class _ProfileHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final p = context.palette;
     final name = employee?.fullName ?? profile?.username ?? '—';
     final url = profile?.photoUrl;
-    return TeamCard(
-      child: Row(
-        children: [
-          TeamAvatar(name: name, photoUrl: url, size: 56),
-          const SizedBox(width: RvmSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(name, style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 3),
-                TeamPill(
-                    label: (employee != null
-                            ? 'ATTENDANCE'
-                            : appRoleLabelFromWire(profile?.role))
-                        .toUpperCase(),
-                    tone: TeamPillTone.clay,
-                    dense: true),
-                if (employee != null) ...[
-                  if (employee!.designation != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 3),
-                      child: Text(employee!.designation!,
-                          style: Theme.of(context).textTheme.bodySmall),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      [
-                        if (employee!.employeeCode != null)
-                          employee!.employeeCode!,
-                        if (employee!.department != null)
-                          employee!.department!.name,
-                        if (employee!.branch != null) employee!.branch!.name,
-                      ].join(' · '),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(color: scheme.onSurfaceVariant),
-                    ),
-                  ),
-                ],
-                if (employee == null && profile?.email != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(profile!.email!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant)),
-                  ),
-                if (employee == null && profile?.phoneNumber != null)
-                  Text(profile!.phoneNumber!,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(color: scheme.onSurfaceVariant)),
+    final line = RvmType.bodySm.copyWith(color: p.textMuted);
+    final codes = employee == null
+        ? ''
+        : [
+            if (employee!.employeeCode != null) employee!.employeeCode!,
+            if (employee!.department != null) employee!.department!.name,
+            if (employee!.branch != null) employee!.branch!.name,
+          ].join(' · ');
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TeamAvatar(name: name, photoUrl: url, size: 56),
+        const SizedBox(width: RvmSpacing.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TeamFitText(name, style: RvmType.h2.copyWith(color: p.text)),
+              const SizedBox(height: RvmSpacing.xs),
+              TeamPill(
+                  label: (employee != null
+                          ? 'ATTENDANCE'
+                          : appRoleLabelFromWire(profile?.role))
+                      .toUpperCase()),
+              if (employee?.designation != null) ...[
+                const SizedBox(height: RvmSpacing.xs),
+                TeamFitText(employee!.designation!, style: line),
               ],
-            ),
+              if (codes.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(codes,
+                    maxLines: 2, overflow: TextOverflow.ellipsis, style: line),
+              ],
+              if (employee == null && profile?.email != null) ...[
+                const SizedBox(height: RvmSpacing.xs),
+                // Whole at large text: an address too long for the width
+                // shrinks (to its 100 % size at most) instead of being cut.
+                TeamFitText(profile!.email!, style: line),
+              ],
+              if (employee == null && profile?.phoneNumber != null)
+                TeamFitText(profile!.phoneNumber!, style: line),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
+/// A section: its title as the h3 (components.html `.sect`; in upper case,
+/// as the role tests pin it), then its rows in one card (`list`
+/// rows-in-card).
 class _Section extends StatelessWidget {
   const _Section({required this.title, required this.children});
   final String title;
@@ -344,57 +377,16 @@ class _Section extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 7),
-          child: Text(title.toUpperCase(),
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    fontSize: 11,
-                    letterSpacing: 1,
-                    color: p.subtle,
-                    fontWeight: FontWeight.w600,
-                  )),
+        Semantics(
+          header: true,
+          child: TeamSectionHeader(title: title.toUpperCase()),
         ),
-        TeamCard(
-          padding: EdgeInsets.zero,
-          child: Column(children: children),
-        ),
+        const SizedBox(height: RvmSpacing.s3),
+        TeamListCard(rows: children),
       ],
-    );
-  }
-}
-
-class _Tile extends StatelessWidget {
-  const _Tile(
-      {required this.icon,
-      required this.title,
-      required this.subtitle,
-      required this.onTap});
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return ListTile(
-      leading: TeamIconBadge(icon: icon, size: 38, iconSize: 18, radius: 11),
-      title: Text(title,
-          style: Theme.of(context)
-              .textTheme
-              .titleSmall
-              ?.copyWith(fontSize: 14.5, fontWeight: FontWeight.w600)),
-      subtitle: Text(subtitle,
-          style: Theme.of(context)
-              .textTheme
-              .bodySmall
-              ?.copyWith(fontSize: 12, height: 1.3)),
-      trailing: Icon(Icons.chevron_right_rounded, size: 20, color: p.subtle),
-      onTap: onTap,
     );
   }
 }
@@ -415,7 +407,7 @@ class _AppearanceTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<ThemeCubit>().state;
     final suffix = state.pendingSave ? ' · will sync when online' : '';
-    return _Tile(
+    return TeamListRow(
       icon: Icons.brightness_6_outlined,
       title: 'Appearance',
       subtitle: '${state.choice.label}$suffix',

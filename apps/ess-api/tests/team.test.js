@@ -70,6 +70,8 @@ describe('GET /api/ess/team/today', () => {
     // The phone rule follows the chain, not the roster: faculty (under the HoO) is visible,
     // the super admin (a peer of the HoO, under the CEO) is not.
     expect(res.body.people.find((p) => p.full_name === 'Test CAD Faculty').phone).toBe('9710000011');
+    expect(res.body.people.find((p) => p.full_name === 'Test CAD Faculty').photo_url).toContain('storage.test');
+    expect(res.body.people.find((p) => p.full_name === 'Test CAD Faculty').photo_updated_at).toBe('2026-11-20T10:00:00.000Z');
     expect(res.body.people.find((p) => p.full_name === 'Test Super Admin').phone).toBe(null);
   });
 

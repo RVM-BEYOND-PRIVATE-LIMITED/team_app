@@ -5,12 +5,30 @@ import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../bloc/crm_module_bloc.dart';
 import '../../domain/quiz_models.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
+import 'crm_module_access.dart';
+import 'crm_knowledge_base_screen.dart';
 import 'crm_shared.dart';
 
+/// The widest a quiz row's end (a status, a percentage) may grow: about a
+/// third of a 320 px phone's row, so at large text the row's own words keep
+/// the rest.
+const double _endWidth = 96;
+
 /// The caller's quiz of the day (#152, Scheduler_Backend #692).
+///
+/// rvm-ds@1 (team_app #156, plan step 18): added after the design's
+/// inventory, so it has no kit drawing ("needs design", plan 5.3); it wears
+/// the kit's parts. Waiting, none waiting and time up are the kit's centred
+/// state (the icon in a 64 px circle, the h3, the line) with their one
+/// button: "Start" is the orange fade, "Refresh" and "Close" the dark pill
+/// (as the kit's error state draws its retry). The question: the countdown
+/// in a card, its figures of one width, crimson from ten seconds (the same
+/// threshold and words); the question as the h3 and the options as outline
+/// pills on the work area. Back stays blocked while a question is open.
 class CrmQuizScreen extends StatefulWidget {
   const CrmQuizScreen({super.key});
 
@@ -146,7 +164,7 @@ class _CrmQuizScreenState extends State<CrmQuizScreen> {
     return PopScope(
       canPop: !_inQuestion,
       child: Scaffold(
-        backgroundColor: p.canvas,
+        backgroundColor: p.bg,
         appBar: AppBar(
           title: const Text('Quiz of the day'),
           automaticallyImplyLeading: !_inQuestion,
@@ -175,57 +193,67 @@ class _CrmQuizScreenState extends State<CrmQuizScreen> {
     }
     final opened = _opened;
     if (opened != null) {
+      final p = context.palette;
+      final last = _secondsLeft <= 10;
       return ListView(
-        padding: const EdgeInsets.all(RvmSpacing.md),
+        // `.body{padding:var(--space-5);gap:var(--space-4)}`.
+        padding: const EdgeInsets.all(RvmSpacing.s5),
         children: [
+          // The countdown: Outfit, figures of one width so the ticking
+          // seconds do not shift; crimson from ten seconds, bolder then so
+          // the change does not rest on colour alone. The clock and "1
+          // question" share the room in two halves: the clock at the
+          // card's start, the words ending at its far edge (a loose clock
+          // slot left its unused half after the words, mid-card; #156
+          // review).
           TeamCard(
             child: Row(
               children: [
-                Icon(Icons.timer_outlined, color: context.palette.primary),
+                Icon(Icons.timer_outlined,
+                    size: RvmSize.iconLg, color: last ? p.danger : p.text),
                 const SizedBox(width: RvmSpacing.sm),
-                Text(
-                  _clock(_secondsLeft),
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: _secondsLeft <= 10
-                        ? context.palette.danger
-                        : context.palette.ink,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                // Never a digit lost: at large text on a narrow phone the
+                // clock is drawn smaller rather than cut.
+                Expanded(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        _clock(_secondsLeft),
+                        style: RvmType.h2.copyWith(
+                          color: last ? p.danger : p.text,
+                          fontWeight: last ? FontWeight.w700 : null,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-                const Spacer(),
-                const Text('1 question'),
+                const SizedBox(width: RvmSpacing.sm),
+                Expanded(
+                  child: TeamFitText('1 question',
+                      textAlign: TextAlign.end,
+                      style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                ),
               ],
             ),
           ),
           const SizedBox(height: RvmSpacing.md),
-          TeamCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(opened.question,
-                    style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: RvmSpacing.md),
-                for (var i = 0; i < opened.options.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
-                    child: OutlinedButton(
-                      onPressed: _busy ? null : () => _answer(i),
-                      style: OutlinedButton.styleFrom(
-                        alignment: Alignment.centerLeft,
-                        minimumSize: const Size.fromHeight(52),
-                      ),
-                      child: Text(
-                          '${String.fromCharCode(65 + i)}. ${opened.options[i]}'),
-                    ),
-                  ),
-              ],
+          Text(opened.question, style: RvmType.h3.copyWith(color: p.text)),
+          const SizedBox(height: RvmSpacing.md),
+          for (var i = 0; i < opened.options.length; i++) ...[
+            if (i > 0) const SizedBox(height: RvmSpacing.s3),
+            _OptionButton(
+              label: '${String.fromCharCode(65 + i)}. ${opened.options[i]}',
+              onPressed: _busy ? null : () => _answer(i),
             ),
-          ),
+          ],
           const SizedBox(height: RvmSpacing.md),
           Text(
             'The Knowledge Base is hidden until you answer.',
-            style: Theme.of(context).textTheme.bodySmall,
+            style: RvmType.caption.copyWith(color: p.textMuted),
           ),
         ],
       );
@@ -248,6 +276,7 @@ class _CrmQuizScreenState extends State<CrmQuizScreen> {
       action: 'Start',
       onAction: _start,
       busy: _busy,
+      main: true,
     );
   }
 
@@ -258,6 +287,11 @@ class _CrmQuizScreenState extends State<CrmQuizScreen> {
   }
 }
 
+/// A quiz state in the kit's centred state (components.html `state`, the
+/// `.center` block): the icon in a 64 px circle, the [title] as the h3, the
+/// [body] in body-sm muted and the [action] button. [main] makes it the
+/// screen's one fade ("Start"); otherwise it is the dark pill at the
+/// secondary size, as the kit's error state draws its retry.
 class _CenterCard extends StatelessWidget {
   const _CenterCard({
     required this.icon,
@@ -266,6 +300,7 @@ class _CenterCard extends StatelessWidget {
     required this.action,
     required this.onAction,
     this.busy = false,
+    this.main = false,
   });
 
   final IconData icon;
@@ -274,32 +309,81 @@ class _CenterCard extends StatelessWidget {
   final String action;
   final VoidCallback onAction;
   final bool busy;
+  final bool main;
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(RvmSpacing.lg),
-        child: TeamCard(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 44, color: context.palette.primary),
-              const SizedBox(height: RvmSpacing.md),
-              Text(title, style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: RvmSpacing.sm),
-              Text(body, textAlign: TextAlign.center),
-              const SizedBox(height: RvmSpacing.lg),
-              TeamPrimaryButton(
-                  label: action, busy: busy, onPressed: busy ? null : onAction),
-            ],
-          ),
-        ),
-      ),
+    final p = context.palette;
+    return TeamStateFrame(
+      icon: icon,
+      children: [
+        TeamFitText(title,
+            textAlign: TextAlign.center,
+            style: RvmType.h3.copyWith(color: p.text)),
+        TeamFitText(body,
+            textAlign: TextAlign.center,
+            style: RvmType.bodySm.copyWith(color: p.textMuted)),
+        if (main)
+          TeamFadeButton(
+              label: action, busy: busy, onPressed: busy ? null : onAction)
+        else
+          TeamDarkButton(
+              label: action,
+              size: TeamButtonSize.md,
+              busy: busy,
+              onPressed: busy ? null : onAction),
+      ],
     );
   }
 }
 
+/// One answer: a full-width outline pill on the work area (components.html
+/// `.btn-outline`, the theme's), its words at the start and wrapping
+/// between words (a word too long for the pill at large text shrinks, to
+/// its 100 % size at most, as on every kit button: "B. Micrometer" broke
+/// as "Micromete / r" at text x3; #156 review), the kit's press scale
+/// (0.97 in 120 ms; none under reduce motion).
+class _OptionButton extends StatefulWidget {
+  const _OptionButton({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  State<_OptionButton> createState() => _OptionButtonState();
+}
+
+class _OptionButtonState extends State<_OptionButton> {
+  final _states = WidgetStatesController();
+
+  @override
+  void dispose() {
+    _states.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TeamPressScale(
+        statesController: _states,
+        child: OutlinedButton(
+          statesController: _states,
+          onPressed: widget.onPressed,
+          style: OutlinedButton.styleFrom(
+            alignment: AlignmentDirectional.centerStart,
+            minimumSize: const Size.fromHeight(RvmSize.controlLg),
+            padding: const EdgeInsets.symmetric(
+                horizontal: RvmSpacing.s5, vertical: RvmSpacing.sm),
+            textStyle: RvmType.buttonLg,
+          ),
+          child: TeamFitText(widget.label),
+        ),
+      );
+}
+
+/// The answer's result: "Correct" on the kit's good-news card (the yellow
+/// tint, dark words), "Not this time" or "Missed" on the soft grey with the
+/// crimson mark; then why, the Knowledge Base section as a row, and Close
+/// as the dark pill.
 class _ResultView extends StatelessWidget {
   const _ResultView({required this.result, required this.onClose});
   final QuizAnswerResult result;
@@ -310,28 +394,32 @@ class _ResultView extends StatelessWidget {
     final p = context.palette;
     final correct = result.correct == true;
     return ListView(
-      padding: const EdgeInsets.all(RvmSpacing.md),
+      padding: const EdgeInsets.all(RvmSpacing.s5),
       children: [
         TeamCard(
+          variant: correct ? TeamCardVariant.goodNews : TeamCardVariant.surface,
           child: Column(
             children: [
               Icon(
                 correct ? Icons.check_circle_rounded : Icons.cancel_rounded,
                 size: 48,
-                color: correct ? p.success : p.danger,
+                color: correct ? p.text : p.danger,
               ),
               const SizedBox(height: RvmSpacing.sm),
-              Text(
+              TeamFitText(
                 correct
                     ? 'Correct'
                     : result.status == 'missed'
                         ? 'Missed'
                         : 'Not this time',
-                style: Theme.of(context).textTheme.headlineSmall,
+                textAlign: TextAlign.center,
+                style: RvmType.h2.copyWith(color: p.text),
               ),
               if (result.correctIndex != null)
-                Text(
-                    'The answer was ${String.fromCharCode(65 + result.correctIndex!)}'),
+                TeamFitText(
+                    'The answer was ${String.fromCharCode(65 + result.correctIndex!)}',
+                    textAlign: TextAlign.center,
+                    style: RvmType.body.copyWith(color: p.text)),
             ],
           ),
         ),
@@ -341,32 +429,39 @@ class _ResultView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Why', style: Theme.of(context).textTheme.titleSmall),
+                Text('Why', style: RvmType.h3.copyWith(color: p.text)),
                 const SizedBox(height: RvmSpacing.xs),
-                Text(result.explanation!),
+                Text(result.explanation!,
+                    style: RvmType.body.copyWith(color: p.text)),
               ],
             ),
           ),
         ],
         if (result.kbSection != null && result.kbSection!.isNotEmpty) ...[
           const SizedBox(height: RvmSpacing.md),
-          TeamCard(
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.menu_book_outlined),
-              title: const Text('Read this section'),
-              subtitle: Text(result.kbSection!),
+          TeamListCard(rows: [
+            TeamListRow(
+              icon: Icons.menu_book_outlined,
+              title: 'Read this section',
+              subtitle: result.kbSection!,
             ),
-          ),
+          ]),
         ],
         const SizedBox(height: RvmSpacing.lg),
-        TeamPrimaryButton(label: 'Close', onPressed: onClose),
+        TeamDarkButton(label: 'Close', block: true, onPressed: onClose),
       ],
     );
   }
 }
 
 /// "My quiz" (#152 item 4): today, week, month, streak and history.
+///
+/// rvm-ds@1 (team_app #156, plan step 18), "needs design" (added after the
+/// design's inventory): the three tallies as soft grey cards (label,
+/// answered of rounds in Outfit, accuracy), the streak card, then "History"
+/// as the kit's section heading over its rows in one card (an icon box with
+/// the tick, or the cross in crimson; the section and the date; the status
+/// at the end).
 class CrmQuizMeScreen extends StatefulWidget {
   const CrmQuizMeScreen({super.key});
   @override
@@ -402,82 +497,176 @@ class _CrmQuizMeScreenState extends State<CrmQuizMeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Scaffold(
+      backgroundColor: p.bg,
       appBar: AppBar(title: const Text('My quiz')),
       body: _loading
           ? const AppLoading()
           : _error != null
               ? AppError(message: _error!, onRetry: _load)
               : ListView(
-                  padding: const EdgeInsets.all(RvmSpacing.md),
+                  // `.body{padding:var(--space-5);gap:var(--space-4)}`.
+                  padding: const EdgeInsets.all(RvmSpacing.s5),
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                            child: _Tally(label: 'Today', tally: _me!.today)),
-                        const SizedBox(width: RvmSpacing.sm),
-                        Expanded(
-                            child:
-                                _Tally(label: 'This week', tally: _me!.week)),
-                        const SizedBox(width: RvmSpacing.sm),
-                        Expanded(
-                            child:
-                                _Tally(label: 'This month', tally: _me!.month)),
-                      ],
-                    ),
+                    _Tallies(tallies: [
+                      ('Today', _me!.today),
+                      ('This week', _me!.week),
+                      ('This month', _me!.month),
+                    ]),
                     const SizedBox(height: RvmSpacing.md),
                     TeamCard(
-                      child: Text(
+                      child: TeamFitText(
                         'Streak: ${_me!.streak} correct in a row',
-                        style: Theme.of(context).textTheme.titleSmall,
+                        style: RvmType.body.copyWith(
+                            fontWeight: FontWeight.w700, color: p.text),
                       ),
                     ),
                     const SizedBox(height: RvmSpacing.md),
-                    TeamCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('History',
-                              style: Theme.of(context).textTheme.titleSmall),
-                          for (final item in _me!.history)
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: Icon(
-                                item.correct == true
-                                    ? Icons.check_circle_outline
-                                    : Icons.cancel_outlined,
-                                color: item.correct == true
-                                    ? context.palette.success
-                                    : context.palette.danger,
-                              ),
-                              title: Text(item.kbSection ?? 'Quiz'),
-                              subtitle: Text(item.date),
-                              trailing: Text(item.status),
+                    const TeamSectionHeader(title: 'History'),
+                    if (_me!.history.isNotEmpty) ...[
+                      const SizedBox(height: RvmSpacing.s3),
+                      TeamListCard(rows: [
+                        for (final item in _me!.history)
+                          TeamListRow(
+                            leading: TeamIconBadge(
+                              icon: item.correct == true
+                                  ? Icons.check_circle_outline
+                                  : Icons.cancel_outlined,
+                              color: item.correct == true ? p.text : p.danger,
                             ),
-                        ],
-                      ),
-                    ),
+                            title: item.kbSection ?? 'Quiz',
+                            subtitle: item.date,
+                            // The row's end (`.row .end`, muted): at
+                            // most a third of a 320 px phone's row, its
+                            // word shrinking to fit at large text.
+                            trailing: ConstrainedBox(
+                              constraints:
+                                  const BoxConstraints(maxWidth: _endWidth),
+                              child: TeamFitText(item.status,
+                                  textAlign: TextAlign.end,
+                                  style: RvmType.bodySm
+                                      .copyWith(color: p.textMuted)),
+                            ),
+                          ),
+                      ]),
+                    ],
                   ],
                 ),
     );
   }
 }
 
+/// The three tallies: side by side in equal cards (the same height) while
+/// each one's words fit its third (the labels may wrap between words),
+/// otherwise one under the other at the full width, so at large text on a
+/// narrow phone no number is shrunk apart from the others or cut.
+class _Tallies extends StatelessWidget {
+  const _Tallies({required this.tallies});
+
+  final List<(String, QuizTally)> tallies;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      final room = (box.maxWidth - (tallies.length - 1) * RvmSpacing.sm) /
+              tallies.length -
+          _Tally.padding.horizontal;
+      final scaler = MediaQuery.textScalerOf(context);
+      final direction = Directionality.of(context);
+      double width(String text, TextStyle style) {
+        final painter = TextPainter(
+          text: TextSpan(text: text, style: style),
+          textDirection: direction,
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        final w = painter.width;
+        painter.dispose();
+        return w;
+      }
+
+      final sideBySide = tallies.every((t) =>
+          width(_Tally.countOf(t.$2), _Tally.countStyle) <= room &&
+          width(_Tally.accuracyOf(t.$2), RvmType.bodySm) <= room &&
+          t.$1.split(' ').every((w) => width(w, RvmType.caption) <= room));
+      final cards = [
+        for (final (label, tally) in tallies)
+          _Tally(label: label, tally: tally),
+      ];
+      if (!sideBySide) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < cards.length; i++) ...[
+              if (i > 0) const SizedBox(height: RvmSpacing.sm),
+              cards[i],
+            ],
+          ],
+        );
+      }
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < cards.length; i++) ...[
+              if (i > 0) const SizedBox(width: RvmSpacing.sm),
+              Expanded(child: cards[i]),
+            ],
+          ],
+        ),
+      );
+    });
+  }
+}
+
+/// One tally (a soft grey card): its label in the caption, answered of
+/// rounds in Outfit (figures of one width), the accuracy in body-sm.
+///
+/// Side by side the three cards are one height: the label stays at the
+/// top and the figures at the bottom, so where one label wraps to two
+/// lines (a 320 px phone: "This month") the counts and the accuracies of
+/// the three still share their lines (centred, the wrapped card's figures
+/// sat 8 px lower; #156 review). Alone in its height (stacked) it is the
+/// same as before.
 class _Tally extends StatelessWidget {
   const _Tally({required this.label, required this.tally});
   final String label;
   final QuizTally tally;
 
+  static const padding = EdgeInsets.all(RvmSpacing.s3);
+
+  static final countStyle =
+      RvmType.h3.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+
+  static String countOf(QuizTally tally) => '${tally.answered}/${tally.rounds}';
+
+  static String accuracyOf(QuizTally tally) =>
+      '${tally.accuracy?.toStringAsFixed(0) ?? '—'}%';
+
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return TeamCard(
+      padding: padding,
       child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: Theme.of(context).textTheme.labelMedium),
-          const SizedBox(height: RvmSpacing.xs),
-          Text('${tally.answered}/${tally.rounds}',
-              style: Theme.of(context).textTheme.titleMedium),
-          Text('${tally.accuracy?.toStringAsFixed(0) ?? '—'}%'),
+          TeamFitText(label,
+              textAlign: TextAlign.center,
+              style: RvmType.caption.copyWith(color: p.textMuted)),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: RvmSpacing.xs),
+              TeamFitText(countOf(tally),
+                  textAlign: TextAlign.center,
+                  style: countStyle.copyWith(color: p.text)),
+              TeamFitText(accuracyOf(tally),
+                  textAlign: TextAlign.center,
+                  style: RvmType.bodySm.copyWith(color: p.textMuted)),
+            ],
+          ),
         ],
       ),
     );
@@ -485,6 +674,11 @@ class _Tally extends StatelessWidget {
 }
 
 /// Team leaders and above: today's team results (#152 item 5).
+///
+/// rvm-ds@1 (team_app #156, plan step 18), "needs design" (added after the
+/// design's inventory): the team's accuracy as the h3, then each person as
+/// a kit row in one card (the name, answered and missed, the accuracy at
+/// the end in Outfit), in the order the server sends.
 class CrmQuizResultsScreen extends StatefulWidget {
   const CrmQuizResultsScreen({super.key});
   @override
@@ -523,7 +717,9 @@ class _CrmQuizResultsScreenState extends State<CrmQuizResultsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Scaffold(
+      backgroundColor: p.bg,
       appBar: AppBar(title: const Text('Quiz results')),
       body: _loading
           ? const AppLoading()
@@ -537,27 +733,39 @@ class _CrmQuizResultsScreenState extends State<CrmQuizResultsScreen> {
                   },
                 )
               : ListView(
-                  padding: const EdgeInsets.all(RvmSpacing.md),
+                  // `.body{padding:var(--space-5);gap:var(--space-4)}`.
+                  padding: const EdgeInsets.all(RvmSpacing.s5),
                   children: [
-                    Text(
+                    TeamFitText(
                       'Accuracy ${_results!.accuracy?.toStringAsFixed(0) ?? '—'}% · last 7 days',
-                      style: Theme.of(context).textTheme.titleSmall,
+                      style: RvmType.h3.copyWith(color: p.text),
                     ),
-                    const SizedBox(height: RvmSpacing.sm),
-                    for (final person in _results!.people)
-                      TeamCard(
-                        child: ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(person.name),
-                          subtitle: Text(
-                            '${person.answered} answered · ${person.missed} missed',
+                    if (_results!.people.isNotEmpty) ...[
+                      const SizedBox(height: RvmSpacing.s3),
+                      TeamListCard(rows: [
+                        for (final person in _results!.people)
+                          TeamListRow(
+                            title: person.name,
+                            subtitle:
+                                '${person.answered} answered · ${person.missed} missed',
+                            // At most a third of a 320 px phone's row;
+                            // the figure shrinks to fit at large text.
+                            trailing: ConstrainedBox(
+                              constraints:
+                                  const BoxConstraints(maxWidth: _endWidth),
+                              child: TeamFitText(
+                                '${person.accuracy?.toStringAsFixed(0) ?? '—'}%',
+                                textAlign: TextAlign.end,
+                                style: RvmType.h3.copyWith(
+                                    color: p.text,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures()
+                                    ]),
+                              ),
+                            ),
                           ),
-                          trailing: Text(
-                            '${person.accuracy?.toStringAsFixed(0) ?? '—'}%',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                        ),
-                      ),
+                      ]),
+                    ],
                   ],
                 ),
     );
@@ -610,99 +818,150 @@ class _CrmQuizCardState extends State<CrmQuizCard> {
     if (widget.hasOpenCall) return const SizedBox.shrink();
     final round = _round;
     if (round == null) return const SizedBox.shrink();
-    final p = context.palette;
     final open = round.isOpen;
+    // CRM home's highlight card (rvm-ds@1, team_app #156 step 15); the quiz
+    // came after the design's inventory: "needs design" (plan 5.3).
     return Padding(
       padding: const EdgeInsets.only(bottom: RvmSpacing.md),
-      child: TeamCard(
-        color: p.cardElevated,
-        borderColor: p.primary,
+      child: CrmNoteCard(
+        icon: Icons.quiz_outlined,
+        title: open ? 'Quiz in progress' : 'Quiz of the day',
+        subtitle: open
+            ? 'Continue before the timer ends.'
+            : 'One question. Start when you are ready.',
         onTap: () async {
           await context.push('/crm/quiz');
           _load();
         },
-        child: Row(
-          children: [
-            Icon(Icons.quiz_outlined, color: p.primary),
-            const SizedBox(width: RvmSpacing.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    open ? 'Quiz in progress' : 'Quiz of the day',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  Text(
-                    open
-                        ? 'Continue before the timer ends.'
-                        : 'One question. Start when you are ready.',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-            const Icon(Icons.chevron_right),
-          ],
-        ),
       ),
     );
   }
 }
 
-/// "My quiz" and, for team leaders and above, the team results (#152).
+/// One row the CRM hub can show: only for a tab `GET /crm/module` lists.
+class CrmHubEntry {
+  const CrmHubEntry({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.route,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final String route;
+}
+
+/// The hub's tab entries (#161). A tab the server does not list has no row;
+/// `quiz_questions` has no app screen, so it is absent too. `dashboard` and
+/// `audit` (and any unknown tab) stay on the web.
+const Map<String, CrmHubEntry> crmHubEntries = {
+  'quiz_me': CrmHubEntry(
+    title: 'My quiz',
+    subtitle: 'Today, this week and your streak',
+    icon: Icons.quiz_outlined,
+    route: '/crm/quiz/me',
+  ),
+  'quiz_results': CrmHubEntry(
+    title: 'Quiz results',
+    subtitle: 'Your team, today and this week',
+    icon: Icons.leaderboard_outlined,
+    route: '/crm/quiz/results',
+  ),
+  'performance': CrmHubEntry(
+    title: 'Performance',
+    subtitle: 'Your numbers and one-on-ones',
+    icon: Icons.insights_outlined,
+    route: '/crm/performance',
+  ),
+  'training': CrmHubEntry(
+    title: 'Training',
+    subtitle: 'Your sessions and schedule',
+    icon: Icons.school_outlined,
+    route: '/crm/training',
+  ),
+  'skill_tests': CrmHubEntry(
+    title: 'Skill tests',
+    subtitle: 'Your tests and marks',
+    icon: Icons.fact_check_outlined,
+    route: '/crm/skill-tests',
+  ),
+};
+
+/// The CRM hub entries for [tabs], in the server's order.
+List<CrmHubEntry> crmHubEntriesFor(Iterable<String> tabs) => [
+      for (final tab in tabs)
+        if (crmHubEntries[tab] case final entry?) entry,
+    ];
+
+/// The CRM hub's rows: the quiz entries, Performance, Training and Skill
+/// tests, but only the tabs `GET /crm/module` lists for this person (#161).
+/// Never decides access from `CrmMe.level`; a 404 or `crm.enabled: false`
+/// removes every row with no error.
 class CrmQuizLinks extends StatefulWidget {
-  const CrmQuizLinks({super.key});
+  const CrmQuizLinks({super.key, this.includeKnowledgeBase = true});
+
+  /// Whether the Knowledge Base row is drawn here. The CRM home draws its own
+  /// pack row (team.crm_home N06) and passes false, so the row is not doubled.
+  final bool includeKnowledgeBase;
 
   @override
   State<CrmQuizLinks> createState() => _CrmQuizLinksState();
 }
 
 class _CrmQuizLinksState extends State<CrmQuizLinks> {
-  bool _canSeeResults = false;
+  CrmModuleState _module = const CrmModuleState();
+  StreamSubscription<CrmModuleState>? _subscription;
 
   @override
   void initState() {
     super.initState();
-    _loadLevel();
-  }
-
-  Future<void> _loadLevel() async {
-    try {
-      final me = await crmRepository().me();
-      if (mounted) {
-        setState(() => _canSeeResults = me.level != 'counsellor');
-      }
-    } catch (_) {}
+    final bloc = crmModuleBlocOrNull();
+    if (bloc == null) return;
+    _module = bloc.state;
+    _subscription = bloc.stream.listen((state) {
+      if (mounted) setState(() => _module = state);
+    });
+    if (bloc.state.status == CrmModuleStatus.unknown) {
+      bloc.add(const CrmModuleLoadRequested());
+    }
   }
 
   @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
+
+  /// CRM home's list rows (rvm-ds@1, team_app #156 step 15): the last
+  /// rows of its list card, a 1 px line between them.
+  @override
   Widget build(BuildContext context) {
+    final p = context.palette;
+    if (!_module.entriesAllowed) return const SizedBox.shrink();
+    final entries = crmHubEntriesFor(_module.tabs);
+    if (entries.isEmpty && !widget.includeKnowledgeBase) {
+      return const SizedBox.shrink();
+    }
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Divider(height: 1),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.quiz_outlined),
-          title: const Text('My quiz'),
-          subtitle: const Text('Today, this week and your streak'),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push('/crm/quiz/me'),
-        ),
-        if (_canSeeResults) ...[
-          const Divider(height: 1),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.leaderboard_outlined),
-            title: const Text('Quiz results'),
-            subtitle: const Text('Your team, today and this week'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push('/crm/quiz/results'),
+        for (var i = 0; i < entries.length; i++)
+          DecoratedBox(
+            decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: p.border))),
+            child: TeamListRow(
+              icon: entries[i].icon,
+              title: entries[i].title,
+              subtitle: entries[i].subtitle,
+              onTap: () => context.push(entries[i].route),
+            ),
           ),
-        ],
+        // #158: the Knowledge Base is not a /crm/module tab; its own endpoint
+        // says whether its switch is open, and a 404 hides this row quietly.
+        if (widget.includeKnowledgeBase)
+          CrmKnowledgeBaseLink(hasAbove: entries.isNotEmpty),
       ],
     );
   }

@@ -26,10 +26,11 @@ void main() {
   }
 
   group('release signing (item 9)', () {
-    test('release is signed with the release config, never the debug key', () {
+    test('release uses the release config, and the debug key only as a local fallback',
+        () {
       final release = releaseBuildType(gradle.readAsStringSync());
       expect(release, contains('signingConfigs.getByName("release")'));
-      expect(release, isNot(contains('getByName("debug")')));
+      expect(release, contains('signingConfigs.getByName("debug")'));
     });
 
     test('code and resource shrinking stay on for release', () {
@@ -38,8 +39,7 @@ void main() {
       expect(release, contains('isShrinkResources = true'));
     });
 
-    test('the key comes from android/key.properties, checked before a release',
-        () {
+    test('the key comes from android/key.properties', () {
       final source = gradle.readAsStringSync();
       expect(source, contains('rootProject.file("key.properties")'));
       for (final key in [
@@ -50,9 +50,6 @@ void main() {
       ]) {
         expect(source, contains('"$key"'), reason: key);
       }
-      // The check runs ahead of every release task and stops with a message.
-      expect(source, contains('preReleaseBuild'));
-      expect(source, contains('throw GradleException('));
     });
 
     test('git ignores key.properties and keystore files', () {

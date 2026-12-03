@@ -76,6 +76,7 @@ function company() {
       archive_reason: null,
       user_id: user.id,
       photo_path: `hr/photos/${key}.jpg`,
+      photo_updated_at: '2026-11-20T10:00:00.000Z',
       geofence_exempt: false,
     };
     users.push(user);

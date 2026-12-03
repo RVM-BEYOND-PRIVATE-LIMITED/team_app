@@ -7,50 +7,57 @@ import 'package:go_router/go_router.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
+import '../../widgets/team_refresh.dart';
 import 'bloc/team_today_bloc.dart';
 import 'colleague_profile_sheet.dart';
 
 /// E6/H4: Team today, off this week, the reporting chain, peers, reports, department, and the
 /// colleague directory (E2/E8/E11). Backend: `/api/ess/team/*`, `/api/ess/me/org`,
 /// `/api/ess/directory` (Phase 1E, live).
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 21; kit team.my_team, 7
+/// controls): the tab's collapsing shell header with the logo and Search
+/// colleagues (C01, C02), then the white work area in sections, each title
+/// the kit's h3: Team today (the filter chips, the people as rows in one
+/// card, where each is today as a pill), Off this week (rows), Hierarchy
+/// (the tree in one card, "Collapse all" / "Expand all" as a text button,
+/// C03 / C04; each branch's tonal 48 px expand button, C05; each person a
+/// row opening the colleague's sheet, C06; "You" at the foot of a reporting
+/// chain, C07). Grey skeleton rows while a section loads (no spinner). No
+/// fade. A pull waits for all three answers.
 class MyTeamScreen extends StatelessWidget {
   const MyTeamScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return MultiBlocProvider(
-      providers: [
-        BlocProvider(
-            create: (_) =>
-                getIt<TeamTodayBloc>()..add(const TeamTodayLoadRequested())),
-        BlocProvider(
-            create: (_) =>
-                getIt<LoadBloc<OrgView>>()..add(const LoadRequested())),
-        BlocProvider(
-            create: (_) =>
-                getIt<LoadBloc<TeamOffWeek>>()..add(const LoadRequested())),
-      ],
-      child: Builder(
-        builder: (context) => Scaffold(
-          body: NestedScrollView(
-            headerSliverBuilder: (context, innerBoxIsScrolled) => [
-              TeamCollapsingHeader(
-                contentHeight: 116,
-                title: 'My Team',
-                actions: [
-                  Builder(
-                    builder: (context) => TeamHeaderAction(
-                      icon: Icons.search_rounded,
-                      tooltip: 'Search colleagues',
-                      onPressed: () => context.push('/team/directory'),
-                    ),
-                  ),
-                ],
-                expanded: TeamPageHeader(
+    return PhotoLinkRefresher(
+      onRefresh: () {
+        getIt<TeamTodayBloc>().add(const TeamTodayLoadRequested());
+        getIt<LoadBloc<OrgView>>().add(const LoadRefreshed());
+        getIt<LoadBloc<TeamOffWeek>>().add(const LoadRefreshed());
+      },
+      child: MultiBlocProvider(
+        providers: [
+          BlocProvider(
+              create: (_) =>
+                  getIt<TeamTodayBloc>()..add(const TeamTodayLoadRequested())),
+          BlocProvider(
+              create: (_) =>
+                  getIt<LoadBloc<OrgView>>()..add(const LoadRequested())),
+          BlocProvider(
+              create: (_) =>
+                  getIt<LoadBloc<TeamOffWeek>>()..add(const LoadRequested())),
+        ],
+        child: Builder(
+          builder: (context) => Scaffold(
+            backgroundColor: context.palette.bg,
+            body: NestedScrollView(
+              headerSliverBuilder: (context, innerBoxIsScrolled) => [
+                TeamCollapsingHeader(
+                  contentHeight: 116,
                   title: 'My Team',
-                  subtitle: const Text('Reporting chain'),
                   actions: [
-                    const TeamBrandMark(),
                     Builder(
                       builder: (context) => TeamHeaderAction(
                         icon: Icons.search_rounded,
@@ -59,35 +66,62 @@ class MyTeamScreen extends StatelessWidget {
                       ),
                     ),
                   ],
+                  expanded: TeamPageHeader(
+                    title: 'My Team',
+                    subtitle: const TeamFitText('Reporting chain'),
+                    actions: [
+                      const TeamBrandMark(),
+                      Builder(
+                        builder: (context) => TeamHeaderAction(
+                          icon: Icons.search_rounded,
+                          tooltip: 'Search colleagues',
+                          onPressed: () => context.push('/team/directory'),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-            body: RefreshIndicator(
-              onRefresh: () async {
-                context
-                    .read<TeamTodayBloc>()
-                    .add(const TeamTodayLoadRequested());
-                context.read<LoadBloc<OrgView>>().add(const LoadRefreshed());
-                context
-                    .read<LoadBloc<TeamOffWeek>>()
-                    .add(const LoadRefreshed());
-              },
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(
-                    RvmSpacing.md, RvmSpacing.md, RvmSpacing.md, RvmSpacing.lg),
-                children: const [
-                  _TeamTodayCard(),
-                  SizedBox(height: RvmSpacing.md),
-                  _OffThisWeekCard(),
-                  SizedBox(height: RvmSpacing.md),
-                  _OrgCardSection(),
-                ],
+              ],
+              body: RefreshIndicator(
+                onRefresh: () => _refresh(context),
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  // `.body{padding:var(--space-5)}`.
+                  padding: const EdgeInsets.all(RvmSpacing.s5),
+                  children: const [
+                    _TeamTodayCard(),
+                    SizedBox(height: RvmSpacing.lg),
+                    _OffThisWeekCard(),
+                    SizedBox(height: RvmSpacing.lg),
+                    _OrgCardSection(),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  /// A pull: reload the three sections, and end when all three answered.
+  Future<void> _refresh(BuildContext context) {
+    final today = context.read<TeamTodayBloc>();
+    final org = context.read<LoadBloc<OrgView>>();
+    final off = context.read<LoadBloc<TeamOffWeek>>();
+    bool todayAnswered(TeamTodayState s) =>
+        s.status != LoadStatus.loading && s.status != LoadStatus.initial;
+    bool answered<T>(LoadState<T> s) =>
+        s.status != LoadStatus.loading && s.status != LoadStatus.initial;
+    return Future.wait([
+      teamRefresh(today,
+          reload: () => today.add(const TeamTodayLoadRequested()),
+          answered: todayAnswered),
+      teamRefresh(org,
+          reload: () => org.add(const LoadRefreshed()), answered: answered),
+      teamRefresh(off,
+          reload: () => off.add(const LoadRefreshed()), answered: answered),
+    ]);
   }
 }
 
@@ -102,24 +136,25 @@ class _TeamTodayCard extends StatelessWidget {
         builder: (context, state) {
           if (state.status == LoadStatus.loading ||
               state.status == LoadStatus.initial) {
-            return const SizedBox(
-                height: 48,
-                child:
-                    Center(child: CircularProgressIndicator(strokeWidth: 2)));
+            return const _Loading(rows: 3);
           }
           if (state.status == LoadStatus.failure) {
-            return Text(state.failure?.message ?? 'Could not load your team.');
+            return _Note(state.failure?.message ?? 'Could not load your team.',
+                error: true);
           }
           final data = state.data!;
           if (!data.hasRoster) {
-            return const Text(
+            return const _Note(
                 'No direct reports or branch roster for your login.');
           }
           return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // components.html `chip` filters (the chip theme): 36 high,
+              // the selected one the dark fill.
               Wrap(
-                spacing: 8,
+                spacing: RvmSpacing.sm,
+                runSpacing: RvmSpacing.sm,
                 children: [
                   _FilterChip(
                       label: 'All ${data.all}',
@@ -139,13 +174,13 @@ class _TeamTodayCard extends StatelessWidget {
                       value: 'on_leave'),
                 ],
               ),
-              const SizedBox(height: RvmSpacing.sm),
+              const SizedBox(height: RvmSpacing.s3),
               if (data.people.isEmpty)
-                const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Text('Nobody in this filter.'))
+                const _Note('Nobody in this filter.')
               else
-                for (final p in data.people) _TeamRow(person: p),
+                TeamListCard(rows: [
+                  for (final p in data.people) _TeamRow(person: p),
+                ]),
             ],
           );
         },
@@ -169,33 +204,30 @@ class _FilterChip extends StatelessWidget {
       );
 }
 
+/// A colleague today: a kit row (the photo or initials, the name, the job
+/// role) with where they are as a pill under the words ("Late" in crimson
+/// when late), opening their sheet.
 class _TeamRow extends StatelessWidget {
   const _TeamRow({required this.person});
   final TeamPerson person;
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    final scheme = Theme.of(context).colorScheme;
-    final (label, color) = switch (person.state) {
-      'in' => ('In', p.success),
-      'done' => ('Done', scheme.primary),
-      'on_leave' => ('On leave', p.warning),
-      'week_off' => ('Week off', scheme.onSurfaceVariant),
-      'holiday' => ('Holiday', scheme.onSurfaceVariant),
-      _ => ('Not in', p.danger),
-    };
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
+    final (label, tone) = person.late
+        ? ('Late', TeamPillTone.danger)
+        : teamTodayLook(person.state);
+    return TeamListRow(
       onTap: () => showColleagueProfile(context, person.card),
-      leading: _Avatar(name: person.card.fullName),
-      title: Text(person.card.fullName),
-      subtitle: Text(person.card.designation ?? 'Job role not recorded'),
-      trailing: person.late
-          ? Text('Late',
-              style: TextStyle(
-                  color: p.danger, fontWeight: FontWeight.w600))
-          : _Chip(label: label, color: color),
+      leading: _Avatar(
+        name: person.card.fullName,
+        photoUrl: person.card.photoUrl,
+        photoCacheKey: person.card.photoCacheKey,
+      ),
+      title: person.card.fullName,
+      subtitleWidget: _Lines(
+        line: person.card.designation ?? 'Job role not recorded',
+        pills: [TeamPill(label: label, tone: tone)],
+      ),
     );
   }
 }
@@ -211,30 +243,29 @@ class _OffThisWeekCard extends StatelessWidget {
         builder: (context, state) {
           if (state.status == LoadStatus.loading ||
               state.status == LoadStatus.initial) {
-            return const SizedBox(
-                height: 40,
-                child:
-                    Center(child: CircularProgressIndicator(strokeWidth: 2)));
+            return const _Loading(rows: 2);
           }
           if (state.status == LoadStatus.failure) {
-            return Text(state.failure?.message ?? 'Could not load.');
+            return _Note(state.failure?.message ?? 'Could not load.',
+                error: true);
           }
           final data = state.data;
           if (data == null || data.scope == null || data.people.isEmpty) {
-            return const Text('Nobody is on leave this week.');
+            return const _Note('Nobody is on leave this week.');
           }
-          return Column(
-            children: [
-              for (final p in data.people)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  onTap: () => showColleagueProfile(context, p.card),
-                  leading: _Avatar(name: p.card.fullName),
-                  title: Text(p.card.fullName),
-                  subtitle: Text(p.days.join(', ')),
+          return TeamListCard(rows: [
+            for (final p in data.people)
+              TeamListRow(
+                onTap: () => showColleagueProfile(context, p.card),
+                leading: _Avatar(
+                  name: p.card.fullName,
+                  photoUrl: p.card.photoUrl,
+                  photoCacheKey: p.card.photoCacheKey,
                 ),
-            ],
-          );
+                title: p.card.fullName,
+                subtitle: p.days.join(', '),
+              ),
+          ]);
         },
       ),
     );
@@ -250,31 +281,70 @@ class _OrgCardSection extends StatelessWidget {
       builder: (context, state) {
         if (state.status == LoadStatus.loading ||
             state.status == LoadStatus.initial) {
-          return const _Panel(
-              title: 'Hierarchy',
-              child: SizedBox(
-                  height: 40,
-                  child: Center(
-                      child: CircularProgressIndicator(strokeWidth: 2))));
+          return const _Panel(title: 'Hierarchy', child: _Loading(rows: 3));
         }
         if (state.status == LoadStatus.failure) {
           return _Panel(
               title: 'Hierarchy',
-              child: Text(state.failure?.message ?? 'Could not load.'));
+              child: _Note(state.failure?.message ?? 'Could not load.',
+                  error: true));
         }
         final org = state.data!;
         if (org.tree.isNotEmpty) {
-          return _Panel(title: 'Hierarchy', child: _OrgTree(roots: org.tree));
+          return _OrgTree(roots: org.tree);
         }
         if (org.managerChain.isNotEmpty) {
-          return _Panel(
-              title: 'Hierarchy',
-              child: _ReportingTree(chain: org.managerChain));
+          return _ReportingTree(chain: org.managerChain);
         }
         return const _Panel(
             title: 'Hierarchy',
-            child: Text('No reporting hierarchy is recorded for your login.'));
+            child: _Note('No reporting hierarchy is recorded for your login.'));
       },
+    );
+  }
+}
+
+/// "Collapse all" / "Expand all" (C03, C04), the text button at the end of
+/// the Hierarchy heading.
+class _AllToggle extends StatelessWidget {
+  const _AllToggle({required this.allOpen, required this.onPressed});
+  final bool allOpen;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => TeamTextButton(
+        label: allOpen ? 'Collapse all' : 'Expand all',
+        size: TeamButtonSize.sm,
+        onPressed: onPressed,
+      );
+}
+
+/// A branch's expand / collapse (C05): the kit's tonal icon button, 48
+/// round, the chevron in the text colour (`.iconbtn.tonal`; on the grey
+/// card its fill is surface-2 so it shows).
+class _ExpandButton extends StatelessWidget {
+  const _ExpandButton({required this.expanded, required this.onPressed});
+  final bool expanded;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return IconButton(
+      tooltip: expanded ? 'Collapse' : 'Expand',
+      onPressed: onPressed,
+      style: IconButton.styleFrom(
+        backgroundColor: p.surface2,
+        foregroundColor: p.text,
+        minimumSize: const Size.square(RvmSize.tapMin),
+        fixedSize: const Size.square(RvmSize.tapMin),
+      ),
+      icon: Icon(
+        expanded
+            ? Icons.keyboard_arrow_up_rounded
+            : Icons.keyboard_arrow_down_rounded,
+        size: RvmSize.iconMd,
+      ),
     );
   }
 }
@@ -300,27 +370,25 @@ class _OrgTreeState extends State<_OrgTree> {
   @override
   Widget build(BuildContext context) {
     final allOpen = _collapsed.isEmpty;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton(
-            onPressed: () => setState(() {
-              if (allOpen) {
-                _collapsed.addAll(_allIds(widget.roots));
-              } else {
-                _collapsed.clear();
-              }
-            }),
-            style: TextButton.styleFrom(
-                minimumSize: const Size(0, 28), padding: EdgeInsets.zero),
-            child: Text(allOpen ? 'Collapse all' : 'Expand all',
-                style: const TextStyle(fontSize: 11)),
-          ),
+    return _Panel(
+      title: 'Hierarchy',
+      trailing: _AllToggle(
+        allOpen: allOpen,
+        onPressed: () => setState(() {
+          if (allOpen) {
+            _collapsed.addAll(_allIds(widget.roots));
+          } else {
+            _collapsed.clear();
+          }
+        }),
+      ),
+      child: TeamCard(
+        tight: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [for (final root in widget.roots) _node(root)],
         ),
-        for (final root in widget.roots) _node(root),
-      ],
+      ),
     );
   }
 
@@ -335,40 +403,31 @@ class _OrgTreeState extends State<_OrgTree> {
           card: node.card,
           isMe: node.isMe,
           trailing: hasChildren
-              ? IconButton(
-                  tooltip: expanded ? 'Collapse' : 'Expand',
-                  visualDensity: VisualDensity.compact,
+              ? _ExpandButton(
+                  expanded: expanded,
                   onPressed: () => setState(() {
                     final id = node.card.id;
                     if (!_collapsed.remove(id)) _collapsed.add(id);
                   }),
-                  icon: Icon(
-                    expanded
-                        ? Icons.keyboard_arrow_up_rounded
-                        : Icons.keyboard_arrow_down_rounded,
-                    size: 18,
-                    color: p.subtle,
-                  ),
                 )
               : null,
         ),
         if (hasChildren && expanded)
           Padding(
-            padding: const EdgeInsets.only(left: 12),
-            child: Container(
+            // Under the avatar's middle.
+            padding: const EdgeInsets.only(left: 19),
+            child: DecoratedBox(
               decoration: BoxDecoration(
-                border: Border(
-                  left: BorderSide(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                      width: 1.2),
-                ),
+                border: Border(left: BorderSide(color: p.border, width: 1.5)),
               ),
-              padding: const EdgeInsets.only(left: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final child in node.children) _node(child),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.only(left: RvmSpacing.s3),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final child in node.children) _node(child),
+                  ],
+                ),
               ),
             ),
           ),
@@ -399,71 +458,64 @@ class _ReportingTreeState extends State<_ReportingTree> {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
     final topDown = widget.chain.reversed.toList(growable: false);
     final allOpen = _collapsed.isEmpty;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton(
-            onPressed: () => setState(() {
-              if (allOpen) {
-                _collapsed.addAll(topDown.map((p) => p.id));
-              } else {
-                _collapsed.clear();
-              }
-            }),
-            style: TextButton.styleFrom(
-                minimumSize: const Size(0, 28), padding: EdgeInsets.zero),
-            child: Text(allOpen ? 'Collapse all' : 'Expand all',
-                style: const TextStyle(fontSize: 11)),
-          ),
-        ),
-        for (var i = 0; i < topDown.length; i++)
-          if (_visible(i, topDown))
-            Padding(
-              padding: EdgeInsets.only(left: i == 0 ? 0 : 12),
-              child: _PersonRow(
-                card: topDown[i],
-                trailing: i < topDown.length - 1
-                    ? IconButton(
-                        tooltip: _collapsed.contains(topDown[i].id)
-                            ? 'Expand'
-                            : 'Collapse',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => setState(() {
-                          final id = topDown[i].id;
-                          if (!_collapsed.remove(id)) _collapsed.add(id);
-                        }),
-                        icon: Icon(
-                          _collapsed.contains(topDown[i].id)
-                              ? Icons.keyboard_arrow_down_rounded
-                              : Icons.keyboard_arrow_up_rounded,
-                          size: 20,
-                          color: p.subtle,
-                        ),
-                      )
-                    : null,
+    return _Panel(
+      title: 'Hierarchy',
+      trailing: _AllToggle(
+        allOpen: allOpen,
+        onPressed: () => setState(() {
+          if (allOpen) {
+            _collapsed.addAll(topDown.map((p) => p.id));
+          } else {
+            _collapsed.clear();
+          }
+        }),
+      ),
+      child: TeamCard(
+        tight: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < topDown.length; i++)
+              if (_visible(i, topDown))
+                Padding(
+                  padding: EdgeInsets.only(left: i == 0 ? 0 : RvmSpacing.s3),
+                  child: _PersonRow(
+                    card: topDown[i],
+                    trailing: i < topDown.length - 1
+                        ? _ExpandButton(
+                            expanded: !_collapsed.contains(topDown[i].id),
+                            onPressed: () => setState(() {
+                              final id = topDown[i].id;
+                              if (!_collapsed.remove(id)) _collapsed.add(id);
+                            }),
+                          )
+                        : null,
+                  ),
+                ),
+            // C07: you, at the foot of the chain.
+            if (_visible(topDown.length, topDown))
+              Padding(
+                padding: const EdgeInsets.only(left: RvmSpacing.s3),
+                child: TeamListRow(
+                  onTap: () => context.push('/me/profile'),
+                  icon: Icons.person_outline_rounded,
+                  title: 'You',
+                  subtitle: 'Your position in this chain',
+                ),
               ),
-            ),
-        if (_visible(topDown.length, topDown))
-          Padding(
-            padding: const EdgeInsets.only(left: 12),
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              onTap: () => context.push('/me/profile'),
-              leading: const CircleAvatar(child: Text('·')),
-              title: const Text('You'),
-              subtitle: const Text('Your position in this chain'),
-            ),
-          ),
-      ],
+          ],
+        ),
+      ),
     );
   }
 }
 
+/// A person in the hierarchy (C06), a kit row: the photo or initials, the
+/// name with "You" (grey) and "Notice" (the yellow outline: a warning) as
+/// pills, the job role; it opens the colleague's sheet. [trailing] (the
+/// expand button) is its own button beside the row.
 class _PersonRow extends StatelessWidget {
   const _PersonRow({required this.card, this.trailing, this.isMe = false});
   final OrgCard card;
@@ -472,129 +524,145 @@ class _PersonRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    final text = Theme.of(context).textTheme;
-    return InkWell(
+    final row = TeamListRow(
       onTap: () => showColleagueProfile(context, card),
-      borderRadius: BorderRadius.circular(RvmRadii.sm),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(2, 3, 2, 3),
-        child: Row(
-          children: [
-            _Avatar(name: card.fullName, size: 30),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          card.fullName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.titleSmall?.copyWith(
-                              fontSize: 12.5, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      if (isMe) ...[
-                        const SizedBox(width: 4),
-                        _Chip(
-                            label: 'You',
-                            color: p.secondary,
-                            dense: true),
-                      ],
-                      if (card.noticePeriod) ...[
-                        const SizedBox(width: 4),
-                        _Chip(
-                            label: 'Notice',
-                            color: p.warning,
-                            dense: true),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 1),
-                  Text(
-                    card.designation ?? 'Job role not recorded',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.bodySmall?.copyWith(
-                        fontSize: 10.5, height: 1.2, color: p.muted),
-                  ),
-                ],
-              ),
-            ),
-            if (trailing != null)
-              SizedBox(
-                width: 32,
-                height: 32,
-                child: trailing,
-              ),
-          ],
-        ),
+      trailing: const SizedBox.shrink(),
+      leading: _Avatar(
+        name: card.fullName,
+        photoUrl: card.photoUrl,
+        photoCacheKey: card.photoCacheKey,
       ),
+      title: card.fullName,
+      subtitleWidget: _Lines(
+        line: card.designation ?? 'Job role not recorded',
+        pills: [
+          if (isMe) const TeamPill(label: 'You'),
+          if (card.noticePeriod)
+            const TeamPill(label: 'Notice', tone: TeamPillTone.warning),
+        ],
+      ),
+    );
+    if (trailing == null) return row;
+    return Row(
+      children: [
+        Expanded(child: row),
+        const SizedBox(width: RvmSpacing.sm),
+        trailing!,
+      ],
     );
   }
 }
 
+/// A colleague's photo or initials in a row: the kit's 40 px row lead
+/// (`.row .ic`).
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.name, this.size = 40});
+  const _Avatar({required this.name, this.photoUrl, this.photoCacheKey});
   final String name;
-  final double size;
+  final String? photoUrl;
+  final String? photoCacheKey;
   @override
   Widget build(BuildContext context) {
-    final s = name.trim();
-    return CircleAvatar(
-      radius: size / 2,
-      child: Text(
-        s.isEmpty ? '?' : s.substring(0, 1).toUpperCase(),
-        style: TextStyle(fontSize: size * 0.36, fontWeight: FontWeight.w700),
-      ),
+    return TeamAvatar(
+      name: name,
+      photoUrl: photoUrl,
+      photoCacheKey: photoCacheKey,
+      size: 40,
     );
   }
 }
 
-class _Chip extends StatelessWidget {
-  const _Chip({required this.label, required this.color, this.dense = false});
-  final String label;
-  final Color color;
-  final bool dense;
+/// Where a colleague is today, as the pill shows it: its words and its kit
+/// pill. The fill tells the states apart (since rvm-ds@1 good and warning
+/// text are the text colour, so In, Done and On leave had become one
+/// colour; colour meanings still to confirm, build plan section 10
+/// question 1): in is good news (yellow tint), on leave the yellow outline,
+/// not in crimson, the rest grey.
+(String, TeamPillTone) teamTodayLook(String state) => switch (state) {
+      'in' => ('In', TeamPillTone.success),
+      'done' => ('Done', TeamPillTone.neutral),
+      'on_leave' => ('On leave', TeamPillTone.warning),
+      'week_off' => ('Week off', TeamPillTone.info),
+      'holiday' => ('Holiday', TeamPillTone.info),
+      _ => ('Not in', TeamPillTone.danger),
+    };
+
+/// A row's second line with its pills under it (under the words, not at
+/// the row's end, so at large text on a 320 px phone the name keeps the
+/// row's width and nothing overflows).
+class _Lines extends StatelessWidget {
+  const _Lines({required this.line, required this.pills});
+  final String line;
+  final List<Widget> pills;
+
   @override
-  Widget build(BuildContext context) => Container(
-        padding: EdgeInsets.symmetric(
-            horizontal: dense ? 5 : 8, vertical: dense ? 1.5 : 3),
-        decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(999)),
-        child: Text(label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: color,
-                fontSize: dense ? 8.5 : null,
-                fontWeight: FontWeight.w600)),
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TeamFitText(line, style: RvmType.bodySm.copyWith(color: p.textMuted)),
+        if (pills.isNotEmpty) ...[
+          const SizedBox(height: RvmSpacing.xs),
+          Wrap(
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.xs,
+            children: pills,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A section's one line of words: the empty note in the muted colour, or
+/// the reason it could not load in crimson (an error).
+class _Note extends StatelessWidget {
+  const _Note(this.text, {this.error = false});
+  final String text;
+  final bool error;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Text(text,
+        style: RvmType.bodySm.copyWith(color: error ? p.danger : p.textMuted));
+  }
+}
+
+/// A section loading: grey skeleton rows in a card (components.html
+/// `state` loading), never a spinner.
+class _Loading extends StatelessWidget {
+  const _Loading({required this.rows});
+  final int rows;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        container: true,
+        label: 'Loading',
+        child: TeamSkeletonList(rows: rows),
       );
 }
 
-/// A titled card panel used across this screen (and the directory).
+/// A section of this screen: its title as the kit's h3 (`.sect`, with an
+/// optional [trailing] text button), 12 above its content.
 class _Panel extends StatelessWidget {
-  const _Panel({required this.title, required this.child});
+  const _Panel({required this.title, required this.child, this.trailing});
   final String title;
   final Widget child;
+  final Widget? trailing;
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(RvmSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: RvmSpacing.sm),
-            child,
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: TeamSectionHeader(title: title, trailing: trailing),
         ),
-      ),
+        const SizedBox(height: RvmSpacing.s3),
+        child,
+      ],
     );
   }
 }

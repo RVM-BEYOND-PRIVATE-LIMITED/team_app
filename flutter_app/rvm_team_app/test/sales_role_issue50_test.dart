@@ -9,16 +9,21 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rvm_team_app/bloc/connectivity_bloc.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
+import 'package:rvm_team_app/bloc/team_modules_bloc.dart';
 import 'package:rvm_team_app/data/repositories/auth_repository.dart';
 import 'package:rvm_team_app/data/repositories/ess_repository.dart';
+import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/domain/models.dart';
+import 'package:rvm_team_app/domain/team_modules.dart';
 import 'package:rvm_team_app/features/attendance/bloc/punch_bloc.dart';
 import 'package:rvm_team_app/features/home/home_screen.dart';
 import 'package:rvm_team_app/features/me/me_screen.dart';
 import 'package:rvm_team_app/features/shell/team_shell.dart';
 import 'package:rvm_team_app/injection.dart';
+import 'package:rvm_team_app/router/module_routes.dart';
 
 /// team_app #50, item 4: a sales_executive login is admitted, and the cards the
 /// Scheduler's sales workspace refuses (403 SALES_WORKSPACE_ONLY) are neither
@@ -127,6 +132,39 @@ void main() {
           status: TeamAuthStatus.authenticated, identity: _identity(role)));
 
   Future<void> pump(WidgetTester tester, Widget screen) async {
+    // The Scheduler's module switch: the CRM is open for the sales sign-in
+    // (and the CEO / Super Admin), and closed for the plain admin (#161).
+    final role = auth.state.identity?.role;
+    final crmOpen = role == AppRole.salesExecutive ||
+        role == AppRole.ceo ||
+        role == AppRole.superAdmin;
+    final modules = TeamModulesBloc(() async =>
+        crmOpen ? TeamModules({TeamModule.crm: false}) : TeamModules.none);
+    getIt.registerSingleton<TeamModulesBloc>(modules,
+        dispose: (bloc) => bloc.close());
+    modules.add(const TeamModulesLoadRequested());
+    await modules.stream
+        .firstWhere((state) => state.status == TeamModulesStatus.ready);
+    // /crm/module's answer: the CRM entries are strict (hidden until it
+    // arrives) and the role rule still decides who sees them.
+    if (getIt.isRegistered<CrmModuleBloc>()) {
+      getIt.unregister<CrmModuleBloc>();
+    }
+    final crmBloc = CrmModuleBloc(
+      () async => CrmModule(
+        enabled: crmOpen,
+        level: crmOpen ? 'counsellor' : null,
+        winbackVisible: false,
+        winbackCanManage: false,
+        tabs: const [],
+        defaultTab: null,
+      ),
+    );
+    addTearDown(crmBloc.close);
+    getIt.registerSingleton<CrmModuleBloc>(crmBloc);
+    crmBloc.add(const CrmModuleLoadRequested());
+    await crmBloc.stream
+        .firstWhere((state) => state.status == CrmModuleStatus.ready);
     tester.view.physicalSize = const Size(1080, 6000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -200,7 +238,9 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('SALES EXECUTIVE'), findsOneWidget);
       expect(find.text('Quick actions'), findsOneWidget);
-      expect(find.text('Work from home'), findsOneWidget);
+      // WFH is offered only to the employees HR enabled (in practice IT), so
+      // a sales login does not see it.
+      expect(find.text('Work from home'), findsNothing);
       expect(find.text('Announcements'), findsNothing);
       expect(reads.interviews, 0);
       expect(reads.announcements, 0);
@@ -230,7 +270,7 @@ void main() {
             username: 'Test ${appRoleLabel(role)}',
             role: appRoleWire(role)!)));
 
-    testWidgets('sales: no Interviews tile and no empty Work section',
+    testWidgets('sales: Work has CRM and Tasks, never Interviews',
         (tester) async {
       registerMe(AppRole.salesExecutive);
       signedInAs(AppRole.salesExecutive);
@@ -239,7 +279,9 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('SALES EXECUTIVE'), findsOneWidget);
       expect(find.text('ME'), findsOneWidget);
-      expect(find.text('WORK'), findsNothing);
+      expect(find.text('WORK'), findsOneWidget);
+      expect(find.text('My Tasks'), findsOneWidget);
+      expect(find.text('Sales CRM'), findsOneWidget);
       expect(find.text('Interviews'), findsNothing);
       expect(find.text('ACCOUNT'), findsOneWidget);
       expect(find.text('Security activity'), findsOneWidget);
@@ -275,8 +317,11 @@ void main() {
     List<String> tabLabels(WidgetTester tester) => [
           for (final label in [
             'Home',
+            'CRM',
             'Inbox',
             'Attendance',
+            'Tasks',
+            'Social',
             'Wall',
             'My Team',
             'Me'
@@ -284,16 +329,19 @@ void main() {
             if (find.text(label).evaluate().isNotEmpty) label,
         ];
 
-    testWidgets('sales: Home, Wall, My Team and Me', (tester) async {
+    testWidgets('sales: Home, CRM, Tasks, Wall, My Team and Me',
+        (tester) async {
       await pumpShell(tester, AppRole.salesExecutive);
       expect(tester.takeException(), isNull);
-      expect(tabLabels(tester), ['Home', 'Wall', 'My Team', 'Me']);
+      expect(
+          tabLabels(tester), ['Home', 'CRM', 'Tasks', 'Wall', 'My Team', 'Me']);
     });
 
-    testWidgets('admin: all five tabs, as before', (tester) async {
+    testWidgets('admin: Inbox and the everyone Tasks tab', (tester) async {
       await pumpShell(tester, AppRole.admin);
       expect(tester.takeException(), isNull);
-      expect(tabLabels(tester), ['Home', 'Inbox', 'Wall', 'My Team', 'Me']);
+      expect(tabLabels(tester),
+          ['Home', 'Inbox', 'Tasks', 'Wall', 'My Team', 'Me']);
     });
   });
 }

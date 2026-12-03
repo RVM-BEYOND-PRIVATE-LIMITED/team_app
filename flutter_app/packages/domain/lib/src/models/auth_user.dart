@@ -15,6 +15,10 @@ enum AppRole {
   // Owns the sales dialer only; the Scheduler fences it to a few path prefixes
   // (SALES_WORKSPACE_PATHS in middleware/auth.js).
   salesExecutive,
+  // The social media login: Marketing (full access) and the editors. The
+  // social role itself (`social_role`: marketing or editor) comes from
+  // `/social/me`, not from the login role.
+  contentTeam,
   // Legacy role strings (no longer in config/roles.js); kept so old tokens parse.
   adminExecutive,
   placementHead,

@@ -1,15 +1,32 @@
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/crm_models.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
 import 'bloc/crm_blocs.dart';
+import 'crm_module_access.dart';
 import 'crm_shared.dart';
 
 /// `/crm/lead/:id` — the lead and its timeline (team_app #51, item 7).
+///
+/// Hand-drawn in rvm-ds@1 (team_app #156, plan step 16; kit
+/// team.crm_lead): the app bar "Lead" with Refresh (C01); the summary block
+/// with the lead (two-initial avatar, the name as the h1, the masked number
+/// and source in mono), its pills (the stage as the light pill first), the
+/// follow-up (danger-on-shell when overdue), the last remark and "Call"
+/// (C02, the one fade); then the actions in a two-by-two grid (C03 Finish
+/// form, N01 WhatsApp, C04 Add reference, C05 Transfer to me), the details
+/// as list rows and the timeline with mono times.
+///
+/// N01: the WhatsApp button the app already has (a template the server
+/// sends), restyled as the kit's WhatsApp fade. The number is never shown:
+/// the caller picks a template and the server sends it. Opening a WhatsApp
+/// chat instead would need a masked link from the backend (kit Q-WA).
 class CrmLeadScreen extends StatelessWidget {
   const CrmLeadScreen({super.key, required this.leadId});
 
@@ -32,8 +49,7 @@ class _CrmLeadView extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return BlocConsumer<CrmLeadBloc, CrmLeadState>(
-      listenWhen: (a, b) =>
-          a.message != b.message || a.failure != b.failure,
+      listenWhen: (a, b) => a.message != b.message || a.failure != b.failure,
       listener: (context, state) {
         final message = state.message;
         if (message != null) {
@@ -45,20 +61,21 @@ class _CrmLeadView extends StatelessWidget {
       builder: (context, state) {
         final lead = state.lead;
         return Scaffold(
-          backgroundColor: p.canvas,
+          backgroundColor: p.bg,
           appBar: AppBar(
             title: const Text('Lead'),
             actions: [
               IconButton(
                 tooltip: 'Refresh',
-                onPressed: () => context
-                    .read<CrmLeadBloc>()
-                    .add(const CrmLeadRefreshed()),
+                onPressed: () =>
+                    context.read<CrmLeadBloc>().add(const CrmLeadRefreshed()),
                 icon: const Icon(Icons.refresh_rounded),
               ),
             ],
           ),
-          body: state.loading && lead == null
+          // Before the first answer (the bloc's first frame) and while it
+          // loads: the kit's grey blocks, never a spinner.
+          body: lead == null && state.failure == null && !_answered(state)
               ? const AppLoading(label: 'Loading the lead…')
               : state.failure != null && lead == null
                   ? crmFailure(state.failure,
@@ -74,6 +91,11 @@ class _CrmLeadView extends StatelessWidget {
       },
     );
   }
+
+  /// Whether the lead has been asked for and answered (with no lead: the
+  /// empty state), as opposed to not asked yet or still loading.
+  static bool _answered(CrmLeadState state) =>
+      !state.loading && state != const CrmLeadState();
 }
 
 class _LeadBody extends StatelessWidget {
@@ -82,243 +104,232 @@ class _LeadBody extends StatelessWidget {
   final CrmLeadDetail lead;
   final CrmLeadState state;
 
+  /// The longest a pull waits for the lead.
+  static const _refreshTimeout = Duration(seconds: 20);
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     final summary = lead.summary;
+    final source = [summary.phoneMasked, summary.campaignName]
+        .where((v) => v.isNotEmpty)
+        .join(' · ');
+    final remark = summary.latestRemark;
     return RefreshIndicator(
-      color: p.primary,
-      onRefresh: () async =>
-          context.read<CrmLeadBloc>().add(const CrmLeadRefreshed()),
+      onRefresh: () async {
+        final bloc = context.read<CrmLeadBloc>();
+        final answered = bloc.stream
+            .firstWhere((s) => !s.loading)
+            .then<void>((_) {}, onError: (_) {});
+        bloc.add(const CrmLeadRefreshed());
+        await answered.timeout(_refreshTimeout, onTimeout: () {});
+      },
       child: ListView(
-        padding: const EdgeInsets.all(RvmSpacing.md),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.zero,
         children: [
-          TeamCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    TeamAvatar(name: summary.name, size: 48),
-                    const SizedBox(width: RvmSpacing.sm),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(summary.name,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleLarge
-                                  ?.copyWith(fontWeight: FontWeight.w700)),
-                          const SizedBox(height: 2),
-                          Text(
-                            [summary.phoneMasked, summary.campaignName]
-                                .where((v) => v.isNotEmpty)
-                                .join(' · '),
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(color: p.muted),
-                          ),
-                        ],
-                      ),
+          // The summary block (design.html `.hero`), scrolling with the page.
+          TeamSummaryBlock(
+            children: [
+              Row(
+                children: [
+                  TeamAvatar(name: summary.name, size: 48, twoInitials: true),
+                  // `.hstack{gap:var(--space-2)}`.
+                  const SizedBox(width: RvmSpacing.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TeamFitText(summary.name,
+                            style: RvmType.h1.copyWith(color: p.onShell)),
+                        if (source.isNotEmpty)
+                          // The masked number only, never the real one, but in
+                          // the full on-shell colour so it reads at a glance.
+                          Text(source, style: crmPhoneStyle(context, onShell: true)),
+                      ],
                     ),
-                    TeamPill(label: summary.stageName),
-                  ],
-                ),
-                const SizedBox(height: RvmSpacing.sm),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    if (summary.tagName != null)
-                      TeamPill(label: summary.tagName!, dense: true),
-                    if (summary.ownerName != null)
-                      TeamPill(
-                          label: 'Owner: ${summary.ownerName}', dense: true),
-                    if (lead.whatsappOptOut)
-                      TeamPill(
-                          label: 'WhatsApp opted out',
-                          tone: TeamPillTone.clay,
-                          dense: true),
-                    if (summary.attempts > 0)
-                      TeamPill(
-                          label: '${summary.attempts} attempts', dense: true),
-                  ],
-                ),
-                if (summary.nextFollowupAt != null) ...[
-                  const SizedBox(height: RvmSpacing.sm),
-                  Row(
-                    children: [
-                      Icon(
-                        summary.overdue
-                            ? Icons.error_outline
-                            : Icons.schedule,
-                        size: 16,
-                        color: summary.overdue ? p.danger : p.muted,
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        'Follow-up ${crmWhen(summary.nextFollowupAt!)}',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: summary.overdue ? p.danger : p.muted,
-                              fontWeight: summary.overdue
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
-                      ),
-                    ],
                   ),
                 ],
-                if (summary.latestRemark != null &&
-                    summary.latestRemark!.isNotEmpty) ...[
-                  const SizedBox(height: RvmSpacing.sm),
-                  Text('“${summary.latestRemark}”',
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(fontStyle: FontStyle.italic)),
+              ),
+              Wrap(
+                spacing: RvmSpacing.sm,
+                runSpacing: RvmSpacing.sm,
+                children: [
+                  TeamHeaderPill(label: summary.stageName, strong: true),
+                  if (summary.tagName != null)
+                    TeamHeaderPill(label: summary.tagName!),
+                  if (summary.ownerName != null)
+                    TeamHeaderPill(label: 'Owner: ${summary.ownerName}'),
+                  if (lead.whatsappOptOut)
+                    const TeamHeaderPill(label: 'WhatsApp opted out'),
+                  if (summary.attempts > 0)
+                    TeamHeaderPill(label: '${summary.attempts} attempts'),
                 ],
+              ),
+              if (summary.nextFollowupAt != null)
+                Row(
+                  children: [
+                    // The words say "due"; the icon says overdue apart
+                    // from the colour.
+                    Icon(
+                      summary.overdue ? Icons.error_outline : Icons.schedule,
+                      size: RvmSize.iconSm,
+                      color: summary.overdue ? p.dangerOnShell : p.shellMuted,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Follow-up ${crmWhen(summary.nextFollowupAt!)}',
+                        style: RvmType.bodySm.copyWith(
+                          color:
+                              summary.overdue ? p.dangerOnShell : p.shellMuted,
+                          fontWeight: summary.overdue
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              if (remark != null && remark.isNotEmpty)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text('“$remark”',
+                          style: RvmType.bodySm.copyWith(
+                              color: p.shellMuted,
+                              fontStyle: FontStyle.italic)),
+                    ),
+                    IconButton(
+                      tooltip: 'Copy remark',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => _copyRemark(context, remark),
+                      icon: Icon(Icons.copy_rounded,
+                          size: RvmSize.iconSm, color: p.shellMuted),
+                    ),
+                    if (crmMayEditLead(summary))
+                      IconButton(
+                        tooltip: 'Edit remark',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _editRemark(context, remark),
+                        icon: Icon(Icons.edit_outlined,
+                            size: RvmSize.iconSm, color: p.onShell),
+                      ),
+                  ],
+                ),
+              TeamFadeButton(
+                label: 'Call',
+                icon: Icons.call_outlined,
+                size: TeamButtonSize.xl,
+                block: true,
+                onPressed: summary.stageKind.isFinal
+                    ? null
+                    : () => startCrmCall(context,
+                        leadId: lead.id,
+                        lead: lead.summary,
+                        altPhoneMasked: lead.altPhoneMasked,
+                        properties: lead.properties,
+                        whatsappOptOut: lead.whatsappOptOut),
+              ),
+            ],
+          ),
+          Padding(
+            // `.body{padding:var(--space-5);gap:var(--space-4)}`.
+            padding: const EdgeInsets.all(RvmSpacing.s5),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _ActionGrid(buttons: [
+                  if (lead.openCallId != null)
+                    (
+                      label: 'Finish form',
+                      icon: Icons.edit_outlined,
+                      whatsapp: false,
+                      onPressed: () =>
+                          context.push('/crm/lead/${lead.id}/dispose'
+                              '?callId=${lead.openCallId}&origin=dialer'),
+                    ),
+                  if (state.templates.isNotEmpty && !lead.whatsappOptOut)
+                    (
+                      label: 'WhatsApp',
+                      icon: Icons.chat_bubble_outline_rounded,
+                      whatsapp: true,
+                      onPressed: state.busy
+                          ? null
+                          : () => _whatsapp(context, state.templates),
+                    ),
+                  // The kit draws these two without an icon.
+                  (
+                    label: 'Add reference',
+                    icon: null,
+                    whatsapp: false,
+                    onPressed:
+                        state.busy ? null : () => _addReference(context, lead),
+                  ),
+                  // Team Leader and above only: a caller gets
+                  // CRM_LEVEL_REQUIRED from the server.
+                  if (crmCanSelfTransfer())
+                    (
+                      label: 'Transfer to me',
+                      icon: null,
+                      whatsapp: false,
+                      onPressed: state.busy
+                          ? null
+                          : () => _transfer(context, summary.ownerName),
+                    ),
+                ]),
+                if (lead.properties.values.any((v) => v.trim().isNotEmpty)) ...[
+                  const SizedBox(height: RvmSpacing.md),
+                  const TeamSectionHeader(title: 'Details'),
+                  const SizedBox(height: RvmSpacing.md),
+                  TeamListCard(rows: [
+                    for (final entry in lead.properties.entries)
+                      if (entry.value.trim().isNotEmpty)
+                        TeamListRow(title: entry.key, subtitle: entry.value),
+                  ]),
+                ],
+                const SizedBox(height: RvmSpacing.md),
+                TeamSectionHeader(
+                    title: 'Timeline', count: '${state.timeline.length}'),
+                const SizedBox(height: RvmSpacing.md),
+                if (state.timeline.isEmpty)
+                  Text('No activity yet.',
+                      style: RvmType.bodySm.copyWith(color: p.textMuted))
+                else
+                  // `.stack{gap:var(--space-3)}`: each event in body-sm 700
+                  // over its time and who, in mono.
+                  for (var i = 0; i < state.timeline.length; i++) ...[
+                    if (i > 0) const SizedBox(height: RvmSpacing.s3),
+                    _TimelineEvent(event: state.timeline[i]),
+                  ],
               ],
             ),
           ),
-          const SizedBox(height: RvmSpacing.md),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: summary.stageKind.isFinal
-                      ? null
-                      : () => startCrmCall(context, leadId: lead.id),
-                  icon: const Icon(Icons.call_outlined),
-                  label: const Text('Call'),
-                ),
-              ),
-              const SizedBox(width: RvmSpacing.sm),
-              if (lead.openCallId != null)
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => context.push(
-                        '/crm/lead/${lead.id}/dispose'
-                        '?callId=${lead.openCallId}&origin=dialer'),
-                    icon: const Icon(Icons.edit_note),
-                    label: const Text('Finish form'),
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: RvmSpacing.sm),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (state.templates.isNotEmpty && !lead.whatsappOptOut)
-                OutlinedButton.icon(
-                  onPressed: state.busy
-                      ? null
-                      : () => _whatsapp(context, state.templates),
-                  icon: const Icon(Icons.chat_outlined),
-                  label: const Text('WhatsApp'),
-                ),
-              OutlinedButton.icon(
-                onPressed:
-                    state.busy ? null : () => _addReference(context, lead),
-                icon: const Icon(Icons.person_add_alt_outlined),
-                label: const Text('Add reference'),
-              ),
-              OutlinedButton.icon(
-                onPressed: state.busy
-                    ? null
-                    : () => _transfer(context, summary.ownerName),
-                icon: const Icon(Icons.swap_horiz),
-                label: const Text('Transfer to me'),
-              ),
-            ],
-          ),
-          if (lead.properties.isNotEmpty) ...[
-            const SizedBox(height: RvmSpacing.lg),
-            TeamSectionHeader(title: 'Details'),
-            const SizedBox(height: RvmSpacing.sm),
-            TeamCard(
-              child: Column(
-                children: [
-                  for (final entry in lead.properties.entries)
-                    if (entry.value.trim().isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              width: 120,
-                              child: Text(entry.key,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
-                                      ?.copyWith(color: p.muted)),
-                            ),
-                            Expanded(
-                              child: Text(entry.value,
-                                  style:
-                                      Theme.of(context).textTheme.bodyMedium),
-                            ),
-                          ],
-                        ),
-                      ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: RvmSpacing.lg),
-          TeamSectionHeader(title: 'Timeline', count: '${state.timeline.length}'),
-          const SizedBox(height: RvmSpacing.sm),
-          if (state.timeline.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 16),
-              child: Text('No activity yet.'),
-            )
-          else
-            for (final event in state.timeline)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Icon(Icons.circle, size: 7, color: p.subtle),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(event.label,
-                              style: Theme.of(context).textTheme.bodyMedium),
-                          Text(
-                            [
-                              if (event.at != null) crmWhen(event.at!),
-                              if (event.actorName != null) event.actorName!,
-                            ].join(' · '),
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelSmall
-                                ?.copyWith(fontSize: 10.5, color: p.subtle),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-          const SizedBox(height: RvmSpacing.lg),
         ],
       ),
     );
   }
 
+  Future<void> _copyRemark(BuildContext context, String remark) async {
+    await Clipboard.setData(ClipboardData(text: remark));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Remark copied.')));
+  }
+
+  Future<void> _editRemark(BuildContext context, String current) async {
+    final edited = await showTeamDialog<String>(
+      context: context,
+      builder: (_) => _RemarkDialog(initial: current),
+    );
+    if (edited == null || !context.mounted) return;
+    context.read<CrmLeadBloc>().add(CrmLeadRemarkUpdated(edited));
+  }
+
   Future<void> _transfer(BuildContext context, String? owner) async {
-    final ok = await showDialog<bool>(
+    final ok = await showTeamDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         title: const Text('Transfer to me?'),
@@ -341,48 +352,19 @@ class _LeadBody extends StatelessWidget {
   }
 
   Future<void> _addReference(BuildContext context, CrmLeadDetail lead) async {
-    final name = TextEditingController();
-    final phone = TextEditingController();
-    final result = await showDialog<bool>(
+    final reference = await showTeamDialog<({String name, String phone})>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Add a reference'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-                controller: name,
-                textCapitalization: TextCapitalization.words,
-                decoration: const InputDecoration(labelText: 'Friend’s name')),
-            const SizedBox(height: 10),
-            TextField(
-                controller: phone,
-                keyboardType: TextInputType.phone,
-                maxLength: 16,
-                decoration: const InputDecoration(labelText: 'Phone number')),
-          ],
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Add')),
-        ],
-      ),
+      builder: (_) => const _ReferenceDialog(),
     );
-    if (result == true && context.mounted) {
-      context.read<CrmLeadBloc>().add(CrmLeadReferenceAdded(
-          name: name.text.trim(), phone: phone.text.trim()));
+    if (reference != null && context.mounted) {
+      context.read<CrmLeadBloc>().add(
+          CrmLeadReferenceAdded(name: reference.name, phone: reference.phone));
     }
-    name.dispose();
-    phone.dispose();
   }
 
   Future<void> _whatsapp(
       BuildContext context, List<CrmWaTemplate> templates) async {
-    final chosen = await showDialog<CrmWaTemplate>(
+    final chosen = await showTeamDialog<CrmWaTemplate>(
       context: context,
       builder: (_) => SimpleDialog(
         title: const Text('WhatsApp template'),
@@ -401,5 +383,213 @@ class _LeadBody extends StatelessWidget {
     if (chosen != null && context.mounted) {
       context.read<CrmLeadBloc>().add(CrmLeadWhatsappSent(chosen.id));
     }
+  }
+}
+
+/// "Add a reference": a friend's name and phone, given back trimmed on Add
+/// (nothing on Cancel). The dialog owns its fields' controllers and lets
+/// them go only once it is gone: they used to be disposed as soon as the
+/// dialog answered, while its closing transition still drew the fields ("A
+/// TextEditingController was used after being disposed", found by the
+/// #156 review's press test).
+class _ReferenceDialog extends StatefulWidget {
+  const _ReferenceDialog();
+
+  @override
+  State<_ReferenceDialog> createState() => _ReferenceDialogState();
+}
+
+class _ReferenceDialogState extends State<_ReferenceDialog> {
+  final _name = TextEditingController();
+  final _phone = TextEditingController();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _phone.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Add a reference'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+                controller: _name,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(labelText: 'Friend’s name')),
+            const SizedBox(height: 10),
+            TextField(
+                controller: _phone,
+                keyboardType: TextInputType.phone,
+                maxLength: 16,
+                decoration: const InputDecoration(labelText: 'Phone number')),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.of(context)
+                  .pop((name: _name.text.trim(), phone: _phone.text.trim())),
+              child: const Text('Add')),
+        ],
+      );
+}
+
+/// "Edit remark": the lead panel's latest remark, changeable in place. The
+/// server writes it to `latest_remark` and adds a timeline row; a caller may
+/// edit only their own lead (`403 CRM_NOT_YOUR_LEAD` otherwise).
+class _RemarkDialog extends StatefulWidget {
+  const _RemarkDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_RemarkDialog> createState() => _RemarkDialogState();
+}
+
+class _RemarkDialogState extends State<_RemarkDialog> {
+  late final _controller = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Edit remark'),
+        content: TeamField(
+          label: 'Remark',
+          child: TextField(
+            controller: _controller,
+            autofocus: true,
+            minLines: 3,
+            maxLines: 5,
+            maxLength: 2000,
+            buildCounter: TeamField.limitCounter,
+          ),
+        ),
+        actions: [
+          TeamDialogActions(
+            confirmLabel: 'Save',
+            onConfirm: () {
+              final value = _controller.text.trim();
+              if (value.isEmpty) return;
+              Navigator.of(context).pop(value);
+            },
+          ),
+        ],
+      );
+}
+
+/// One action of [_ActionGrid].
+typedef _GridAction = ({
+  String label,
+  IconData? icon,
+  bool whatsapp,
+  VoidCallback? onPressed,
+});
+
+/// The lead's actions (design.html `.grid2`): md buttons in two equal
+/// columns 12 apart, each row as tall as its tallest, the last one alone
+/// in the left column when the count is odd. There are two to four
+/// (Finish form only while a form is open, WhatsApp only with templates
+/// and no opt-out). When a label would not fit its column on one line (a
+/// 320 px phone, large text) they stack in one column instead.
+class _ActionGrid extends StatelessWidget {
+  const _ActionGrid({required this.buttons});
+
+  final List<_GridAction> buttons;
+
+  Widget _button(_GridAction b) => b.whatsapp
+      ? TeamWhatsAppButton(
+          label: b.label,
+          icon: b.icon,
+          size: TeamButtonSize.md,
+          block: true,
+          onPressed: b.onPressed)
+      : TeamOutlineButton(
+          label: b.label,
+          icon: b.icon,
+          size: TeamButtonSize.md,
+          block: true,
+          onPressed: b.onPressed);
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      final half = (box.maxWidth - RvmSpacing.s3) / 2;
+      final twoColumns = buttons.every((b) =>
+          teamButtonOneLineWidth(context, b.label,
+              icon: b.icon, size: TeamButtonSize.md) <=
+          half);
+      if (!twoColumns) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < buttons.length; i++) ...[
+              if (i > 0) const SizedBox(height: RvmSpacing.s3),
+              _button(buttons[i]),
+            ],
+          ],
+        );
+      }
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < buttons.length; i += 2) ...[
+            if (i > 0) const SizedBox(height: RvmSpacing.s3),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(child: _button(buttons[i])),
+                  const SizedBox(width: RvmSpacing.s3),
+                  Expanded(
+                    child: i + 1 < buttons.length
+                        ? _button(buttons[i + 1])
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      );
+    });
+  }
+}
+
+/// One timeline event (design.html Timeline `.stack`): what happened in
+/// body-sm 700, then when and who in JetBrains Mono, muted.
+class _TimelineEvent extends StatelessWidget {
+  const _TimelineEvent({required this.event});
+
+  final CrmTimelineEvent event;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final meta = [
+      if (event.at != null) crmWhen(event.at!),
+      if (event.actorName != null) event.actorName!,
+    ].join(' · ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(event.label,
+            style: RvmType.bodySm
+                .copyWith(fontWeight: FontWeight.w700, color: p.text)),
+        if (meta.isNotEmpty)
+          Text(meta, style: RvmType.mono.copyWith(color: p.textMuted)),
+      ],
+    );
   }
 }

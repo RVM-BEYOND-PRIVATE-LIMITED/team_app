@@ -132,15 +132,18 @@ void main() {
       return router;
     }
 
-    testWidgets('sends every module route home when nobody has modules',
+    testWidgets('sends every module route home when nobody has modules, but Tasks',
         (tester) async {
       signedIn();
       final router = await pumpRouter(tester);
-      for (final prefix in _prefixes) {
+      // Tasks is never role-locked (the shoots), so it opens even before the
+      // modules answer; every other module waits for its switch.
+      for (final prefix in _prefixes.where((p) => p != '/tasks')) {
         expect(await open(tester, router, prefix), '/home', reason: prefix);
         expect(await open(tester, router, '$prefix/item/1'), '/home',
             reason: prefix);
       }
+      expect(await open(tester, router, '/tasks'), '/tasks');
     });
 
     testWidgets('lets a granted module through and blocks the rest',
@@ -151,7 +154,7 @@ void main() {
       // The My Tasks screen exists now (#54); a granted route reaches it
       // instead of being sent home.
       expect(await open(tester, router, '/tasks'), '/tasks');
-      expect(find.text('My Tasks'), findsWidgets);
+      expect(find.text('My tasks'), findsWidgets);
       expect(await open(tester, router, '/crm'), '/home');
     });
 
@@ -173,7 +176,8 @@ void main() {
       signedIn(attendance: true);
       final router = await pumpRouter(tester);
       expect(await open(tester, router, '/work/batches'), '/home');
-      expect(await open(tester, router, '/social'), '/home');
+      // Attendance-only staff are Marketing/Editors: Social and Tasks.
+      expect(await open(tester, router, '/social'), '/social');
       expect(
           await open(tester, router, '/me/not-a-screen'), '/me/not-a-screen');
     });

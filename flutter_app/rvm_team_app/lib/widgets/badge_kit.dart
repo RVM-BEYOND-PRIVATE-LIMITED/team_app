@@ -68,13 +68,13 @@ class EarnedBadgeFrame extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.emoji_events_rounded,
-                    size: 12, color: Colors.white),
+                Icon(Icons.emoji_events_rounded,
+                    size: 12, color: p.onPrimary),
                 const SizedBox(width: 3),
                 Text(
                   '$badgeCount',
-                  style: const TextStyle(
-                      color: Colors.white,
+                  style: TextStyle(
+                      color: p.onPrimary,
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                       height: 1),
@@ -169,7 +169,7 @@ class _BadgeChip extends StatelessWidget {
             Text(
               '×${badge.count}',
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: p.secondary,
+                    color: p.text,
                     fontWeight: FontWeight.w700,
                   ),
             ),

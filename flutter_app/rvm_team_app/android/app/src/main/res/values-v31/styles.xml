@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ draws its own launch screen: the launcher icon on a colour.
+         Without windowSplashScreenBackground it estimates that colour from
+         LaunchTheme's windowBackground drawable; this names the shell outright
+         (team_app #156, build plan section 6), the colour of the app's own
+         splash. The icon is the adaptive launcher icon: the orange logo on its
+         shell plate. The rest is values/styles.xml's LaunchTheme. -->
+    <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
+        <item name="android:windowBackground">@drawable/launch_background</item>
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowSplashScreenBackground">@color/launch_background</item>
+    </style>
+</resources>

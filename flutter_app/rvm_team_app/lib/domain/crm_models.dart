@@ -1,3 +1,4 @@
+import 'package:core_network/core_network.dart';
 import 'package:equatable/equatable.dart';
 
 /// The Sales CRM in the Team app (team_app #51). The shapes come from the
@@ -286,6 +287,25 @@ class CrmSetup extends Equatable {
     ];
   }
 
+  /// Every stage a connected call may be disposed to (team_app #160): all the
+  /// pipeline's stages except Not connected, by position. The lead's current
+  /// stage stays in the list when the setup carries it. The not-connected
+  /// branch never reads this.
+  List<CrmStage> connectedStages(int currentStageId) {
+    final allowed = [
+      for (final stage in stages)
+        if (stage.kind != CrmStageKind.notConnected) stage,
+    ];
+    final current = stage(currentStageId);
+    if (current != null &&
+        current.kind != CrmStageKind.notConnected &&
+        !allowed.any((stage) => stage.id == current.id)) {
+      allowed.add(current);
+    }
+    allowed.sort((a, b) => a.position.compareTo(b.position));
+    return allowed;
+  }
+
   static CrmSetup fromJson(Map<String, dynamic> json) {
     final stages = [
       for (final s in (json['stages'] as List? ?? const []))
@@ -394,6 +414,101 @@ class CrmMe extends Equatable {
       [userId, name, level, capabilities, allCampaigns, onBreak, openCallId];
 }
 
+/// The CRM tabs the Sales page may list (contract 0.39.0, `SalesModule.tabs`).
+/// Management (`dashboard`) and the audit trail (`audit`) stay on the web; the
+/// parser keeps them but the app's hub has no entry for them.
+const Set<String> crmModuleTabNames = {
+  'dashboard',
+  'dialer',
+  'calendar',
+  'leads',
+  'live_calls',
+  'campaigns',
+  'uploads',
+  'reports',
+  'whatsapp',
+  'settings',
+  'quiz_me',
+  'quiz_questions',
+  'quiz_results',
+  'performance',
+  'training',
+  'skill_tests',
+  'audit',
+  'winback',
+};
+
+/// The person's CRM tab list, from `GET /api/crm/module` (team_app #161,
+/// contract 0.39.0 `SalesModule`). The server decides access: [enabled] is the
+/// CRM switch for this person, [tabs] is what the Sales page may show, and
+/// [level] is the CRM level (never used to decide access in the app).
+class CrmModule extends Equatable {
+  const CrmModule({
+    required this.enabled,
+    required this.level,
+    required this.winbackVisible,
+    required this.winbackCanManage,
+    required this.tabs,
+    required this.defaultTab,
+  });
+
+  final bool enabled;
+
+  /// `counsellor|team_leader|sales_manager|sales_hod|admin`, or null when the
+  /// CRM switch is closed for this person.
+  final String? level;
+  final bool winbackVisible;
+  final bool winbackCanManage;
+
+  /// The tabs in the server's order, with unknown names dropped.
+  final List<String> tabs;
+  final String? defaultTab;
+
+  bool hasTab(String tab) => tabs.contains(tab);
+
+  /// The reply, or null when it is not the documented `SalesModule`.
+  static CrmModule? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final crm = value['crm'];
+    final winback = value['winback'];
+    final tabs = value['tabs'];
+    if (crm is! Map || winback is! Map || tabs is! List) return null;
+    final enabled = crm['enabled'];
+    final level = crm['level'];
+    final visible = winback['visible'];
+    final canManage = winback['can_manage'];
+    if (enabled is! bool ||
+        (level != null && level is! String) ||
+        visible is! bool ||
+        canManage is! bool) {
+      return null;
+    }
+    return CrmModule(
+      enabled: enabled,
+      level: level as String?,
+      winbackVisible: visible,
+      winbackCanManage: canManage,
+      tabs: [
+        for (final tab in tabs)
+          if (tab is String && crmModuleTabNames.contains(tab)) tab,
+      ],
+      defaultTab: value['default_tab'] is String
+          ? value['default_tab'] as String
+          : null,
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+        enabled,
+        level,
+        winbackVisible,
+        winbackCanManage,
+        tabs,
+        defaultTab,
+      ];
+}
+
 class CrmOpenCall extends Equatable {
   const CrmOpenCall({
     required this.callId,
@@ -432,6 +547,13 @@ class CrmHome extends Equatable {
     required this.openCall,
     required this.onBreak,
     required this.autoDial,
+    this.newLeads = 0,
+    this.callbacks = const [],
+    this.queue = const [],
+    this.today,
+    this.access,
+    this.level,
+    this.unallocated,
   });
 
   final int followupsDueToday;
@@ -441,6 +563,16 @@ class CrmHome extends Equatable {
   final bool onBreak;
   final bool autoDial;
 
+  /// Pack 01 home: the fourth count, the waiting callbacks, the next leads,
+  /// today's numbers and the caller's punch state.
+  final int newLeads;
+  final List<CrmCallback> callbacks;
+  final List<CrmLeadSummary> queue;
+  final CrmToday? today;
+  final CrmAccess? access;
+  final String? level;
+  final int? unallocated;
+
   CrmHome copyWith({bool? onBreak, bool? autoDial, CrmOpenCall? openCall}) =>
       CrmHome(
         followupsDueToday: followupsDueToday,
@@ -449,6 +581,13 @@ class CrmHome extends Equatable {
         openCall: openCall ?? this.openCall,
         onBreak: onBreak ?? this.onBreak,
         autoDial: autoDial ?? this.autoDial,
+        newLeads: newLeads,
+        callbacks: callbacks,
+        queue: queue,
+        today: today,
+        access: access,
+        level: level,
+        unallocated: unallocated,
       );
 
   static CrmHome fromJson(Map<String, dynamic> json) {
@@ -459,9 +598,22 @@ class CrmHome extends Equatable {
       followupsDueToday: _int(counts['followups_due_today']) ?? 0,
       missed: _int(counts['missed']) ?? 0,
       callbacksWaiting: _int(counts['callbacks_waiting']) ?? 0,
+      newLeads: _int(counts['new_leads']) ?? 0,
       openCall: CrmOpenCall.tryParse(json['open_call']),
       onBreak: json['on_break'] == true,
       autoDial: json['auto_dial'] == true,
+      callbacks: [
+        for (final c in (json['callbacks'] as List? ?? const []))
+          if (CrmCallback.tryParse(c) case final callback?) callback,
+      ],
+      queue: [
+        for (final q in (json['queue'] as List? ?? const []))
+          if (CrmLeadSummary.tryParse(q) case final lead?) lead,
+      ],
+      today: CrmToday.tryParse(json['today']),
+      access: CrmAccess.tryParse(json['access']),
+      level: json['level']?.toString(),
+      unallocated: _int(json['unallocated']),
     );
   }
 
@@ -473,6 +625,223 @@ class CrmHome extends Equatable {
         openCall,
         onBreak,
         autoDial,
+        newLeads,
+        callbacks,
+        queue,
+        today,
+        access,
+        level,
+        unallocated,
+      ];
+}
+
+/// One waiting callback (Pack 01 home N04/N05).
+class CrmCallback extends Equatable {
+  const CrmCallback({
+    required this.id,
+    required this.leadId,
+    required this.leadName,
+    required this.receivedAt,
+    required this.reason,
+  });
+
+  final int id, leadId;
+  final String leadName, reason;
+  final DateTime? receivedAt;
+
+  static CrmCallback? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final id = _int(value['id']);
+    final leadId = _int(value['lead_id']);
+    if (id == null || leadId == null) return null;
+    return CrmCallback(
+      id: id,
+      leadId: leadId,
+      leadName: (value['lead_name'] ?? 'Lead').toString(),
+      receivedAt: _date(value['received_at']),
+      reason: (value['reason'] ?? 'Callback waiting').toString(),
+    );
+  }
+
+  @override
+  List<Object?> get props => [id, leadId, leadName, receivedAt, reason];
+}
+
+/// The home's "Today so far" numbers (Pack 01 home N09).
+class CrmToday extends Equatable {
+  const CrmToday({
+    required this.calls,
+    required this.connected,
+    required this.avgFormSeconds,
+    required this.converted,
+  });
+
+  final int calls, connected, avgFormSeconds, converted;
+
+  static CrmToday? tryParse(Object? value) {
+    if (value is! Map) return null;
+    return CrmToday(
+      calls: _int(value['calls']) ?? 0,
+      connected: _int(value['connected']) ?? 0,
+      avgFormSeconds: _int(value['avg_form_seconds']) ?? 0,
+      converted: _int(value['converted']) ?? 0,
+    );
+  }
+
+  @override
+  List<Object?> get props => [calls, connected, avgFormSeconds, converted];
+}
+
+/// The caller's punch state on the home (Pack 01 home N07).
+class CrmAccess extends Equatable {
+  const CrmAccess({
+    required this.punchedIn,
+    required this.onShift,
+    required this.shift,
+    required this.nextAction,
+  });
+
+  final bool punchedIn, onShift;
+  final String? shift;
+  final String nextAction;
+
+  bool get needsPunch => nextAction == 'punch_in';
+
+  static CrmAccess? tryParse(Object? value) {
+    if (value is! Map) return null;
+    return CrmAccess(
+      punchedIn: value['punched_in'] == true,
+      onShift: value['on_shift'] == true,
+      shift: value['shift']?.toString(),
+      nextAction: (value['next_action'] ?? '').toString(),
+    );
+  }
+
+  @override
+  List<Object?> get props => [punchedIn, onShift, shift, nextAction];
+}
+
+/// The Add-lead live duplicate check (Pack 01 add lead).
+class CrmDuplicateCheck extends Equatable {
+  const CrmDuplicateCheck({
+    required this.exists,
+    required this.match,
+    required this.reason,
+  });
+
+  final bool exists;
+  final CrmLeadSummary? match;
+  final String? reason;
+
+  static CrmDuplicateCheck fromJson(Map<String, dynamic> json) =>
+      CrmDuplicateCheck(
+        exists: json['exists'] == true,
+        match: CrmLeadSummary.tryParse(json['match']),
+        reason: json['reason']?.toString(),
+      );
+
+  @override
+  List<Object?> get props => [exists, match, reason];
+}
+
+/// One inbound call row (Pack 01 live calls).
+class CrmInboundCall extends Equatable {
+  const CrmInboundCall({
+    required this.id,
+    required this.leadId,
+    required this.callerMasked,
+    required this.receivedAt,
+    required this.status,
+    required this.routedTo,
+    required this.routedAt,
+    required this.calledBack,
+    required this.repeatCount,
+    required this.reroutes,
+  });
+
+  final int id;
+  final int? leadId;
+  final String? callerMasked;
+  final DateTime? receivedAt, routedAt;
+  final String status;
+  final CrmUserRef? routedTo;
+  final bool calledBack;
+  final int repeatCount, reroutes;
+
+  static CrmInboundCall? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final id = _int(value['id']);
+    if (id == null) return null;
+    return CrmInboundCall(
+      id: id,
+      leadId: _int(value['lead_id']),
+      callerMasked: value['caller_masked']?.toString(),
+      receivedAt: _date(value['received_at']),
+      routedAt: _date(value['routed_at']),
+      status: (value['status'] ?? '').toString(),
+      routedTo: CrmUserRef.tryParse(value['routed_to']),
+      calledBack: value['called_back'] == true,
+      repeatCount: _int(value['repeat_count']) ?? 0,
+      reroutes: _int(value['reroutes']) ?? 0,
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+        id,
+        leadId,
+        callerMasked,
+        receivedAt,
+        routedAt,
+        status,
+        routedTo,
+        calledBack,
+        repeatCount,
+        reroutes,
+      ];
+}
+
+/// One person in the calling room (Pack 01 TL home).
+class CrmTeamPerson extends Equatable {
+  const CrmTeamPerson({
+    required this.userId,
+    required this.name,
+    required this.state,
+    required this.busySince,
+    required this.busyLeadId,
+    required this.inboundEnabled,
+    required this.lastAllottedAt,
+  });
+
+  final String userId, name, state;
+  final DateTime? busySince, lastAllottedAt;
+  final int? busyLeadId;
+  final bool inboundEnabled;
+
+  static CrmTeamPerson? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final id = value['user_id'];
+    if (id is! String || id.isEmpty) return null;
+    return CrmTeamPerson(
+      userId: id,
+      name: (value['name'] ?? 'Unknown').toString(),
+      state: (value['state'] ?? 'punched_out').toString(),
+      busySince: _date(value['busy_since']),
+      busyLeadId: _int(value['busy_lead_id']),
+      inboundEnabled: value['inbound_enabled'] != false,
+      lastAllottedAt: _date(value['last_allotted_at']),
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+        userId,
+        name,
+        state,
+        busySince,
+        busyLeadId,
+        inboundEnabled,
+        lastAllottedAt,
       ];
 }
 
@@ -486,6 +855,7 @@ class CrmLeadSummary extends Equatable {
     required this.stageName,
     required this.stageKind,
     required this.tagName,
+    required this.ownerId,
     required this.ownerName,
     required this.status,
     required this.nextFollowupAt,
@@ -503,6 +873,7 @@ class CrmLeadSummary extends Equatable {
   final String stageName;
   final CrmStageKind stageKind;
   final String? tagName;
+  final String? ownerId;
   final String? ownerName;
   final String status;
   final DateTime? nextFollowupAt;
@@ -535,6 +906,7 @@ class CrmLeadSummary extends Equatable {
       stageName: (stage['name'] ?? '').toString(),
       stageKind: CrmStageKind.parse(stage['kind']),
       tagName: tag?.name,
+      ownerId: owner?.userId,
       ownerName: owner?.name,
       status: (value['status'] ?? '').toString(),
       nextFollowupAt: _date(value['next_followup_at']),
@@ -555,6 +927,7 @@ class CrmLeadSummary extends Equatable {
         stageName,
         stageKind,
         tagName,
+        ownerId,
         ownerName,
         status,
         nextFollowupAt,
@@ -622,10 +995,16 @@ class CrmLeadDetail extends Equatable {
 }
 
 class CrmLeadPage extends Equatable {
-  const CrmLeadPage({required this.leads, required this.next});
+  const CrmLeadPage({required this.leads, required this.next, this.failure});
 
   final List<CrmLeadSummary> leads;
   final String? next;
+
+  /// A refusal the list read came back as a value instead of an exception
+  /// (a 403 `DEVICE_NOT_BOUND` on a phone HR has not bound), so the screen
+  /// shows its blocked state without the debugger stopping on a thrown
+  /// [Failure].
+  final Failure? failure;
 
   static CrmLeadPage fromJson(Map<String, dynamic> json) => CrmLeadPage(
         leads: [
@@ -636,7 +1015,7 @@ class CrmLeadPage extends Equatable {
       );
 
   @override
-  List<Object?> get props => [leads, next];
+  List<Object?> get props => [leads, next, failure];
 }
 
 class CrmTimelineEvent extends Equatable {
@@ -706,8 +1085,7 @@ class CrmTimelinePage extends Equatable {
   final List<CrmTimelineEvent> events;
   final String? next;
 
-  static CrmTimelinePage fromJson(Map<String, dynamic> json) =>
-      CrmTimelinePage(
+  static CrmTimelinePage fromJson(Map<String, dynamic> json) => CrmTimelinePage(
         events: [
           for (final e in (json['events'] as List? ?? const []))
             if (CrmTimelineEvent.tryParse(e) case final parsed?) parsed,
@@ -741,16 +1119,38 @@ class CrmStartedCall extends Equatable {
     required this.startedAt,
     required this.mode,
     required this.phone,
+    this.context,
+    this.dispositionPending = false,
   });
+
+  /// The server refused a new call because an earlier one's form is still
+  /// open (`409 DISPOSITION_PENDING`). The caller goes back to that form; this
+  /// is a value, never a thrown failure, so an expected refusal is not an
+  /// exception in the debugger either.
+  const CrmStartedCall.dispositionPending()
+      : callId = 0,
+        leadId = 0,
+        startedAt = null,
+        mode = '',
+        phone = null,
+        context = null,
+        dispositionPending = true;
 
   final int callId;
   final int leadId;
   final DateTime? startedAt;
   final String mode;
 
+  /// True for [CrmStartedCall.dispositionPending] only.
+  final bool dispositionPending;
+
   /// The number returned once by the start-call reply. It is held only until
   /// the dialer takes it and is never put into a model kept by a screen.
   final String? phone;
+
+  /// Pack 01 calling: the lead, the last saved calls, the script and the
+  /// Knowledge Base route the server sends with the start-call reply.
+  final CrmCallContext? context;
 
   static CrmStartedCall fromJson(Map<String, dynamic> json) => CrmStartedCall(
         callId: _int(json['call_id']) ?? 0,
@@ -758,10 +1158,89 @@ class CrmStartedCall extends Equatable {
         startedAt: _date(json['started_at']),
         mode: (json['mode'] ?? 'dial').toString(),
         phone: json['phone']?.toString(),
+        context: CrmCallContext.tryParse(json['context']),
       );
 
   @override
-  List<Object?> get props => [callId, leadId, startedAt, mode];
+  List<Object?> get props =>
+      [callId, leadId, startedAt, mode, context, dispositionPending];
+}
+
+/// The call-screen context from `POST /crm/leads/:id/call`.
+class CrmCallContext extends Equatable {
+  const CrmCallContext({
+    required this.lead,
+    required this.lastCall,
+    required this.recentCalls,
+    required this.knowledgeBaseRoute,
+  });
+
+  final CrmLeadDetail? lead;
+  final CrmPreviousCall? lastCall;
+  final List<CrmPreviousCall> recentCalls;
+  final String? knowledgeBaseRoute;
+
+  static CrmCallContext? tryParse(Object? value) {
+    if (value is! Map) return null;
+    return CrmCallContext(
+      lead: CrmLeadDetail.tryParse(value['lead']),
+      lastCall: CrmPreviousCall.tryParse(value['last_call']),
+      recentCalls: [
+        for (final c in (value['recent_calls'] as List? ?? const []))
+          if (CrmPreviousCall.tryParse(c) case final call?) call,
+      ],
+      knowledgeBaseRoute: value['knowledge_base_route']?.toString(),
+    );
+  }
+
+  @override
+  List<Object?> get props => [lead, lastCall, recentCalls, knowledgeBaseRoute];
+}
+
+/// One saved call in the call-screen context.
+class CrmPreviousCall extends Equatable {
+  const CrmPreviousCall({
+    required this.id,
+    required this.callId,
+    required this.byName,
+    required this.connected,
+    required this.reason,
+    required this.remark,
+    required this.script,
+    required this.at,
+  });
+
+  final int id, callId;
+  final String? byName;
+  final bool connected;
+  final String? reason, remark;
+  final Map<String, dynamic> script;
+  final DateTime? at;
+
+  static CrmPreviousCall? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final id = _int(value['id']);
+    if (id == null) return null;
+    final by = value['by'] is Map
+        ? (value['by'] as Map).cast<String, dynamic>()
+        : const <String, dynamic>{};
+    return CrmPreviousCall(
+      id: id,
+      callId: _int(value['call_id']) ?? 0,
+      byName: by['name']?.toString(),
+      connected: value['connected'] == true,
+      reason: value['reason']?.toString(),
+      remark: value['remark']?.toString(),
+      script: value['script'] is Map
+          ? (value['script'] as Map).cast<String, dynamic>()
+          : const <String, dynamic>{},
+      at: _date(value['at']),
+    );
+  }
+
+  @override
+  List<Object?> get props =>
+      [id, callId, byName, connected, reason, remark, script, at];
 }
 
 class CrmDisposeResult extends Equatable {
@@ -828,7 +1307,8 @@ class CrmFollowup extends Equatable {
   }
 
   @override
-  List<Object?> get props => [leadId, name, phoneMasked, at, overdue, stage, tag];
+  List<Object?> get props =>
+      [leadId, name, phoneMasked, at, overdue, stage, tag];
 }
 
 class CrmAddLeadResult extends Equatable {
@@ -912,6 +1392,38 @@ class CrmWaTemplate extends Equatable {
   List<Object?> get props => [id, name, language, purpose, approved, preview];
 }
 
+/// The course catalog for the disposition form (team_app #160). The public
+/// `GET /courses` rows carry a price; only their names leave this class, so a
+/// screen can never show or store the price.
+abstract final class CrmCourses {
+  /// Used only when `GET /courses` cannot be read. Names from the Scheduler
+  /// course catalog, the courses the sales team most often calls about; no
+  /// prices.
+  static const fallback = <String>[
+    'AutoCAD Mechanical',
+    'CATIA',
+    'CNC',
+    'Revit Architecture',
+    'SolidWorks',
+    'VMC',
+  ];
+
+  /// The trimmed, de-duplicated, sorted `name` values of the endpoint's rows.
+  static List<String> namesFrom(Object? body) {
+    if (body is! List) throw const FormatException('Expected a course list.');
+    final names = <String>{};
+    for (final row in body) {
+      if (row is! Map) continue;
+      final name = row['name'];
+      if (name is! String) continue;
+      final trimmed = name.trim();
+      if (trimmed.isNotEmpty) names.add(trimmed);
+    }
+    final sorted = names.toList()..sort();
+    return sorted;
+  }
+}
+
 /// The disposition form's answers, and the rules the server enforces. Kept
 /// out of the widget so the rules are tested without a phone.
 class CrmDispositionDraft extends Equatable {
@@ -945,6 +1457,7 @@ class CrmDispositionDraft extends Equatable {
     bool? connected,
     int? stageId,
     int? tagId,
+    bool clearTag = false,
     String? remark,
     String? education,
     String? workExperience,
@@ -958,7 +1471,7 @@ class CrmDispositionDraft extends Equatable {
       CrmDispositionDraft(
         connected: connected ?? this.connected,
         stageId: stageId ?? this.stageId,
-        tagId: tagId ?? this.tagId,
+        tagId: clearTag ? null : (tagId ?? this.tagId),
         remark: remark ?? this.remark,
         education: education ?? this.education,
         workExperience: workExperience ?? this.workExperience,
@@ -1013,8 +1526,7 @@ class CrmDispositionDraft extends Equatable {
             if (coursePackage.trim().isNotEmpty)
               'course_package': coursePackage.trim(),
           },
-        if (nextFollowupAt != null)
-          'next_followup_at': _iso(nextFollowupAt!),
+        if (nextFollowupAt != null) 'next_followup_at': _iso(nextFollowupAt!),
       };
     }
     return {
@@ -1043,6 +1555,150 @@ class CrmDispositionDraft extends Equatable {
       ];
 }
 
+/// A Heading 1 or Heading 2 of the Sales Knowledge Base (contract 0.32.0,
+/// `KnowledgeBase.sections`). [id] is the anchor in the cleaned HTML, [code]
+/// its numbering (`A`, `C1`) when it has one, [parent] the Heading 2's Heading
+/// 1 code, and [hash] the section's words' fingerprint.
+class CrmKnowledgeSection extends Equatable {
+  const CrmKnowledgeSection({
+    required this.id,
+    required this.title,
+    required this.level,
+    required this.code,
+    required this.parent,
+    required this.hash,
+  });
+
+  final String id;
+  final String title;
+  final int level;
+  final String? code;
+  final String? parent;
+  final String? hash;
+
+  static CrmKnowledgeSection? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final id = value['id'];
+    final title = value['title'];
+    final level = _int(value['level']);
+    if (id is! String || id.isEmpty || title is! String) return null;
+    if (level != 1 && level != 2) return null;
+    return CrmKnowledgeSection(
+      id: id,
+      title: title,
+      level: level!,
+      code: value['code'] is String ? value['code'] as String : null,
+      parent: value['parent'] is String ? value['parent'] as String : null,
+      hash: value['hash'] is String ? value['hash'] as String : null,
+    );
+  }
+
+  @override
+  List<Object?> get props => [id, title, level, code, parent, hash];
+}
+
+/// The Sales Knowledge Base, view only (contract 0.32.0, `KnowledgeBase`).
+/// The HTML is already cleaned by the server: headings, paragraphs, lists,
+/// tables, bold, italic, underline and line breaks, with no Doc link. It is
+/// kept in memory by the panel only; nothing writes it to disk.
+class CrmKnowledgeBase extends Equatable {
+  const CrmKnowledgeBase({
+    required this.configured,
+    required this.docName,
+    required this.html,
+    required this.sections,
+    required this.docModifiedAt,
+    required this.fetchedAt,
+    required this.source,
+    this.reason,
+  });
+
+  final bool configured;
+  final String? docName;
+  final String? html;
+  final List<CrmKnowledgeSection> sections;
+  final DateTime? docModifiedAt;
+  final DateTime? fetchedAt;
+
+  /// `live`, `last_good`, or null while not set up.
+  final String? source;
+
+  /// Why Google could not be read; only in the refresh reply.
+  final String? reason;
+
+  bool get isSavedCopy => source == 'last_good';
+
+  static CrmKnowledgeBase? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final configured = value['configured'];
+    if (configured is! bool) return null;
+    final source = value['source'];
+    if (source != null && source != 'live' && source != 'last_good') {
+      return null;
+    }
+    return CrmKnowledgeBase(
+      configured: configured,
+      docName: value['doc_name'] is String ? value['doc_name'] as String : null,
+      html: value['html'] is String ? value['html'] as String : null,
+      sections: [
+        for (final section in (value['sections'] as List? ?? const []))
+          if (CrmKnowledgeSection.tryParse(section) case final parsed?) parsed,
+      ],
+      docModifiedAt: _date(value['doc_modified_at']),
+      fetchedAt: _date(value['fetched_at']),
+      source: source as String?,
+      reason: value['reason'] is String ? value['reason'] as String : null,
+    );
+  }
+
+  @override
+  List<Object?> get props => [
+        configured,
+        docName,
+        html,
+        sections,
+        docModifiedAt,
+        fetchedAt,
+        source,
+        reason,
+      ];
+}
+
+/// How a Knowledge Base read ended, so the panel can tell a `304` (keep the
+/// copy it holds), the switch off (`404`, hide the entry) and the quiz lock
+/// from a real failure without reading a HTTP status itself.
+enum CrmKnowledgeBaseOutcome {
+  ok,
+  notModified,
+  notFound,
+  quizInProgress,
+  unavailable,
+  failed,
+}
+
+class CrmKnowledgeBaseResult extends Equatable {
+  const CrmKnowledgeBaseResult(
+    this.outcome, {
+    this.data,
+    this.etag,
+    this.message,
+  });
+
+  final CrmKnowledgeBaseOutcome outcome;
+
+  /// The copy on [CrmKnowledgeBaseOutcome.ok]; null on a `304`.
+  final CrmKnowledgeBase? data;
+
+  /// The weak `ETag` the reply carried, when it carried one.
+  final String? etag;
+
+  /// A failure's staff-readable message, when the read failed.
+  final String? message;
+
+  @override
+  List<Object?> get props => [outcome, data, etag, message];
+}
+
 int? _int(Object? value) => switch (value) {
       int i => i,
       num n => n.toInt(),
@@ -1056,3 +1712,32 @@ DateTime? _date(Object? value) {
 }
 
 String _iso(DateTime value) => value.toUtc().toIso8601String();
+
+/// One saved filter (Pack 01 filters N02/N12).
+class CrmSavedFilter extends Equatable {
+  const CrmSavedFilter({
+    required this.id,
+    required this.name,
+    required this.filters,
+  });
+
+  final int id;
+  final String name;
+  final Map<String, dynamic> filters;
+
+  static CrmSavedFilter? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final id = _int(value['id']);
+    if (id == null) return null;
+    return CrmSavedFilter(
+      id: id,
+      name: (value['name'] ?? '').toString(),
+      filters: value['filters'] is Map
+          ? (value['filters'] as Map).cast<String, dynamic>()
+          : const <String, dynamic>{},
+    );
+  }
+
+  @override
+  List<Object?> get props => [id, name, filters];
+}

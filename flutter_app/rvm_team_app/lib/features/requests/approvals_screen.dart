@@ -12,6 +12,7 @@ import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
+import '../../widgets/team_refresh.dart';
 import 'bloc/approvals_bloc.dart';
 
 /// D1/H6: the approvals Inbox — a manager's own reports, or HR-wide. Backend: `/api/ess/approvals`.
@@ -28,75 +29,48 @@ class ApprovalsScreen extends StatelessWidget {
   }
 }
 
+/// team.approvals as a template pass (kit team.approvals): the dark app bar
+/// with Refresh; the subtitle, the My Requests / Team Approvals switch, the
+/// status filters and the sync counts in the white work area, then the
+/// decisions as cards. Each pending card offers Reject (the crimson
+/// outline) and Approve (the dark pill): with several pending cards a fade
+/// on each would repeat the screen's one main action, so the fade stays for
+/// a screen with a single main action (build plan rule 1).
 class _ApprovalsView extends StatelessWidget {
   const _ApprovalsView();
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    return Scaffold(
-      backgroundColor: p.canvas,
-      body: Column(
-        children: [
-          BlocBuilder<ApprovalsBloc, ApprovalsState>(
-            buildWhen: (a, b) => a.inbox?.total != b.inbox?.total,
-            builder: (context, state) {
-              final total = state.inbox?.total;
-              return TeamPageHeader(
-                title: 'Approvals',
-                titleTrailing: total == null || total == 0
-                    ? null
-                    : TeamPill(
-                        label: '$total Pending',
-                        tone: TeamPillTone.onDark,
-                        dense: true),
-                subtitle: const Text('Review and decide team requests'),
-                actions: [
-                  TeamHeaderAction(
-                    icon: Icons.refresh_rounded,
-                    tooltip: 'Refresh',
-                    onPressed: () => context
-                        .read<ApprovalsBloc>()
-                        .add(const ApprovalsRefreshed()),
-                  ),
-                ],
-                footer: TeamSegmentedTabs(
-                  labels: const ['My Requests', 'Team Approvals'],
-                  selectedIndex: 1,
-                  onDark: true,
-                  onChanged: (i) {
-                    if (i != 0) return;
-                    // Opened from a push (`go`), there is nothing to pop back to.
-                    context.canPop() ? context.pop() : context.go('/requests');
-                  },
-                ),
-              );
-            },
-          ),
-          Expanded(
-            child: BlocConsumer<ApprovalsBloc, ApprovalsState>(
-              listenWhen: (a, b) =>
-                  a.decidedNonce != b.decidedNonce ||
-                  a.actionFailure != b.actionFailure,
-              listener: (context, state) {
-                final msg = state.actionFailure?.message;
-                if (msg != null) {
-                  ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(SnackBar(content: Text(msg)));
-                } else if (state.decidedNonce > 0) {
-                  ScaffoldMessenger.of(context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(SnackBar(
-                        content: Text(state.lastOutcome == 'advanced'
-                            ? 'Approved and sent on to the 2nd approver.'
-                            : 'Decision saved.')));
-                }
-              },
-              builder: (context, state) => _body(context, state),
-            ),
-          ),
-        ],
+    return TeamScaffold(
+      title: 'Approvals',
+      actions: [
+        TeamHeaderAction(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Refresh',
+          onPressed: () =>
+              context.read<ApprovalsBloc>().add(const ApprovalsRefreshed()),
+        ),
+      ],
+      body: BlocConsumer<ApprovalsBloc, ApprovalsState>(
+        listenWhen: (a, b) =>
+            a.decidedNonce != b.decidedNonce ||
+            a.actionFailure != b.actionFailure,
+        listener: (context, state) {
+          final msg = state.actionFailure?.message;
+          if (msg != null) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(SnackBar(content: Text(msg)));
+          } else if (state.decidedNonce > 0) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(SnackBar(
+                  content: Text(state.lastOutcome == 'advanced'
+                      ? 'Approved and sent on to the 2nd approver.'
+                      : 'Decision saved.')));
+          }
+        },
+        builder: (context, state) => _body(context, state),
       ),
     );
   }
@@ -105,7 +79,7 @@ class _ApprovalsView extends StatelessWidget {
     final p = context.palette;
     if (state.status == LoadStatus.initial ||
         (state.status == LoadStatus.loading && state.inbox == null)) {
-      return const AppLoading();
+      return const AppLoading(label: 'Loading approvals');
     }
     if (state.status == LoadStatus.failure && state.inbox == null) {
       return AppError(
@@ -115,118 +89,89 @@ class _ApprovalsView extends StatelessWidget {
       );
     }
     final inbox = state.inbox;
-    return Column(
-      children: [
-        if (state.partialFailure != null)
-          Padding(
-            padding:
-                const EdgeInsets.fromLTRB(RvmSpacing.md, 12, RvmSpacing.md, 0),
-            child: TeamNotice(
+    final bloc = context.read<ApprovalsBloc>();
+    return RefreshIndicator(
+      onRefresh: () => teamRefresh(bloc,
+          reload: () => bloc.add(const ApprovalsRefreshed()),
+          answered: (s) => s.status != LoadStatus.loading),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(RvmSpacing.s5),
+        children: [
+          Text('Review and decide team requests',
+              style: RvmType.bodySm.copyWith(color: p.textMuted)),
+          const SizedBox(height: RvmSpacing.s3),
+          TeamSegmentedTabs(
+            labels: const ['My Requests', 'Team Approvals'],
+            selectedIndex: 1,
+            onChanged: (i) {
+              if (i != 0) return;
+              // Opened from a push (`go`), there is nothing to pop back to.
+              context.canPop() ? context.pop() : context.go('/requests');
+            },
+          ),
+          if (state.partialFailure != null) ...[
+            const SizedBox(height: RvmSpacing.s3),
+            TeamNotice(
               icon: Icons.cloud_off_rounded,
               tone: TeamPillTone.danger,
               text:
                   'Some approvals could not load: ${state.partialFailure!.message}',
             ),
+          ],
+          const SizedBox(height: RvmSpacing.s3),
+          _FilterRow(
+            selected: state.filter,
+            inbox: inbox,
+            // Issue #11: the ESS now fences a manager's status query to their
+            // own reports, so every approver may see approved/rejected/all.
+            showAllStatuses: true,
+            onSelected: (f) => bloc.add(ApprovalsFiltered(f)),
           ),
-        const SizedBox(height: 12),
-        _FilterRow(
-          selected: state.filter,
-          inbox: inbox,
-          // Issue #11: the ESS now fences a manager's status query to their
-          // own reports, so every approver may see approved/rejected/all.
-          showAllStatuses: true,
-          onSelected: (f) =>
-              context.read<ApprovalsBloc>().add(ApprovalsFiltered(f)),
-        ),
-        if (inbox != null)
-          Padding(
-            padding:
-                const EdgeInsets.fromLTRB(RvmSpacing.md, 14, RvmSpacing.md, 4),
-            child: Row(
-              children: [
-                _SyncStat(
-                    label: 'ATTENDANCE',
-                    value: '${inbox.attendance} REGULARIZATION'),
-                const SizedBox(width: 18),
-                _SyncStat(label: 'LEAVE', value: '${inbox.leave} REQUEST'),
-                const Spacer(),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text('SYNCED',
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            fontSize: 8,
-                            letterSpacing: 0.6,
-                            color: p.subtle)),
-                    Text('JUST NOW',
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            fontSize: 8,
-                            letterSpacing: 0.6,
-                            color: p.subtle)),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        Expanded(
-          child: inbox == null || inbox.requests.isEmpty
-              ? const AppEmpty(
-                  icon: Icons.task_alt, message: 'Nothing to decide here.')
-              : RefreshIndicator(
-                  color: p.primary,
-                  onRefresh: () async => context
-                      .read<ApprovalsBloc>()
-                      .add(const ApprovalsRefreshed()),
-                  child: ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(RvmSpacing.md,
-                        RvmSpacing.sm, RvmSpacing.md, RvmSpacing.lg),
-                    itemCount: inbox.requests.length,
-                    separatorBuilder: (_, __) => const SizedBox(height: 10),
-                    itemBuilder: (context, i) =>
-                        _ApprovalCard(request: inbox.requests[i]),
-                  ),
-                ),
-        ),
-      ],
+          if (inbox != null) ...[
+            const SizedBox(height: RvmSpacing.s3),
+            _SyncCounts(inbox: inbox),
+          ],
+          const SizedBox(height: RvmSpacing.md),
+          if (inbox == null || inbox.requests.isEmpty)
+            const AppEmpty(
+                icon: Icons.task_alt, message: 'Nothing to decide here.')
+          else
+            for (final request in inbox.requests) ...[
+              _ApprovalCard(request: request),
+              const SizedBox(height: RvmSpacing.s3),
+            ],
+        ],
+      ),
     );
   }
 }
 
-class _SyncStat extends StatelessWidget {
-  const _SyncStat({required this.label, required this.value});
-  final String label;
-  final String value;
+class _SyncCounts extends StatelessWidget {
+  const _SyncCounts({required this.inbox});
+  final ApprovalInbox inbox;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          margin: const EdgeInsets.only(top: 3),
-          width: 4,
-          height: 4,
-          decoration: BoxDecoration(
-              color: p.subtle, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 4),
-        Column(
+    Widget count(String label, String value) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
             Text(label,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    fontSize: 7.5,
-                    letterSpacing: 0.7,
-                    color: p.subtle)),
+                style: RvmType.caption
+                    .copyWith(color: p.textMuted, letterSpacing: 0.4)),
             Text(value,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    fontSize: 8,
-                    letterSpacing: 0.4,
-                    color: p.muted,
-                    fontWeight: FontWeight.w600)),
+                style: RvmType.caption.copyWith(
+                    color: p.text, fontWeight: FontWeight.w700)),
           ],
-        ),
+        );
+    return Wrap(
+      spacing: RvmSpacing.md,
+      runSpacing: RvmSpacing.sm,
+      children: [
+        count('ATTENDANCE', '${inbox.attendance} REGULARIZATION'),
+        count('LEAVE', '${inbox.leave} REQUEST'),
       ],
     );
   }
@@ -272,12 +217,11 @@ class _FilterRow extends StatelessWidget {
     ];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: RvmSpacing.md),
       child: Row(
         children: [
           for (final item in items)
             Padding(
-              padding: const EdgeInsets.only(right: 8),
+              padding: const EdgeInsets.only(right: RvmSpacing.sm),
               child: _FilterPill(
                 label: item.$2,
                 count: item.$3,
@@ -302,41 +246,43 @@ class _FilterPill extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
+  /// `.chip{height:var(--size-control-sm)}`.
+  static const height = 36.0;
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Material(
-      color: selected ? p.cardElevated : p.card,
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(999),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-                color: selected
-                    ? p.primary.withValues(alpha: 0.30)
-                    : p.line),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (selected) ...[
-                Icon(Icons.check_rounded,
-                    size: 12, color: p.primary),
-                const SizedBox(width: 4),
-              ],
-              Text(
-                count == null ? label : '$label ($count)',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      fontSize: 11,
-                      color: selected ? p.primary : p.muted,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    ),
+    final shape = StadiumBorder(
+        side: BorderSide(color: selected ? p.inverse : p.border));
+    final words = count == null ? label : '$label ($count)';
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: selected ? p.inverse : p.bg,
+        shape: shape,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: shape,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: height),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  horizontal: RvmSpacing.s3, vertical: RvmSpacing.sm),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (selected) ...[
+                    Icon(Icons.check_rounded,
+                        size: 14, color: p.onInverse),
+                    const SizedBox(width: RvmSpacing.xs),
+                  ],
+                  Text(words,
+                      style: RvmType.buttonSm
+                          .copyWith(color: selected ? p.onInverse : p.text)),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -427,90 +373,46 @@ class _ApprovalCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TeamAvatar(
-                  name: employee.toUpperCase(),
-                  size: 36,
-                  background: p.sand,
-                  foreground: p.muted),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(employee,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontSize: 12.5, fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 1),
-                    Text(
-                      [
-                        if (request.employee?.employeeCode != null)
-                          request.employee!.employeeCode!,
-                        if (isLeave) 'Leave' else 'Attendance'
-                      ].join(' • '),
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(fontSize: 9.5, color: p.muted),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 6),
-              TeamPill(label: date, tone: TeamPillTone.neutral, dense: true),
-            ],
+          // The person and the date: under the words, so a long name or a
+          // pill never squeezes the other out at text x3 (the kit's drawn
+          // approvals row carries no avatar).
+          TeamFitText(employee,
+              style: RvmType.body
+                  .copyWith(fontWeight: FontWeight.w700, color: p.text)),
+          const SizedBox(height: 2),
+          TeamFitText(
+            [
+              if (request.employee?.employeeCode != null)
+                request.employee!.employeeCode!,
+              if (isLeave) 'Leave' else 'Attendance'
+            ].join(' • '),
+            style: RvmType.bodySm.copyWith(color: p.textMuted),
           ),
-          const SizedBox(height: 10),
-          Row(
+          const SizedBox(height: RvmSpacing.sm),
+          Wrap(
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFCF0E8),
-                  borderRadius: BorderRadius.circular(RvmRadii.xs),
-                  border: Border.all(color: const Color(0xFFF5DECE)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(typeChip.$1, size: 11, color: p.primary),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(typeChip.$2,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.labelSmall?.copyWith(
-                                    fontSize: 9.5,
-                                    color: p.primary,
-                                    fontWeight: FontWeight.w600,
-                                  )),
-                    ),
-                  ],
-                ),
+              TeamPill(label: date, tone: TeamPillTone.neutral, dense: true),
+              TeamPill(
+                label: typeChip.$2,
+                icon: typeChip.$1,
+                tone: TeamPillTone.neutral,
               ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(category,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(fontSize: 9.5, color: p.subtle)),
-              ),
+              if (category.isNotEmpty)
+                Text(category,
+                    style: RvmType.bodySm.copyWith(color: p.textMuted)),
             ],
           ),
           if (request.isSchedulerLeave &&
               (request.waitingLabel != null ||
                   request.lateNotice ||
                   _leaveStageLabel != null)) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: RvmSpacing.sm),
             Wrap(
-              spacing: 6,
-              runSpacing: 6,
+              spacing: RvmSpacing.xs,
+              runSpacing: RvmSpacing.xs,
               children: [
                 if (request.waitingLabel != null)
                   TeamPill(
@@ -533,7 +435,7 @@ class _ApprovalCard extends StatelessWidget {
             ),
           ] else if (!request.isSchedulerLeave &&
               request.requiresFinalApproval) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: RvmSpacing.sm),
             TeamPill(
                 label: request.stage == 'final'
                     ? 'Super Admin final approval'
@@ -546,122 +448,75 @@ class _ApprovalCard extends StatelessWidget {
                 dense: true),
           ],
           if (request.routingNoteLabel != null) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: RvmSpacing.sm),
             Text(request.routingNoteLabel!,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(fontSize: 10, color: p.muted)),
+                style: RvmType.bodySm.copyWith(color: p.textMuted)),
           ],
           if (request.coverageLabel != null) ...[
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                Icon(Icons.swap_horiz_rounded,
-                    size: 13, color: p.muted),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text('Coverage: ${request.coverageLabel}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            fontSize: 10.5,
-                            color: p.muted,
-                            fontWeight: FontWeight.w600,
-                          )),
-                ),
-              ],
-            ),
+            const SizedBox(height: RvmSpacing.sm),
+            Text('Coverage: ${request.coverageLabel}',
+                style: RvmType.bodySm.copyWith(
+                    color: p.textMuted, fontWeight: FontWeight.w600)),
           ],
           if (request.managerRemark != null &&
               request.managerRemark!.trim().isNotEmpty) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: RvmSpacing.sm),
             Text(
                 request.isSchedulerLeave
                     ? '1st approver’s remark: ${request.managerRemark!.trim()}'
                     : 'Admin Manager’s remark: ${request.managerRemark!.trim()}',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      fontSize: 10.5,
-                      color: p.secondary,
-                      fontWeight: FontWeight.w600,
-                    )),
+                style: RvmType.bodySm.copyWith(
+                    color: p.text, fontWeight: FontWeight.w600)),
           ],
-          const SizedBox(height: 8),
+          const SizedBox(height: RvmSpacing.sm),
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.all(11),
+            padding: const EdgeInsets.all(RvmSpacing.s3),
             decoration: BoxDecoration(
-              color: p.cardElevated,
-              borderRadius: BorderRadius.circular(RvmRadii.sm),
+              color: p.surface2,
+              borderRadius: BorderRadius.circular(RvmRadius.md),
             ),
             child: Text('“${request.reason.trim()}”',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      fontSize: 10.5,
-                      fontStyle: FontStyle.italic,
-                      height: 1.5,
-                      color: p.muted,
-                    )),
+                style: RvmType.bodySm.copyWith(
+                    fontStyle: FontStyle.italic, color: p.textMuted)),
           ),
           if (request.decisionNote != null &&
               request.decisionNote!.trim().isNotEmpty) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: RvmSpacing.sm),
             Text('Final remark: ${request.decisionNote!.trim()}',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      fontSize: 10.5,
-                      height: 1.45,
-                      color: p.secondary,
-                      fontWeight: FontWeight.w600,
-                    )),
+                style: RvmType.bodySm.copyWith(
+                    color: p.text, fontWeight: FontWeight.w600)),
           ],
-          const SizedBox(height: 8),
-          Row(
+          if (contextLine != null) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            Text(contextLine,
+                style: RvmType.caption.copyWith(color: p.textMuted)),
+          ],
+          const SizedBox(height: RvmSpacing.xs),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.xs,
             children: [
-              if (contextLine != null)
-                Flexible(
-                  child: Text(contextLine,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(fontSize: 9, color: p.muted)),
+              if (request.isSchedulerLeave)
+                TeamTextButton(
+                  label: 'Who else is off',
+                  icon: Icons.arrow_forward_rounded,
+                  size: TeamButtonSize.sm,
+                  onPressed: () => _showWhosOff(context),
                 ),
-              const Spacer(),
-              if (request.isSchedulerLeave) ...[
-                GestureDetector(
-                  onTap: () => _showWhosOff(context),
-                  child: Text('Who else is off',
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                            fontSize: 9.5,
-                            color: p.primary,
-                            fontWeight: FontWeight.w600,
-                          )),
-                ),
-                const SizedBox(width: 12),
-              ],
-              GestureDetector(
-                onTap: () => _showChain(context),
-                child: Row(
-                  children: [
-                    Text('Approval chain',
-                        style:
-                            Theme.of(context).textTheme.labelMedium?.copyWith(
-                                  fontSize: 9.5,
-                                  color: p.primary,
-                                  fontWeight: FontWeight.w600,
-                                )),
-                    const SizedBox(width: 2),
-                    Icon(Icons.arrow_forward_rounded,
-                        size: 11, color: p.primary),
-                  ],
-                ),
+              TeamTextButton(
+                label: 'Approval chain',
+                icon: Icons.arrow_forward_rounded,
+                size: TeamButtonSize.sm,
+                onPressed: () => _showChain(context),
               ),
             ],
           ),
           if (request.status == 'pending') ...[
-            const SizedBox(height: 8),
-            const Divider(height: 1),
-            const SizedBox(height: 10),
+            const SizedBox(height: RvmSpacing.sm),
+            Divider(height: 1, color: p.border),
+            const SizedBox(height: RvmSpacing.s3),
             // Switched off on 12 Nov 2026 (#44): a pending one can only be
             // rejected; the server refuses an approval anyway.
             if (ownLeave) ...[
@@ -672,74 +527,64 @@ class _ApprovalCard extends StatelessWidget {
                     'This is your own leave. Nobody approves their own leave, so another approver decides it.',
               ),
             ] else ...[
-            if (request.isSwitchedOffType) ...[
-              const TeamNotice(
-                icon: Icons.block_rounded,
-                tone: TeamPillTone.warning,
-                text:
-                    'Excuse-late and short leave requests are switched off. Reject this one with a short note.',
-              ),
-              const SizedBox(height: 10),
-            ],
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => _reject(context),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(40),
-                      foregroundColor: p.ink,
-                    ),
-                    child: const Text('Reject',
-                        style: TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w600)),
-                  ),
+              if (request.isSwitchedOffType) ...[
+                const TeamNotice(
+                  icon: Icons.block_rounded,
+                  tone: TeamPillTone.warning,
+                  text:
+                      'Excuse-late and short leave requests are switched off. Reject this one with a short note.',
                 ),
-                if (!request.isSwitchedOffType) ...[
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () => _approve(context),
-                      style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(40)),
-                      child: Text(_approveLabel,
-                          style: const TextStyle(
-                              fontSize: 12, fontWeight: FontWeight.w600)),
+                const SizedBox(height: RvmSpacing.s3),
+                TeamDangerOutlineButton(
+                  label: 'Reject',
+                  size: TeamButtonSize.md,
+                  block: true,
+                  onPressed: () => _reject(context),
+                ),
+              ] else
+                TeamButtonPair(
+                  labels: [
+                    (label: 'Reject', icon: null),
+                    (label: _approveLabel, icon: null),
+                  ],
+                  size: TeamButtonSize.md,
+                  builder: (paired) => [
+                    TeamDangerOutlineButton(
+                      label: 'Reject',
+                      size: TeamButtonSize.md,
+                      onPressed: () => _reject(context),
                     ),
-                  ),
-                ],
-              ],
-            ),
+                    TeamDarkButton(
+                      label: _approveLabel,
+                      size: TeamButtonSize.md,
+                      horizontalPadding:
+                          paired ? teamButtonPairedPadding : null,
+                      onPressed: () => _approve(context),
+                    ),
+                  ],
+                ),
             ],
           ] else
             Align(
               alignment: Alignment.centerRight,
               child: Wrap(
-                spacing: 4,
+                spacing: RvmSpacing.xs,
                 children: [
                   if (request.status == 'approved' && canCancel)
-                    TextButton(
+                    TeamTextButton(
+                      label: 'Cancel (HR)',
+                      size: TeamButtonSize.sm,
                       onPressed: () => _cancel(context),
-                      style: TextButton.styleFrom(
-                          minimumSize: const Size(0, 30),
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          foregroundColor: p.muted),
-                      child: const Text('Cancel (HR)',
-                          style: TextStyle(fontSize: 10.5)),
                     ),
                   // Archive is an ESS action; Scheduler leave has none.
                   if (!request.isSchedulerLeave)
-                  TextButton(
-                    onPressed: () => context.read<ApprovalsBloc>().add(
-                        ApprovalArchived(
-                            family: request.family, id: request.id)),
-                    style: TextButton.styleFrom(
-                        minimumSize: const Size(0, 30),
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        foregroundColor: p.muted),
-                    child:
-                        const Text('Archive', style: TextStyle(fontSize: 10.5)),
-                  ),
+                    TeamTextButton(
+                      label: 'Archive',
+                      size: TeamButtonSize.sm,
+                      onPressed: () => context.read<ApprovalsBloc>().add(
+                          ApprovalArchived(
+                              family: request.family, id: request.id)),
+                    ),
                 ],
               ),
             ),
@@ -788,7 +633,7 @@ class _ApprovalCard extends StatelessWidget {
   /// approver team (`/leave/whos-off`, #43).
   Future<void> _showWhosOff(BuildContext context) {
     final p = context.palette;
-    return showModalBottomSheet<void>(
+    return showTeamSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -799,51 +644,59 @@ class _ApprovalCard extends StatelessWidget {
           child: FutureBuilder<LeaveWhosOff>(
             future: getIt<LeaveRepository>().whosOff(request.id),
             builder: (context, snap) {
-              final text = Theme.of(context).textTheme;
               Widget body;
               if (snap.connectionState != ConnectionState.done) {
                 body = const Padding(
-                    padding: EdgeInsets.all(24), child: AppLoading());
+                    padding: EdgeInsets.all(RvmSpacing.lg),
+                    child: AppLoading(label: 'Loading who else is off'));
               } else if (snap.hasError) {
                 final error = snap.error;
                 body = Padding(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(RvmSpacing.md),
                   child: Text(
                       error is Failure
                           ? error.message
                           : 'Could not load who else is off.',
-                      style: text.bodySmall),
+                      style: RvmType.bodySm.copyWith(color: p.textMuted)),
                 );
               } else {
                 final off = snap.data?.off ?? const <LeaveOffEntry>[];
                 body = off.isEmpty
                     ? Padding(
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(RvmSpacing.md),
                         child: Text('Nobody else is off on these dates.',
-                            style: text.bodySmall),
+                            style:
+                                RvmType.bodySm.copyWith(color: p.textMuted)),
                       )
-                    : ListView(
-                        shrinkWrap: true,
-                        children: [
+                    : SingleChildScrollView(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                              RvmSpacing.md, 0, RvmSpacing.md, RvmSpacing.md),
+                          child: TeamListCard(rows: [
                           for (final o in off)
-                            ListTile(
-                              dense: true,
-                              leading: Icon(Icons.event_busy_rounded,
-                                  size: 18, color: p.muted),
-                              title: Text(o.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis),
-                              subtitle: Text(o.dateLabel),
-                              trailing: TeamPill(
-                                  label: o.status == 'approved'
-                                      ? 'Approved'
-                                      : 'Pending',
-                                  tone: o.status == 'approved'
-                                      ? TeamPillTone.success
-                                      : TeamPillTone.warning,
-                                  dense: true),
+                            TeamListRow(
+                              title: o.name,
+                              subtitleWidget: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  TeamFitText(o.dateLabel,
+                                      style: RvmType.bodySm
+                                          .copyWith(color: p.textMuted)),
+                                  const SizedBox(height: RvmSpacing.xs),
+                                  TeamPill(
+                                      label: o.status == 'approved'
+                                          ? 'Approved'
+                                          : 'Pending',
+                                      tone: o.status == 'approved'
+                                          ? TeamPillTone.success
+                                          : TeamPillTone.warning,
+                                      dense: true),
+                                ],
+                              ),
                             ),
-                        ],
+                          ]),
+                        ),
                       );
               }
               return Column(
@@ -851,9 +704,13 @@ class _ApprovalCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: Text('Who else is off · ${request.dateLabel}',
-                        style: text.titleSmall),
+                    padding: const EdgeInsets.fromLTRB(
+                        RvmSpacing.md, 0, RvmSpacing.md, RvmSpacing.sm),
+                    child: TeamSheetHeader(
+                      title: 'Who else is off · ${request.dateLabel}',
+                      icon: Icons.event_busy_rounded,
+                      onClose: () => Navigator.of(sheetContext).pop(),
+                    ),
                   ),
                   Flexible(child: body),
                 ],
@@ -880,7 +737,7 @@ class _ApprovalCard extends StatelessWidget {
       ] else
         ('Approver', last),
     ];
-    showDialog<void>(
+    showTeamDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Approval chain'),
@@ -926,7 +783,7 @@ class _ApprovalCard extends StatelessWidget {
       final chain = await getIt<EssRepository>()
           .approvalChain(request.family, request.id);
       if (!context.mounted) return;
-      showDialog<void>(
+      showTeamDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('Approval chain'),
@@ -976,28 +833,16 @@ class _ApprovalCard extends StatelessWidget {
   }
 
   Future<void> _cancel(BuildContext context) async {
-    final controller = TextEditingController();
-    final reason = await showDialog<String>(
+    final reason = await showTeamDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Cancel this approved request'),
-        content: TextField(
-            controller: controller,
-            minLines: 2,
-            maxLines: 3,
-            // The Scheduler takes 3 to 200 characters for a leave (#43).
-            maxLength: request.isSchedulerLeave ? 200 : null,
-            decoration: const InputDecoration(
-                hintText: 'Reason (at least 3 characters)')),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Back')),
-          FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, controller.text.trim()),
-              child: const Text('Cancel request')),
-        ],
+      builder: (_) => _ReasonDialog(
+        title: 'Cancel this approved request',
+        hintText: 'Reason (at least 3 characters)',
+        cancelLabel: 'Back',
+        confirmLabel: 'Cancel request',
+        destructive: true,
+        // The Scheduler takes 3 to 200 characters for a leave (#43).
+        maxLength: request.isSchedulerLeave ? 200 : null,
       ),
     );
     if (reason == null || reason.length < 3 || !context.mounted) return;
@@ -1039,11 +884,10 @@ class _ApprovalCard extends StatelessWidget {
       return;
     }
 
-    final controller = TextEditingController();
-    final note = await showDialog<String>(
+    final note = await showTeamDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(request.isSchedulerLeave
+      builder: (_) => _NoteDialog(
+        title: request.isSchedulerLeave
             ? (request.approvalSendsOn
                 ? 'Approve and send on'
                 : 'Approve this leave')
@@ -1051,37 +895,22 @@ class _ApprovalCard extends StatelessWidget {
                 ? 'Approve and send to Super Admin'
                 : _finalStage
                     ? 'Super Admin final approval'
-                    : 'Approve this request'),
-        content: TextField(
-            controller: controller,
-            minLines: 2,
-            maxLines: 4,
-            maxLength: 1000,
-            decoration: InputDecoration(
-                labelText: request.isSchedulerLeave
-                    ? 'Your remark (optional)'
-                    : _managerStage
-                        ? 'Admin Manager’s remark (optional)'
-                        : _finalStage
-                            ? 'Super Admin final remark (optional)'
-                            : 'Remark (optional)',
-                alignLabelWithHint: true,
-                hintText: 'Anything the employee should know')),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Back')),
-          FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, controller.text.trim()),
-              child: Text(request.isSchedulerLeave
-                  ? _approveLabel
-                  : _managerStage
-                      ? 'Send to Super Admin'
-                      : _finalStage
-                          ? 'Approve leave'
-                          : 'Approve')),
-        ],
+                    : 'Approve this request',
+        labelText: request.isSchedulerLeave
+            ? 'Your remark (optional)'
+            : _managerStage
+                ? 'Admin Manager’s remark (optional)'
+                : _finalStage
+                    ? 'Super Admin final remark (optional)'
+                    : 'Remark (optional)',
+        hintText: 'Anything the employee should know',
+        confirmLabel: request.isSchedulerLeave
+            ? _approveLabel
+            : _managerStage
+                ? 'Send to Super Admin'
+                : _finalStage
+                    ? 'Approve leave'
+                    : 'Approve',
       ),
     );
     if (note == null || !context.mounted) return;
@@ -1095,7 +924,6 @@ class _ApprovalCard extends StatelessWidget {
   /// The 1st approver's coverage choice for a teaching leave. The substitute
   /// list comes from the request's own branch (Scheduler `/leave/faculty`).
   Future<_CoverageChoice?> _askCoverage(BuildContext context) async {
-    final p = context.palette;
     List<LeaveFacultyOption> faculty;
     try {
       faculty = request.isSchedulerLeave
@@ -1118,110 +946,28 @@ class _ApprovalCard extends StatelessWidget {
       return null;
     }
 
-    final timing = TextEditingController();
-    final remark = TextEditingController();
-    String selectedId = faculty.first.id;
-    String? error;
-    return showDialog<_CoverageChoice>(
+    return showTeamDialog<_CoverageChoice>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setState) => AlertDialog(
-          title: const Text('Coverage for teaching leave'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: selectedId,
-                  decoration:
-                      const InputDecoration(labelText: 'Substitute faculty'),
-                  items: [
-                    for (final f in faculty)
-                      DropdownMenuItem(value: f.id, child: Text(f.name)),
-                  ],
-                  onChanged: (value) =>
-                      setState(() => selectedId = value ?? selectedId),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: timing,
-                  decoration: const InputDecoration(
-                      labelText: 'Class timing',
-                      hintText: 'For example, 10:00–11:30'),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: remark,
-                  minLines: 2,
-                  maxLines: 3,
-                  maxLength: 1000,
-                  decoration: InputDecoration(
-                      labelText: request.isSchedulerLeave
-                          ? 'Your remark (optional)'
-                          : 'Admin Manager’s remark (optional)',
-                      alignLabelWithHint: true),
-                ),
-                if (error != null)
-                  Text(error!,
-                      style: TextStyle(
-                          color: p.danger, fontSize: 12)),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Back')),
-            FilledButton(
-              onPressed: () {
-                final value = timing.text.trim();
-                if (value.isEmpty) {
-                  setState(() => error = 'Give the class timing.');
-                  return;
-                }
-                if (value.length > 200) {
-                  setState(() => error = 'Keep the timing under 200 characters.');
-                  return;
-                }
-                Navigator.pop(
-                    dialogContext,
-                    _CoverageChoice(
-                        facultyId: selectedId,
-                        timing: value,
-                        note: remark.text.trim()));
-              },
-              child: Text(request.isSchedulerLeave
-                  ? _approveLabel
-                  : 'Send to Super Admin'),
-            ),
-          ],
-        ),
+      builder: (_) => _CoverageDialog(
+        faculty: faculty,
+        initialId: faculty.first.id,
+        remarkLabel: request.isSchedulerLeave
+            ? 'Your remark (optional)'
+            : 'Admin Manager’s remark (optional)',
+        confirmLabel:
+            request.isSchedulerLeave ? _approveLabel : 'Send to Super Admin',
       ),
     );
   }
 
   Future<void> _reject(BuildContext context) async {
-    final controller = TextEditingController();
-    final note = await showDialog<String>(
+    final note = await showTeamDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Reason to reject'),
-        content: TextField(
-            controller: controller,
-            minLines: 2,
-            maxLines: 4,
-            decoration:
-                const InputDecoration(hintText: 'At least 3 characters')),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, controller.text.trim()),
-              child: const Text('Reject')),
-        ],
+      builder: (_) => _ReasonDialog(
+        title: 'Reason to reject',
+        hintText: 'At least 3 characters',
+        confirmLabel: 'Reject',
+        destructive: true,
       ),
     );
     if (note == null || !context.mounted) return;
@@ -1237,6 +983,7 @@ class _ApprovalCard extends StatelessWidget {
         decision: 'reject',
         note: note));
   }
+
 }
 
 
@@ -1247,4 +994,218 @@ class _CoverageChoice {
   final String facultyId;
   final String timing;
   final String note;
+}
+
+/// A reason asked for in a dialog ("Reason to reject", "Cancel this approved
+/// request"). It owns its field's controller and lets it go only once the
+/// dialog is gone: a controller made beside `showTeamDialog` used to be
+/// disposed as soon as the dialog answered, while its closing transition
+/// still drew the field (the pattern fixed for the CRM lead in 6dfeda0).
+class _ReasonDialog extends StatefulWidget {
+  const _ReasonDialog({
+    required this.title,
+    required this.hintText,
+    required this.confirmLabel,
+    this.cancelLabel = 'Cancel',
+    this.destructive = false,
+    this.maxLength,
+  });
+
+  final String title;
+  final String hintText;
+  final String confirmLabel;
+  final String cancelLabel;
+  final bool destructive;
+  final int? maxLength;
+
+  @override
+  State<_ReasonDialog> createState() => _ReasonDialogState();
+}
+
+class _ReasonDialogState extends State<_ReasonDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
+        title: TeamFitText(widget.title),
+        content: TextField(
+          controller: _controller,
+          minLines: 2,
+          maxLines: 4,
+          maxLength: widget.maxLength,
+          decoration: InputDecoration(hintText: widget.hintText),
+        ),
+        actions: [
+          TeamDialogActions(
+            cancelLabel: widget.cancelLabel,
+            confirmLabel: widget.confirmLabel,
+            destructive: widget.destructive,
+            onConfirm: () =>
+                Navigator.of(context).pop(_controller.text.trim()),
+          ),
+        ],
+      );
+}
+
+/// The optional remark an approver leaves on a decision. It owns its field's
+/// controller (see [_ReasonDialog]).
+class _NoteDialog extends StatefulWidget {
+  const _NoteDialog({
+    required this.title,
+    required this.labelText,
+    required this.hintText,
+    required this.confirmLabel,
+  });
+
+  final String title;
+  final String labelText;
+  final String hintText;
+  final String confirmLabel;
+
+  @override
+  State<_NoteDialog> createState() => _NoteDialogState();
+}
+
+class _NoteDialogState extends State<_NoteDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
+        title: TeamFitText(widget.title),
+        content: TextField(
+          controller: _controller,
+          minLines: 2,
+          maxLines: 4,
+          maxLength: 1000,
+          decoration: InputDecoration(
+            labelText: widget.labelText,
+            alignLabelWithHint: true,
+            hintText: widget.hintText,
+          ),
+        ),
+        actions: [
+          TeamDialogActions(
+            cancelLabel: 'Back',
+            confirmLabel: widget.confirmLabel,
+            onConfirm: () =>
+                Navigator.of(context).pop(_controller.text.trim()),
+          ),
+        ],
+      );
+}
+
+/// The 1st approver's cover for a teaching leave: who substitutes, when the
+/// class runs, and an optional remark. It owns both fields' controllers and
+/// the chosen faculty (see [_ReasonDialog]).
+class _CoverageDialog extends StatefulWidget {
+  const _CoverageDialog({
+    required this.faculty,
+    required this.initialId,
+    required this.remarkLabel,
+    required this.confirmLabel,
+  });
+
+  final List<LeaveFacultyOption> faculty;
+  final String initialId;
+  final String remarkLabel;
+  final String confirmLabel;
+
+  @override
+  State<_CoverageDialog> createState() => _CoverageDialogState();
+}
+
+class _CoverageDialogState extends State<_CoverageDialog> {
+  final _timing = TextEditingController();
+  final _remark = TextEditingController();
+  late String _selectedId = widget.initialId;
+  String? _error;
+
+  @override
+  void dispose() {
+    _timing.dispose();
+    _remark.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = _timing.text.trim();
+    if (value.isEmpty) {
+      setState(() => _error = 'Give the class timing.');
+      return;
+    }
+    if (value.length > 200) {
+      setState(() => _error = 'Keep the timing under 200 characters.');
+      return;
+    }
+    Navigator.of(context).pop(_CoverageChoice(
+      facultyId: _selectedId,
+      timing: value,
+      note: _remark.text.trim(),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return AlertDialog(
+      scrollable: true,
+      title: const TeamFitText('Coverage for teaching leave'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DropdownButtonFormField<String>(
+            initialValue: _selectedId,
+            decoration: const InputDecoration(labelText: 'Substitute faculty'),
+            items: [
+              for (final f in widget.faculty)
+                DropdownMenuItem(value: f.id, child: Text(f.name)),
+            ],
+            onChanged: (value) =>
+                setState(() => _selectedId = value ?? _selectedId),
+          ),
+          const SizedBox(height: RvmSpacing.s3),
+          TextField(
+            controller: _timing,
+            decoration: const InputDecoration(
+                labelText: 'Class timing',
+                hintText: 'For example, 10:00–11:30'),
+          ),
+          const SizedBox(height: RvmSpacing.s3),
+          TextField(
+            controller: _remark,
+            minLines: 2,
+            maxLines: 3,
+            maxLength: 1000,
+            decoration: InputDecoration(
+                labelText: widget.remarkLabel, alignLabelWithHint: true),
+          ),
+          if (_error != null)
+            Text(_error!,
+                style: RvmType.caption.copyWith(color: p.danger)),
+        ],
+      ),
+      actions: [
+        TeamDialogActions(
+          cancelLabel: 'Back',
+          confirmLabel: widget.confirmLabel,
+          onConfirm: _submit,
+        ),
+      ],
+    );
+  }
 }

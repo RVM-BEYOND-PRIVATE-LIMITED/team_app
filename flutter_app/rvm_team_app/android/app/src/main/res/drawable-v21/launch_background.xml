@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Modify this file to customize your launch splash screen -->
+<!-- The launch screen before Flutter draws: the rvm-ds@1 shell
+     (@color/launch_background, core_ui RvmBrand.plate), the colour of the
+     app's own splash, so the two read as one screen (team_app #156). -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@color/launch_background" />
 

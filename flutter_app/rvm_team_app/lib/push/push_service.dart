@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:core_network/core_network.dart' show Redact;
+import 'package:core_ui/core_ui.dart' show RvmBrand;
 import 'package:dio/dio.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -37,7 +38,8 @@ const urgentChannelName = 'Team RVM urgent';
 const urgentChannelDescription = 'Time-critical alerts, with their own sound';
 const urgentSoundResource = 'team_rvm_urgent';
 
-/// The quiz lane (#152): its own channel with sound.
+/// The quiz lane (#152): its own channel with sound, so a quiz is not lost
+/// among the ordinary alert noise.
 const salesQuizChannelId = 'team_rvm_sales_quiz';
 const salesQuizChannelName = 'Sales quiz';
 const salesQuizChannelDescription = 'The sales quiz of the day, with sound';
@@ -396,13 +398,31 @@ bool isSalesQuiz(Map<String, dynamic> data) {
 String? quizRouteFor(Map<String, dynamic> data) =>
     isSalesQuiz(data) ? '/crm/quiz' : null;
 
+/// The six Sales performance notice kinds (team_app #159). They are checked
+/// before the CRM category switch, the way the sales quiz is, because a queue
+/// row may carry the general `crm_alert` category: the kind decides.
+const crmScheduleKinds = {
+  'crm_one_on_one_scheduled',
+  'crm_one_on_one_changed',
+  'crm_one_on_one_reminder',
+  'crm_training_invite',
+  'crm_training_changed',
+  'crm_training_reminder',
+};
+
+@visibleForTesting
+String? crmScheduleRouteFor(Map<String, dynamic> data) =>
+    crmScheduleKinds.contains(_text(data['kind'])) ? '/crm/training' : null;
+
 String _routeFrom(Map<String, dynamic> data) {
   for (final key in const ['route', 'link', 'url', 'deep_link', 'screen']) {
     final route = _inAppRoute(_text(data[key]));
     if (route != null) return route;
   }
   return quizRouteFor(data) ??
+      crmScheduleRouteFor(data) ??
       crmRouteFor(data) ??
+      securityRouteFor(data) ??
       requestRouteFor(data) ??
       '/notifications';
 }
@@ -429,9 +449,22 @@ String? notificationRowRoute(String category, Map<String, dynamic> data) {
   final withCategory = {'category': category, ...data};
   final route = _inAppRoute(_text(data['route'])) ??
       quizRouteFor(withCategory) ??
+      crmScheduleRouteFor(withCategory) ??
       crmRouteFor(withCategory) ??
+      securityRouteFor(withCategory) ??
       requestRouteFor(withCategory);
   return route == '/notifications' ? null : route;
+}
+
+/// A team-security alert (team_app #147): the Scheduler's `team_access_alert`
+/// push and inbox row carries `kind` and `alert`. A new phone opens the phone
+/// queue; every other alert kind opens the security-alert list.
+@visibleForTesting
+String? securityRouteFor(Map<String, dynamic> data) {
+  if (_text(data['kind']) != 'team_access_alert') return null;
+  return _text(data['alert']) == 'new_phone'
+      ? '/security/phones'
+      : '/security/alerts';
 }
 
 /// A CRM notification's screen (team_app #51, item 14). The CRM's queue rows
@@ -519,8 +552,11 @@ Future<void> _showNotification(
           : null,
       importance: Importance.max,
       priority: Priority.high,
+      // The small icon is the logo's white silhouette; Android tints it with
+      // the brand's notification accent (core_ui RvmBrand, the same value
+      // as res/values/colors.xml `notification_color`).
       icon: 'ic_notification',
-      color: const Color(0xFF35120C),
+      color: RvmBrand.notificationTint,
       largeIcon: largeIcon,
       styleInformation: style,
       visibility: NotificationVisibility.public,

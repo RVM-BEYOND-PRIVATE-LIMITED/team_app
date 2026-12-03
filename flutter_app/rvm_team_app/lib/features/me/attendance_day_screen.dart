@@ -6,10 +6,17 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../domain/attendance_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_kit.dart';
 import 'bloc/attendance_day_bloc.dart';
 
 /// B1: today, from the server's clock — status, timings and HR's remark — plus
 /// B14: report a location the phone refused to punch with.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 24; kit
+/// team.attendance_day): the dark app bar with Refresh (C01), then the day
+/// card, the status rows, the notes, the attendance log and the outline
+/// "Report a location problem" (C02). The screen has no main action, so no
+/// orange fade; the log's spinner is the kit's skeleton.
 class AttendanceDayScreen extends StatelessWidget {
   const AttendanceDayScreen({super.key});
 
@@ -28,19 +35,17 @@ class _AttendanceDayView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('My day'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: () => context
-                .read<AttendanceDayBloc>()
-                .add(const AttendanceDayRefreshed()),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
+    return TeamScaffold(
+      title: 'My day',
+      actions: [
+        IconButton(
+          tooltip: 'Refresh',
+          onPressed: () => context
+              .read<AttendanceDayBloc>()
+              .add(const AttendanceDayRefreshed()),
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
       body: BlocConsumer<AttendanceDayBloc, AttendanceDayState>(
         listenWhen: (a, b) =>
             a.reportedNonce != b.reportedNonce ||
@@ -61,7 +66,9 @@ class _AttendanceDayView extends StatelessWidget {
           switch (state.status) {
             case LoadStatus.initial:
             case LoadStatus.loading:
-              if (state.day == null) return const AppLoading();
+              if (state.day == null) {
+                return const AppLoading(label: 'Loading your day');
+              }
               return _body(context, state);
             case LoadStatus.failure:
               if (state.day == null) {
@@ -85,28 +92,34 @@ class _AttendanceDayView extends StatelessWidget {
   Widget _body(BuildContext context, AttendanceDayState state) {
     final day = state.day;
     final stored = day?.day;
+    final p = context.palette;
     return ListView(
-      padding: const EdgeInsets.all(RvmSpacing.md),
+      padding: const EdgeInsets.all(RvmSpacing.s5),
       children: [
         _TodayHeader(date: day?.date, serverNow: day?.serverNow),
         const SizedBox(height: RvmSpacing.md),
-        Card(
+        TeamCard(
           child: Column(
             children: [
-              _Row(label: 'Status', value: _statusLabel(stored?.status)),
-              const Divider(height: 1),
-              _Row(label: 'First in', value: _time(context, stored?.firstIn)),
-              const Divider(height: 1),
-              _Row(label: 'Last out', value: _time(context, stored?.lastOut)),
-              const Divider(height: 1),
-              _Row(label: 'Worked', value: _minutes(stored?.workedMinutes)),
+              TeamInfoRow(label: 'Status', value: _statusLabel(stored?.status)),
+              _RowDivider(),
+              TeamInfoRow(
+                  label: 'First in', value: _time(context, stored?.firstIn)),
+              _RowDivider(),
+              TeamInfoRow(
+                  label: 'Last out', value: _time(context, stored?.lastOut)),
+              _RowDivider(),
+              TeamInfoRow(
+                  label: 'Worked', value: _minutes(stored?.workedMinutes)),
               if ((stored?.lateMinutes ?? 0) > 0) ...[
-                const Divider(height: 1),
-                _Row(label: 'Late by', value: _minutes(stored?.lateMinutes)),
+                _RowDivider(),
+                TeamInfoRow(
+                    label: 'Late by', value: _minutes(stored?.lateMinutes)),
               ],
               if (stored?.leaveType != null) ...[
-                const Divider(height: 1),
-                _Row(label: 'Leave', value: stored!.leaveType!.toUpperCase()),
+                _RowDivider(),
+                TeamInfoRow(
+                    label: 'Leave', value: stored!.leaveType!.toUpperCase()),
               ],
             ],
           ),
@@ -126,15 +139,15 @@ class _AttendanceDayView extends StatelessWidget {
               body: day.myRemarks.map((r) => r.remarks).join('\n')),
         ],
         const SizedBox(height: RvmSpacing.lg),
-        Text('Attendance log', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 4),
-        Text('This month and last month',
-            style: Theme.of(context).textTheme.bodySmall),
+        const TeamSectionHeader(
+          title: 'Attendance log',
+          caption: 'This month and last month',
+        ),
         const SizedBox(height: RvmSpacing.sm),
         if (state.logsLoading)
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            padding: EdgeInsets.symmetric(vertical: RvmSpacing.sm),
+            child: AppLoading(label: 'Loading the attendance log'),
           )
         else ...[
           if (state.logFailure != null)
@@ -142,10 +155,7 @@ class _AttendanceDayView extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
               child: Text(
                 state.logFailure!.message,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: Theme.of(context).colorScheme.error),
+                style: RvmType.caption.copyWith(color: p.danger),
               ),
             ),
           _MonthLog(
@@ -163,17 +173,17 @@ class _AttendanceDayView extends StatelessWidget {
           ),
         ],
         const SizedBox(height: RvmSpacing.lg),
-        OutlinedButton.icon(
+        TeamOutlineButton(
+          label: state.reporting ? 'Reporting…' : 'Report a location problem',
+          icon: Icons.my_location_outlined,
+          block: true,
           onPressed: state.reporting ? null : () => _report(context),
-          icon: const Icon(Icons.my_location_outlined),
-          label: Text(
-              state.reporting ? 'Reporting…' : 'Report a location problem'),
         ),
         const SizedBox(height: RvmSpacing.sm),
         Text(
           'Use this when the phone refuses to punch because the location looks mocked. '
           'HR sees the report.',
-          style: Theme.of(context).textTheme.bodySmall,
+          style: RvmType.caption.copyWith(color: p.textMuted),
         ),
       ],
     );
@@ -181,19 +191,18 @@ class _AttendanceDayView extends StatelessWidget {
 
   Future<void> _report(BuildContext context) async {
     final bloc = context.read<AttendanceDayBloc>();
-    final ok = await showDialog<bool>(
+    final ok = await showTeamDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Report a location problem'),
         content: const Text(
             'Send HR a report that the location was refused on this phone?'),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Report')),
+          TeamDialogActions(
+            confirmLabel: 'Report',
+            onConfirm: () => Navigator.pop(ctx, true),
+            onCancel: () => Navigator.pop(ctx, false),
+          ),
         ],
       ),
     );
@@ -223,6 +232,15 @@ class _AttendanceDayView extends StatelessWidget {
   }
 }
 
+/// The kit card's 1 px line between rows.
+class _RowDivider extends StatelessWidget {
+  const _RowDivider();
+
+  @override
+  Widget build(BuildContext context) =>
+      Divider(height: 1, color: context.palette.border);
+}
+
 class _TodayHeader extends StatelessWidget {
   const _TodayHeader({this.date, this.serverNow});
   final String? date;
@@ -231,42 +249,26 @@ class _TodayHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(RvmSpacing.md),
-      decoration: BoxDecoration(
-        color: p.secondary.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(RvmRadii.md),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return TeamCard(
+      child: Row(
         children: [
-          Text(date ?? 'Today', style: Theme.of(context).textTheme.titleLarge),
-          if (serverNow != null)
-            Text(
-                'Server time ${TimeOfDay.fromDateTime(serverNow!.toLocal()).format(context)}',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: scheme.onSurfaceVariant)),
+          TeamIconBadge(icon: Icons.today_outlined, color: p.text),
+          const SizedBox(width: RvmSpacing.s3),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(date ?? 'Today',
+                    style: RvmType.h3.copyWith(color: p.text)),
+                if (serverNow != null)
+                  Text(
+                      'Server time ${TimeOfDay.fromDateTime(serverNow!.toLocal()).format(context)}',
+                      style: RvmType.bodySm.copyWith(color: p.textMuted)),
+              ],
+            ),
+          ),
         ],
       ),
-    );
-  }
-}
-
-class _Row extends StatelessWidget {
-  const _Row({required this.label, required this.value});
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      dense: true,
-      title: Text(label),
-      trailing: Text(value, style: Theme.of(context).textTheme.bodyLarge),
     );
   }
 }
@@ -278,17 +280,15 @@ class _NoteCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(RvmSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.labelLarge),
-            const SizedBox(height: 4),
-            Text(body),
-          ],
-        ),
+    final p = context.palette;
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: RvmType.label.copyWith(color: p.textMuted)),
+          const SizedBox(height: RvmSpacing.xs),
+          Text(body, style: RvmType.body.copyWith(color: p.text)),
+        ],
       ),
     );
   }
@@ -337,11 +337,11 @@ String _logStatus(String status, String? leaveType) => switch (status) {
       _ => status.replaceAll('_', ' '),
     };
 
-int _logTone(String status) {
-  if (status == 'present') return 0;
-  if (status == 'absent') return 1;
-  if (status == 'half_day' || status == 'leave') return 2;
-  return 3;
+TeamPillTone _logTone(String status) {
+  if (status == 'present') return TeamPillTone.success;
+  if (status == 'absent') return TeamPillTone.danger;
+  if (status == 'half_day' || status == 'leave') return TeamPillTone.warning;
+  return TeamPillTone.neutral;
 }
 
 class _MonthLog extends StatelessWidget {
@@ -357,32 +357,36 @@ class _MonthLog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final days = [...?attendance?.days]..sort((a, b) => b.day.compareTo(a.day));
     final present = days.where((d) => d.status == 'present').length;
     final absent = days.where((d) => d.status == 'absent').length;
     final leave =
         days.where((d) => d.status == 'leave' || d.status == 'half_day').length;
 
-    return Card(
-      clipBehavior: Clip.antiAlias,
+    return TeamCard(
+      padding: EdgeInsets.zero,
       child: ExpansionTile(
         initiallyExpanded: initiallyExpanded,
+        shape: const Border(),
+        collapsedShape: const Border(),
         tilePadding: const EdgeInsets.symmetric(horizontal: RvmSpacing.md),
         childrenPadding: const EdgeInsets.fromLTRB(
             RvmSpacing.md, 0, RvmSpacing.md, RvmSpacing.sm),
         title: Text(_monthLabel(month),
-            style: Theme.of(context)
-                .textTheme
-                .titleSmall
-                ?.copyWith(fontWeight: FontWeight.w700)),
+            style: RvmType.body
+                .copyWith(fontWeight: FontWeight.w700, color: p.text)),
         subtitle: days.isEmpty
-            ? const Text('No attendance recorded yet')
-            : Text('$present present · $absent absent · $leave leave'),
+            ? Text('No attendance recorded yet',
+                style: RvmType.bodySm.copyWith(color: p.textMuted))
+            : Text('$present present · $absent absent · $leave leave',
+                style: RvmType.bodySm.copyWith(color: p.textMuted)),
         children: [
           if (days.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text('No days recorded for this month.'),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text('No days recorded for this month.',
+                  style: RvmType.bodySm.copyWith(color: p.textMuted)),
             )
           else
             for (final day in days) _LogDay(day: day),
@@ -399,12 +403,7 @@ class _LogDay extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final color = switch (_logTone(day.status)) {
-      0 => p.success,
-      1 => p.danger,
-      2 => p.warning,
-      _ => p.muted,
-    };
+    final tone = _logTone(day.status);
     final parsed = DateTime.tryParse(day.day);
     final times = [
       if (day.firstIn != null)
@@ -414,55 +413,50 @@ class _LogDay extends StatelessWidget {
     ].join(' · ');
     final worked = _minutes(day.workedMinutes);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 38,
-            height: 38,
+            width: 40,
+            height: 40,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(RvmRadii.sm),
+              color: p.surface2,
+              borderRadius: BorderRadius.circular(RvmRadius.md),
             ),
             child: Text(
               parsed == null ? '—' : '${parsed.day}',
-              style: Theme.of(context)
-                  .textTheme
-                  .titleSmall
-                  ?.copyWith(color: color, fontWeight: FontWeight.w800),
+              style: RvmType.body
+                  .copyWith(color: p.text, fontWeight: FontWeight.w800),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: RvmSpacing.s3),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(_dayLabel(day.day),
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: p.ink)),
-                    ),
-                    Text(_logStatus(day.status, day.leaveType),
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelSmall
-                            ?.copyWith(color: color)),
-                  ],
-                ),
+                Text(_dayLabel(day.day),
+                    style: RvmType.bodySm
+                        .copyWith(fontWeight: FontWeight.w600, color: p.text)),
                 const SizedBox(height: 2),
-                Text(
-                  [
-                    if (times.isNotEmpty) times,
-                    if (worked != '—') 'Worked $worked'
-                  ].join(' · '),
-                  style: Theme.of(context).textTheme.labelSmall,
+                Wrap(
+                  spacing: RvmSpacing.sm,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (times.isNotEmpty)
+                      Text(times,
+                          style: RvmType.caption.copyWith(color: p.textMuted)),
+                    if (worked != '—')
+                      Text('Worked $worked',
+                          style: RvmType.caption.copyWith(color: p.textMuted)),
+                    TeamPill(
+                      label: _logStatus(day.status, day.leaveType),
+                      tone: tone,
+                      dense: true,
+                    ),
+                  ],
                 ),
               ],
             ),

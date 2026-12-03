@@ -6,6 +6,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
 import 'bloc/sessions_bloc.dart';
 
 /// A3: the phones this account is still signed in on ("sign out everywhere",
@@ -22,23 +24,26 @@ class SessionsScreen extends StatelessWidget {
   }
 }
 
+/// team.sessions as a template pass (kit team.sessions): the dark app bar
+/// with Refresh, then each kept sign-in as a kit card (the device, when it
+/// was last used and when it expires; "Current" as the good-news pill), the
+/// others with the crimson outline "Sign out" under their words. No main
+/// action, so no fade.
 class _SessionsView extends StatelessWidget {
   const _SessionsView();
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Signed-in devices'),
-        actions: [
-          IconButton(
-            tooltip: 'Refresh',
-            onPressed: () =>
-                context.read<SessionsBloc>().add(const SessionsRefreshed()),
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
+    return TeamScaffold(
+      title: 'Signed-in devices',
+      actions: [
+        TeamHeaderAction(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Refresh',
+          onPressed: () =>
+              context.read<SessionsBloc>().add(const SessionsRefreshed()),
+        ),
+      ],
       body: BlocConsumer<SessionsBloc, SessionsState>(
         listenWhen: (a, b) => a.endFailure != b.endFailure,
         listener: (context, state) {
@@ -53,20 +58,10 @@ class _SessionsView extends StatelessWidget {
           switch (state.status) {
             case LoadStatus.initial:
             case LoadStatus.loading:
-              if (state.sessions.isEmpty) return const AppLoading();
-              return ListView.separated(
-                padding: const EdgeInsets.all(RvmSpacing.md),
-                itemCount: state.sessions.length,
-                separatorBuilder: (_, __) =>
-                    const SizedBox(height: RvmSpacing.sm),
-                itemBuilder: (context, i) => _SessionCard(
-                  session: state.sessions[i],
-                  ending: state.endingId == state.sessions[i].id,
-                  onEnd: () => context
-                      .read<SessionsBloc>()
-                      .add(SessionEndRequested(state.sessions[i].id)),
-                ),
-              );
+              if (state.sessions.isEmpty) {
+                return const AppLoading(label: 'Loading your sign-ins');
+              }
+              return _list(context, state);
             case LoadStatus.failure:
               if (state.sessions.isEmpty) {
                 return AppError(
@@ -77,43 +72,34 @@ class _SessionsView extends StatelessWidget {
                       .add(const SessionsRefreshed()),
                 );
               }
-              return ListView.separated(
-                padding: const EdgeInsets.all(RvmSpacing.md),
-                itemCount: state.sessions.length,
-                separatorBuilder: (_, __) =>
-                    const SizedBox(height: RvmSpacing.sm),
-                itemBuilder: (context, i) => _SessionCard(
-                  session: state.sessions[i],
-                  ending: state.endingId == state.sessions[i].id,
-                  onEnd: () => context
-                      .read<SessionsBloc>()
-                      .add(SessionEndRequested(state.sessions[i].id)),
-                ),
-              );
+              return _list(context, state);
             case LoadStatus.empty:
               return const AppEmpty(
                   icon: Icons.devices_other_outlined,
                   message: 'No kept sign-ins.');
             case LoadStatus.success:
-              return ListView.separated(
-                padding: const EdgeInsets.all(RvmSpacing.md),
-                itemCount: state.sessions.length,
-                separatorBuilder: (_, __) =>
-                    const SizedBox(height: RvmSpacing.sm),
-                itemBuilder: (context, i) {
-                  final s = state.sessions[i];
-                  return _SessionCard(
-                    session: s,
-                    ending: state.endingId == s.id,
-                    onEnd: () => context
-                        .read<SessionsBloc>()
-                        .add(SessionEndRequested(s.id)),
-                  );
-                },
-              );
+              return _list(context, state);
           }
         },
       ),
+    );
+  }
+
+  Widget _list(BuildContext context, SessionsState state) {
+    return ListView(
+      padding: const EdgeInsets.all(RvmSpacing.s5),
+      children: [
+        for (final s in state.sessions) ...[
+          _SessionCard(
+            session: s,
+            ending: state.endingId == s.id,
+            onEnd: () => context
+                .read<SessionsBloc>()
+                .add(SessionEndRequested(s.id)),
+          ),
+          const SizedBox(height: RvmSpacing.s3),
+        ],
+      ],
     );
   }
 }
@@ -128,36 +114,51 @@ class _SessionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final scheme = Theme.of(context).colorScheme;
-    return Card(
-      child: ListTile(
-        leading: Icon(
-            session.current ? Icons.smartphone : Icons.devices_other_outlined),
-        title: Text(session.deviceLabel?.isNotEmpty == true
-            ? session.deviceLabel!
-            : 'Unknown device'),
-        subtitle: Text([
-          if (session.current) 'This phone',
-          if (session.lastUsedAt != null)
-            'Last used ${MaterialLocalizations.of(context).formatMediumDate(session.lastUsedAt!.toLocal())}',
-          if (session.expiresAt != null)
-            'Expires ${MaterialLocalizations.of(context).formatMediumDate(session.expiresAt!.toLocal())}',
-        ].join(' · ')),
-        trailing: session.current
-            ? Chip(
-                label: const Text('Current'),
-                backgroundColor: p.success.withValues(alpha: 0.14),
-                side: BorderSide(color: scheme.outlineVariant),
-              )
-            : TextButton(
+    final subtitle = [
+      if (session.current) 'This phone',
+      if (session.lastUsedAt != null)
+        'Last used ${MaterialLocalizations.of(context).formatMediumDate(session.lastUsedAt!.toLocal())}',
+      if (session.expiresAt != null)
+        'Expires ${MaterialLocalizations.of(context).formatMediumDate(session.expiresAt!.toLocal())}',
+    ].join(' · ');
+    return TeamCard(
+      tight: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TeamListRow(
+            title: session.deviceLabel?.isNotEmpty == true
+                ? session.deviceLabel!
+                : 'Unknown device',
+            subtitleWidget: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (subtitle.isNotEmpty)
+                  TeamFitText(subtitle,
+                      style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                if (session.current) ...[
+                  const SizedBox(height: RvmSpacing.xs),
+                  const TeamPill(
+                      label: 'Current', tone: TeamPillTone.success),
+                ],
+              ],
+            ),
+          ),
+          if (!session.current) ...[
+            const SizedBox(height: RvmSpacing.xs),
+            Padding(
+              padding: const EdgeInsets.only(bottom: RvmSpacing.xs),
+              child: TeamDangerOutlineButton(
+                label: 'Sign out',
+                size: TeamButtonSize.lg,
+                block: true,
+                busy: ending,
                 onPressed: ending ? null : onEnd,
-                child: ending
-                    ? const SizedBox(
-                        height: 16,
-                        width: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('Sign out'),
               ),
+            ),
+          ],
+        ],
       ),
     );
   }

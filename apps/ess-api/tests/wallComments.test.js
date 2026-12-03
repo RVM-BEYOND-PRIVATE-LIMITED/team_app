@@ -31,6 +31,7 @@ describe('POST /api/ess/wall/posts/{id}/comments', () => {
     expect(res.status).toBe(201);
     expect(res.body.comment).toMatchObject({ post_id: W.POST_ID(1), parent_id: null, body: 'Great work.', mine: true, reply_count: 0, replies: [] });
     expect(res.body.comment.author).toMatchObject({ id: people.hr.employee.id });
+    expect(res.body.comment.author.photo_url).toContain('storage.test');
     expect(db.tables.hr_ess_wall_posts[0].comment_count).toBe(1);
   });
 

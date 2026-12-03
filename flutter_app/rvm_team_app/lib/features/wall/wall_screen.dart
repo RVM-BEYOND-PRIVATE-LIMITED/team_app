@@ -12,12 +12,24 @@ import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
+import '../../widgets/team_refresh.dart';
 import 'bloc/wall_bloc.dart';
 import 'create_post_sheet.dart';
 import 'praise_sheet.dart';
 import 'wall_widgets.dart';
 
 /// Phase 2A: the Wall — feed, celebrations, announcements, praise, polls and reactions.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 21; kit team.wall, 21
+/// controls): the tab's collapsing shell header with the logo, Wall desk,
+/// Settings and Refresh (C01-C12), then the white work area (20 round, 16
+/// between blocks): a refresh that failed as the warning notice, the
+/// celebrations (C15, C16), up to three announcements (C17, C18) and the
+/// posts as kit cards (C19). "Praise someone" is the screen's one fade
+/// (C20) and "Post" the outline pill (C21), floating at the bottom as
+/// before. The loading blocks, the error with Retry (C14), the Wall being
+/// set up (C13, Try again as the outline pill) and the quiet Wall are the
+/// kit states. A pull waits for the answer.
 class WallScreen extends StatelessWidget {
   const WallScreen({super.key});
 
@@ -65,7 +77,7 @@ class _WallView extends StatelessWidget {
                 builder: (context) => TeamHeaderAction(
                   icon: Icons.tune_rounded,
                   tooltip: 'Settings',
-                  onPressed: () => showModalBottomSheet<void>(
+                  onPressed: () => showTeamSheet<void>(
                     context: context,
                     showDragHandle: true,
                     builder: (_) => const _WallSettingsSheet(),
@@ -81,40 +93,31 @@ class _WallView extends StatelessWidget {
                 ),
               ),
             ];
-        return Scaffold(
-          body: NestedScrollView(
-            headerSliverBuilder: (context, innerBoxIsScrolled) => [
-              TeamCollapsingHeader(
-                contentHeight: 116,
-                title: 'Wall',
-                actions: headerActions(),
-                expanded: TeamPageHeader(
+        return PhotoLinkRefresher(
+          onRefresh: () => context.read<WallBloc>().add(const WallRefreshed()),
+          child: Scaffold(
+            body: NestedScrollView(
+              headerSliverBuilder: (context, innerBoxIsScrolled) => [
+                TeamCollapsingHeader(
+                  // The logo and the actions sit on their own row above the
+                  // title (they leave the title too little room beside
+                  // it): 143 high at text x1 on every phone width.
+                  contentHeight: 143,
                   title: 'Wall',
-                  subtitle:
-                      const Text('Company feed, praise and announcements'),
-                  actions: [const TeamBrandMark(), ...headerActions()],
+                  actions: headerActions(),
+                  expanded: TeamPageHeader(
+                    title: 'Wall',
+                    subtitle: const TeamFitText(
+                        'Company feed, praise and announcements'),
+                    actions: [const TeamBrandMark(), ...headerActions()],
+                  ),
                 ),
-              ),
-            ],
-            body: _body(context, state),
-          ),
-          floatingActionButton: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FloatingActionButton.small(
-                heroTag: 'praise',
-                onPressed: () => showPraiseSheet(context),
-                tooltip: 'Praise someone',
-                child: const Icon(Icons.emoji_events_outlined),
-              ),
-              const SizedBox(height: 8),
-              FloatingActionButton.extended(
-                heroTag: 'post',
-                onPressed: () => showCreatePostSheet(context),
-                icon: const Icon(Icons.edit_outlined),
-                label: const Text('Post'),
-              ),
-            ],
+              ],
+              body: _body(context, state),
+            ),
+            // C20, C21: the kit's primary-lg and outline-lg, floating as
+            // the old buttons did so they stay in reach down the feed.
+            floatingActionButton: const _WallActions(),
           ),
         );
       },
@@ -145,12 +148,17 @@ class _WallView extends StatelessWidget {
     // A refresh (pull, a vote, a new praise) must NOT replace the scrolled
     // ListView with a spinner: doing that disposes the ScrollPosition during a
     // frame and Flutter reports "Build scheduled during frame" while scrolling.
+    final bloc = context.read<WallBloc>();
     return RefreshIndicator(
-      onRefresh: () async =>
-          context.read<WallBloc>().add(const WallRefreshed()),
+      onRefresh: () => teamRefresh(bloc,
+          reload: () => bloc.add(const WallRefreshed()),
+          answered: (s) => s.status != LoadStatus.loading),
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-            RvmSpacing.md, RvmSpacing.md, RvmSpacing.md, 96),
+        physics: const AlwaysScrollableScrollPhysics(),
+        // `.body{padding:var(--space-5)}`, and room under the last post
+        // for the floating Praise someone and Post.
+        padding: EdgeInsets.fromLTRB(RvmSpacing.s5, RvmSpacing.s5,
+            RvmSpacing.s5, _WallActions.reserve(context)),
         children: [
           if (state.status == LoadStatus.failure && state.failure != null) ...[
             TeamNotice(
@@ -162,19 +170,16 @@ class _WallView extends StatelessWidget {
           ],
           if (state.celebrations != null && !state.celebrations!.isEmpty) ...[
             CelebrationsCard(celebrations: state.celebrations!),
-            const SizedBox(height: RvmSpacing.sm),
+            const SizedBox(height: RvmSpacing.md),
           ],
           for (final a in state.announcements.take(3)) ...[
             AnnouncementCard(announcement: a),
-            const SizedBox(height: RvmSpacing.sm),
+            const SizedBox(height: RvmSpacing.md),
           ],
           if (state.posts.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: 24),
-              child: AppEmpty(
-                  icon: Icons.forum_outlined,
-                  message: 'The Wall is quiet. Start the first post.'),
-            )
+            const AppEmpty(
+                icon: Icons.forum_outlined,
+                message: 'The Wall is quiet. Start the first post.')
           else
             for (final p in state.posts) ...[
               WallPostCard(
@@ -192,7 +197,7 @@ class _WallView extends StatelessWidget {
                 onPollChanged: () =>
                     context.read<WallBloc>().add(const WallRefreshed()),
               ),
-              const SizedBox(height: RvmSpacing.sm),
+              const SizedBox(height: RvmSpacing.md),
             ],
         ],
       ),
@@ -200,23 +205,84 @@ class _WallView extends StatelessWidget {
   }
 }
 
+/// "Praise someone" (the screen's one fade, C20) over "Post" (the outline
+/// pill, C21), end-aligned at the bottom of the Wall like the floating
+/// buttons they replace, each at the kit's secondary height (44, a 48 tap
+/// target). Their labels wrap between words at large text, within
+/// [maxShare] of the width so the feed still shows beside them.
+class _WallActions extends StatelessWidget {
+  const _WallActions();
+
+  /// The list's bottom padding: the two buttons as tall as their labels
+  /// lay out at the user's text size within [maxShare] of the width, their
+  /// gap, the Scaffold's 16 px margin, and 16 px above them, so the last
+  /// post scrolls clear of them.
+  static double reserve(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width * maxShare;
+    final scaler = MediaQuery.textScalerOf(context);
+    double height(String label) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: RvmType.buttonMd),
+        textDirection: Directionality.of(context),
+        textScaler: scaler,
+      )..layout(
+          maxWidth: (width - 2 * RvmSpacing.s5 - 18 - RvmSpacing.sm)
+              .clamp(1, double.infinity)
+              .toDouble());
+      final h = painter.height + 2 * RvmSpacing.sm;
+      painter.dispose();
+      return h > RvmSize.controlMd ? h : RvmSize.controlMd;
+    }
+
+    return height('Praise someone') +
+        height('Post') +
+        RvmSpacing.sm +
+        2 * RvmSpacing.md;
+  }
+
+  /// The most of the width the buttons take.
+  static const maxShare = 0.7;
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: width * maxShare),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          TeamFadeButton(
+            label: 'Praise someone',
+            icon: Icons.emoji_events_outlined,
+            size: TeamButtonSize.md,
+            onPressed: () => showPraiseSheet(context),
+          ),
+          const SizedBox(height: RvmSpacing.sm),
+          TeamOutlineButton(
+            label: 'Post',
+            icon: Icons.edit_outlined,
+            size: TeamButtonSize.md,
+            onPressed: () => showCreatePostSheet(context),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 Future<void> _editPost(BuildContext context, WallPost post) async {
-  final controller = TextEditingController(text: post.body ?? '');
-  final text = await showDialog<String>(
+  // The dialog owns its field (WallTextDialog): the controller made here
+  // before used to be left undisposed.
+  final text = await showTeamDialog<String>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('Edit post'),
-      content: TextField(
-          controller: controller, minLines: 3, maxLines: 8, maxLength: 2000),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel')),
-        FilledButton(
-            onPressed: () =>
-                Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('Save')),
-      ],
+    builder: (_) => WallTextDialog(
+      title: 'Edit post',
+      confirmLabel: 'Save',
+      initial: post.body ?? '',
+      minLines: 3,
+      maxLines: 8,
+      maxLength: 2000,
     ),
   );
   if (text == null || text.isEmpty || !context.mounted) return;
@@ -229,18 +295,19 @@ Future<void> _editPost(BuildContext context, WallPost post) async {
 }
 
 Future<void> _deletePost(BuildContext context, WallPost post) async {
-  final ok = await showDialog<bool>(
+  final ok = await showTeamDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
       title: const Text('Delete this post?'),
       content: const Text('This cannot be undone.'),
       actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel')),
-        FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Delete')),
+        // It cannot be undone: the crimson fade (TeamDialogActions).
+        TeamDialogActions(
+          confirmLabel: 'Delete',
+          destructive: true,
+          onCancel: () => Navigator.pop(dialogContext, false),
+          onConfirm: () => Navigator.pop(dialogContext, true),
+        ),
       ],
     ),
   );
@@ -254,27 +321,16 @@ Future<void> _deletePost(BuildContext context, WallPost post) async {
 }
 
 Future<void> _reportPost(BuildContext context, WallPost post) async {
-  final controller = TextEditingController();
-  final reason = await showDialog<String>(
+  // The dialog owns its field (WallTextDialog), as in _editPost.
+  final reason = await showTeamDialog<String>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('Report this post'),
-      content: TextField(
-          controller: controller,
-          minLines: 2,
-          maxLines: 4,
-          maxLength: 280,
-          decoration:
-              const InputDecoration(hintText: 'Why are you reporting it?')),
-      actions: [
-        TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Cancel')),
-        FilledButton(
-            onPressed: () =>
-                Navigator.pop(dialogContext, controller.text.trim()),
-            child: const Text('Report')),
-      ],
+    builder: (_) => const WallTextDialog(
+      title: 'Report this post',
+      confirmLabel: 'Report',
+      hint: 'Why are you reporting it?',
+      minLines: 2,
+      maxLines: 4,
+      maxLength: 280,
     ),
   );
   if (reason == null || reason.length < 3 || !context.mounted) return;
@@ -291,8 +347,7 @@ void _snack(BuildContext context, String message) =>
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
 
-void _whoReacted(BuildContext context, String postId) =>
-    showModalBottomSheet<void>(
+void _whoReacted(BuildContext context, String postId) => showTeamSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (_) => ReactionBreakdownSheet(postId: postId),
@@ -353,33 +408,44 @@ class _WallSettingsSheetState extends State<_WallSettingsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: RvmSpacing.lg),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                RvmSpacing.md, 0, RvmSpacing.md, RvmSpacing.sm),
-            child: Text('Wall settings',
-                style: Theme.of(context).textTheme.titleLarge),
-          ),
-          if (_loading)
-            const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: CircularProgressIndicator()))
-          else if (_error != null)
-            Padding(padding: const EdgeInsets.all(24), child: Text(_error!))
-          else
-            SwitchListTile(
-              value: _hidden,
-              onChanged: _saving ? null : _toggle,
-              title: const Text('Hide my celebrations'),
-              subtitle: const Text(
-                  'Your birthday and anniversary stay off the Wall and out of the feed.'),
-            ),
-        ],
+    final p = context.palette;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(
+            RvmSpacing.s5, 0, RvmSpacing.s5, RvmSpacing.s5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const TeamSheetHeader(title: 'Wall settings'),
+            const SizedBox(height: RvmSpacing.s3),
+            if (_loading)
+              Semantics(
+                container: true,
+                label: 'Loading',
+                child: const TeamSkeletonList(rows: 1, icon: false),
+              )
+            else if (_error != null)
+              Text(_error!, style: RvmType.bodySm.copyWith(color: p.danger))
+            else
+              // The kit's switch row in a tight card (components.html
+              // `switch`, `list` rows-in-card).
+              TeamCard(
+                tight: true,
+                child: SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _hidden,
+                  onChanged: _saving ? null : _toggle,
+                  title: Text('Hide my celebrations',
+                      style: RvmType.body.copyWith(
+                          fontWeight: FontWeight.w700, color: p.text)),
+                  subtitle: Text(
+                      'Your birthday and anniversary stay off the Wall and out of the feed.',
+                      style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -396,37 +462,24 @@ class _WallSetupPending extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return ListView(
-      padding: const EdgeInsets.all(RvmSpacing.lg),
+    // The kit's centred state (team.wall: "The Wall is being set up" as
+    // the h2, the server's words muted, C13 "Try again" as outline-lg).
+    return TeamStateFrame(
+      icon: Icons.construction_rounded,
       children: [
-        const SizedBox(height: RvmSpacing.xl),
-        Center(
-          child: TeamIconBadge(
-            icon: Icons.construction_rounded,
-            color: p.warning,
-            background: p.warningSoft,
-            size: 64,
-            iconSize: 30,
-            radius: 20,
-          ),
-        ),
-        const SizedBox(height: RvmSpacing.md),
-        Text('The Wall is being set up',
+        TeamFitText('The Wall is being set up',
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: RvmSpacing.sm),
+            style: RvmType.h2.copyWith(color: p.text)),
         Text(
           message,
           textAlign: TextAlign.center,
-          style: Theme.of(context)
-              .textTheme
-              .bodyMedium
-              ?.copyWith(color: p.muted),
+          style: RvmType.body.copyWith(color: p.textMuted),
         ),
-        const SizedBox(height: RvmSpacing.lg),
-        TeamPrimaryButton(
+        const SizedBox(height: RvmSpacing.xs),
+        TeamOutlineButton(
             label: 'Try again',
             icon: Icons.refresh_rounded,
+            block: true,
             onPressed: onRetry),
       ],
     );

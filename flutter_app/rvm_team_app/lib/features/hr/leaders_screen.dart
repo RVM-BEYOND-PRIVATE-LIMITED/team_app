@@ -6,10 +6,20 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
-import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
+import '../../widgets/team_refresh.dart';
 
 /// Phase 2D, H5: the leaders' overview — counts only (headcount, today's states, off this week,
 /// the approval queue). Backend: `GET /api/ess/leaders/overview` (CEO, super admins).
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 29; kit team.leaders):
+/// the shell app bar "Leaders" with its back arrow, "Organisation at a
+/// glance" in the muted line, "Refresh" as the first row of a kit card
+/// (C01), the five counts as the kit's stat tiles, and "Approval queue" as a
+/// card with the real sentence and, when the server sends it, the oldest
+/// wait as a warning pill (yellow outline, not yellow words). A failed first
+/// load is the kit's error state with Retry (C02). No main action, so no
+/// fade. The numbers are the ones the screen already shows.
 class LeadersScreen extends StatelessWidget {
   const LeadersScreen({super.key});
 
@@ -30,150 +40,92 @@ class _LeadersView extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     return Scaffold(
-      body: Column(
-        children: [
-          TeamPageHeader(
-            title: 'Leaders',
-            subtitle: const Text('Organisation at a glance'),
-            actions: [
-              Builder(
-                builder: (context) => TeamHeaderAction(
-                  icon: Icons.refresh_rounded,
-                  tooltip: 'Refresh',
-                  onPressed: () => context
-                      .read<LoadBloc<LeadersOverview>>()
-                      .add(const LoadRefreshed()),
+      backgroundColor: p.bg,
+      appBar: AppBar(title: const Text('Leaders')),
+      body: BlocBuilder<LoadBloc<LeadersOverview>,
+          LoadState<LeadersOverview>>(
+        builder: (context, state) {
+          if (state.status == LoadStatus.initial ||
+              (state.status == LoadStatus.loading && state.data == null)) {
+            return const AppLoading(label: 'Loading the overview…');
+          }
+          if (state.status == LoadStatus.failure && state.data == null) {
+            return AppError(
+              message: state.failure?.message ?? 'Could not load the overview.',
+              onRetry: () => context
+                  .read<LoadBloc<LeadersOverview>>()
+                  .add(const LoadRefreshed()),
+            );
+          }
+          final o = state.data!;
+          final bloc = context.read<LoadBloc<LeadersOverview>>();
+          void reload() => bloc.add(const LoadRefreshed());
+          return RefreshIndicator(
+            onRefresh: () => teamRefresh<LoadState<LeadersOverview>>(
+              bloc,
+              reload: reload,
+              answered: (s) => s.status != LoadStatus.loading,
+            ),
+            child: ListView(
+              padding: const EdgeInsets.all(RvmSpacing.s5),
+              children: [
+                Text(
+                  'Organisation at a glance',
+                  style: RvmType.bodySm.copyWith(color: p.textMuted),
                 ),
-              ),
-            ],
-          ),
-          Expanded(
-            child: BlocBuilder<LoadBloc<LeadersOverview>,
-                LoadState<LeadersOverview>>(
-              builder: (context, state) {
-                if (state.status == LoadStatus.initial ||
-                    (state.status == LoadStatus.loading &&
-                        state.data == null)) {
-                  return const AppLoading();
-                }
-                if (state.status == LoadStatus.failure && state.data == null) {
-                  return AppError(
-                    message: state.failure?.message ??
-                        'Could not load the overview.',
-                    onRetry: () => context
-                        .read<LoadBloc<LeadersOverview>>()
-                        .add(const LoadRefreshed()),
-                  );
-                }
-                final o = state.data!;
-                return RefreshIndicator(
-                  onRefresh: () async => context
-                      .read<LoadBloc<LeadersOverview>>()
-                      .add(const LoadRefreshed()),
-                  child: ListView(
-                    padding: const EdgeInsets.all(RvmSpacing.md),
+                const SizedBox(height: RvmSpacing.md),
+                // C01.
+                TeamListCard(rows: [
+                  TeamListRow(
+                    icon: Icons.refresh_rounded,
+                    title: 'Refresh',
+                    onTap: reload,
+                  ),
+                ]),
+                const SizedBox(height: RvmSpacing.md),
+                _metric('Headcount', '${o.headcount}'),
+                _metric('In today', '${o.inCount + o.doneCount}'),
+                _metric('Not in', '${o.notIn}'),
+                _metric('On leave', '${o.onLeave}'),
+                _metric('Off this week', '${o.offThisWeek}'),
+                const SizedBox(height: RvmSpacing.md),
+                TeamCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _Kpi(
-                          label: 'Headcount',
-                          value: '${o.headcount}',
-                          icon: Icons.groups_outlined),
+                      Text('Approval queue',
+                          style: RvmType.h3.copyWith(color: p.text)),
                       const SizedBox(height: RvmSpacing.sm),
-                      Wrap(
-                        spacing: RvmSpacing.sm,
-                        runSpacing: RvmSpacing.sm,
-                        children: [
-                          _Kpi(
-                              label: 'In today',
-                              value: '${o.inCount + o.doneCount}',
-                              icon: Icons.login,
-                              width: 160),
-                          _Kpi(
-                              label: 'Not in',
-                              value: '${o.notIn}',
-                              icon: Icons.person_off_outlined,
-                              width: 160),
-                          _Kpi(
-                              label: 'On leave',
-                              value: '${o.onLeave}',
-                              icon: Icons.beach_access_outlined,
-                              width: 160),
-                          _Kpi(
-                              label: 'Off this week',
-                              value: '${o.offThisWeek}',
-                              icon: Icons.event_busy_outlined,
-                              width: 160),
-                        ],
+                      Text(
+                        '${o.pendingTotal} pending · '
+                        '${o.pendingAttendance} attendance · '
+                        '${o.pendingLeave} leave',
+                        style: RvmType.bodySm.copyWith(color: p.textMuted),
                       ),
-                      const SizedBox(height: RvmSpacing.md),
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(RvmSpacing.md),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Approval queue',
-                                  style:
-                                      Theme.of(context).textTheme.titleMedium),
-                              const SizedBox(height: RvmSpacing.sm),
-                              Text(
-                                  '${o.pendingTotal} pending · ${o.pendingAttendance} attendance · ${o.pendingLeave} leave'),
-                              if (o.oldestDays != null)
-                                Text(
-                                    'Oldest waiting ${o.oldestDays} day${o.oldestDays == 1 ? '' : 's'}',
-                                    style: TextStyle(
-                                        color: p.warning)),
-                            ],
+                      if (o.oldestDays != null) ...[
+                        const SizedBox(height: RvmSpacing.sm),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TeamPill(
+                            label:
+                                'Oldest waiting ${o.oldestDays} day${o.oldestDays == 1 ? '' : 's'}',
+                            tone: TeamPillTone.warning,
                           ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Kpi extends StatelessWidget {
-  const _Kpi(
-      {required this.label,
-      required this.value,
-      required this.icon,
-      this.width});
-  final String label;
-  final String value;
-  final IconData icon;
-  final double? width;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: width ?? double.infinity,
-      child: Card(
-        child: Padding(
-          padding: const EdgeInsets.all(RvmSpacing.md),
-          child: Row(
-            children: [
-              Icon(icon, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(width: RvmSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(label, style: Theme.of(context).textTheme.bodySmall),
-                    Text(value,
-                        style: Theme.of(context).textTheme.headlineSmall),
-                  ],
                 ),
-              ),
-            ],
-          ),
-        ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
+
+  Widget _metric(String label, String value) => Padding(
+        padding: const EdgeInsets.only(bottom: RvmSpacing.s3),
+        child: TeamMetricTile(value: value, label: label),
+      );
 }

@@ -4,11 +4,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../app_feedback.dart';
 import '../../domain/ess_models.dart';
+import '../../widgets/team_kit.dart';
 import 'bloc/helpdesk_bloc.dart';
 
 Future<void> showRaiseTicketSheet(BuildContext context) {
   final bloc = context.read<HelpdeskBloc>();
-  return showModalBottomSheet<void>(
+  return showTeamSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -17,6 +18,15 @@ Future<void> showRaiseTicketSheet(BuildContext context) {
   );
 }
 
+/// "Raise a ticket" (no kit drawing of the sheet: the kit's parts, "needs
+/// design"; team_app #156, plan step 28): the title as the sheet's h3,
+/// then the kit's form stack, each field with its label above the 56 px
+/// box (Category as the kit's dropdown with its chevron, Subject, "What
+/// happened?" as the text area; their limits shown only near them), the
+/// note on the other flows in the muted caption, "Raise anonymously" as a
+/// kit row with its switch, and "Send to the team" as the dark pill (the
+/// Helpdesk screen's fade is "Raise a ticket", under the sheet). It
+/// scrolls with the keyboard up.
 class _RaiseTicketSheet extends StatefulWidget {
   const _RaiseTicketSheet();
 
@@ -74,10 +84,11 @@ class _RaiseTicketSheetState extends State<_RaiseTicketSheet> {
         (b) => b.state.categories);
     final submitting =
         context.select<HelpdeskBloc, bool>((b) => b.state.submitting);
+    final p = context.palette;
     return Padding(
       padding: EdgeInsets.only(
-        left: RvmSpacing.md,
-        right: RvmSpacing.md,
+        left: RvmSpacing.s5,
+        right: RvmSpacing.s5,
         top: RvmSpacing.sm,
         bottom: MediaQuery.of(context).viewInsets.bottom + RvmSpacing.lg,
       ),
@@ -86,61 +97,72 @@ class _RaiseTicketSheetState extends State<_RaiseTicketSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Raise a ticket',
-                style: Theme.of(context).textTheme.titleLarge),
+            const TeamSheetHeader(title: 'Raise a ticket'),
             const SizedBox(height: RvmSpacing.md),
-            DropdownButtonFormField<String>(
-              initialValue: _category,
-              decoration: const InputDecoration(
-                  labelText: 'Category', border: OutlineInputBorder()),
-              items: [
-                for (final c in categories)
-                  if (c.isTicket)
-                    DropdownMenuItem(value: c.id, child: Text(c.name)),
-              ],
-              onChanged: (v) => setState(() => _category = v),
+            TeamField(
+              label: 'Category',
+              child: DropdownButtonFormField<String>(
+                initialValue: _category,
+                isExpanded: true,
+                icon: TeamField.dropdownIcon,
+                decoration: TeamField.dropdownDecoration,
+                items: [
+                  for (final c in categories)
+                    if (c.isTicket)
+                      DropdownMenuItem(
+                          value: c.id,
+                          child: Text(c.name, overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (v) => setState(() => _category = v),
+              ),
             ),
             if (categories.any((c) => !c.isTicket))
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
                     'Leave, attendance fixes and assets use their own flows.',
-                    style: Theme.of(context).textTheme.labelSmall),
+                    style: RvmType.caption.copyWith(color: p.textMuted)),
               ),
+            const SizedBox(height: RvmSpacing.s3),
+            TeamField(
+              label: 'Subject',
+              child: TextField(
+                controller: _subject,
+                maxLength: 200,
+                buildCounter: TeamField.limitCounter,
+                textCapitalization: TextCapitalization.sentences,
+              ),
+            ),
+            const SizedBox(height: RvmSpacing.s3),
+            TeamField(
+              label: 'What happened?',
+              child: TextField(
+                controller: _body,
+                minLines: 3,
+                maxLines: 6,
+                maxLength: 2000,
+                buildCounter: TeamField.limitCounter,
+                textCapitalization: TextCapitalization.sentences,
+              ),
+            ),
+            const SizedBox(height: RvmSpacing.s3),
+            TeamListCard(rows: [
+              TeamListRow(
+                title: 'Raise anonymously',
+                subtitle: 'Only HR will see who raised it.',
+                onTap: () => setState(() => _anonymous = !_anonymous),
+                trailing: Switch(
+                  value: _anonymous,
+                  onChanged: (v) => setState(() => _anonymous = v),
+                ),
+              ),
+            ]),
             const SizedBox(height: RvmSpacing.md),
-            TextField(
-              controller: _subject,
-              maxLength: 200,
-              decoration: const InputDecoration(
-                  labelText: 'Subject', border: OutlineInputBorder()),
-            ),
-            const SizedBox(height: RvmSpacing.sm),
-            TextField(
-              controller: _body,
-              minLines: 3,
-              maxLines: 6,
-              maxLength: 2000,
-              decoration: const InputDecoration(
-                  labelText: 'What happened?',
-                  alignLabelWithHint: true,
-                  border: OutlineInputBorder()),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _anonymous,
-              onChanged: (v) => setState(() => _anonymous = v),
-              title: const Text('Raise anonymously'),
-              subtitle: const Text('Only HR will see who raised it.'),
-            ),
-            const SizedBox(height: RvmSpacing.sm),
-            FilledButton(
+            TeamDarkButton(
+              label: 'Send to the team',
+              block: true,
+              busy: submitting,
               onPressed: submitting ? null : () => _submit(categories),
-              child: submitting
-                  ? const SizedBox(
-                      height: 18,
-                      width: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Send to the team'),
             ),
           ],
         ),

@@ -6,10 +6,19 @@ import '../../data/repositories/ess_repository.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
-import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
 import 'employee_picker.dart';
 
 /// Phase 2C, KP 3: HR reads one employee's bank details, masked to the last four and audited.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 29; kit team.hr_bank):
+/// the shell app bar "Bank details" with its back arrow, then the white work
+/// area: the employee's name in the muted line (C01's subject), "Choose an
+/// employee" as the screen's one fade while nobody is picked (C02), the
+/// bank's label/value rows in a kit card, the masked-and-audited note, and
+/// the "Choose employee" row to pick someone else (C01). A failed read is
+/// the kit's error state with Retry (C03); no bank on file is the empty
+/// state. All the real strings and the read handler stay.
 class HrBankScreen extends StatefulWidget {
   const HrBankScreen({super.key});
 
@@ -55,36 +64,40 @@ class _HrBankScreenState extends State<HrBankScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Scaffold(
-      body: Column(
+      backgroundColor: p.bg,
+      appBar: AppBar(title: const Text('Bank details')),
+      body: ListView(
+        // `.body{padding:var(--space-5);gap:var(--space-4)}`.
+        padding: const EdgeInsets.all(RvmSpacing.s5),
         children: [
-          TeamPageHeader(
-            title: 'Bank details',
-            subtitle: Text(_employee?.fullName ?? 'Pick an employee'),
-            actions: [
-              TeamHeaderAction(
-                  icon: Icons.person_search_rounded,
-                  tooltip: 'Choose employee',
-                  onPressed: _pick)
-            ],
+          Text(
+            _employee?.fullName ?? 'Pick an employee',
+            style: RvmType.bodySm.copyWith(color: p.textMuted),
           ),
-          Expanded(child: _body()),
+          const SizedBox(height: RvmSpacing.md),
+          _body(),
         ],
       ),
     );
   }
 
   Widget _body() {
-    if (_employee == null) {
-      return Center(
-        child: FilledButton.icon(
-            onPressed: _pick,
-            icon: const Icon(Icons.person_search),
-            label: const Text('Choose an employee')),
+    final p = context.palette;
+    final employee = _employee;
+    if (employee == null) {
+      // C02: the screen's one fade.
+      return TeamFadeButton(
+        label: 'Choose an employee',
+        icon: Icons.person_search,
+        block: true,
+        onPressed: _pick,
       );
     }
-    if (_loading) return const AppLoading();
+    if (_loading) return const AppLoading(label: 'Loading bank details…');
     if (_failure != null) {
+      // C03.
       return AppError(message: _failure!.message, onRetry: _load);
     }
     final bank = _bank;
@@ -93,52 +106,49 @@ class _HrBankScreenState extends State<HrBankScreen> {
           icon: Icons.account_balance_outlined,
           message: 'No bank details saved.');
     }
-    return ListView(
-      padding: const EdgeInsets.all(RvmSpacing.md),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(RvmSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _row('Bank', bank.bankName),
-                if (bank.branchName != null) _row('Branch', bank.branchName!),
-                _row('Account', bank.accountNumber),
-                _row('IFSC', bank.ifscCode),
-                if (bank.upiId != null) _row('UPI', bank.upiId!),
-                if (bank.consentName != null)
-                  _row('Consent', bank.consentName!),
-                if (bank.consentGivenAt != null)
-                  _row(
-                      'Consent at',
-                      bank.consentGivenAt!
-                          .toLocal()
-                          .toString()
-                          .split('.')
-                          .first),
-              ],
-            ),
+        TeamCard(
+          tight: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TeamInfoRow(label: 'Bank', value: bank.bankName),
+              if (bank.branchName != null)
+                TeamInfoRow(label: 'Branch', value: bank.branchName!),
+              TeamInfoRow(label: 'Account', value: bank.accountNumber, mono: true),
+              TeamInfoRow(label: 'IFSC', value: bank.ifscCode, mono: true),
+              if (bank.upiId != null)
+                TeamInfoRow(label: 'UPI', value: bank.upiId!),
+              if (bank.consentName != null)
+                TeamInfoRow(label: 'Consent', value: bank.consentName!),
+              if (bank.consentGivenAt != null)
+                TeamInfoRow(
+                    label: 'Consent at',
+                    value: bank.consentGivenAt!
+                        .toLocal()
+                        .toString()
+                        .split('.')
+                        .first),
+            ],
           ),
         ),
+        const SizedBox(height: RvmSpacing.s3),
+        Text(
+          'The account number is masked and this read is audited.',
+          style: RvmType.caption.copyWith(color: p.textMuted),
+        ),
         const SizedBox(height: RvmSpacing.md),
-        Text('The account number is masked and this read is audited.',
-            style: Theme.of(context).textTheme.bodySmall),
+        // C01: pick someone else.
+        TeamListCard(rows: [
+          TeamListRow(
+            icon: Icons.person_search_rounded,
+            title: 'Choose employee',
+            onTap: _pick,
+          ),
+        ]),
       ],
     );
   }
-
-  Widget _row(String label, String value) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-                width: 110,
-                child:
-                    Text(label, style: Theme.of(context).textTheme.bodySmall)),
-            Expanded(child: Text(value)),
-          ],
-        ),
-      );
 }

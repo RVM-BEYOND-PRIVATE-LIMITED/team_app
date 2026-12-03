@@ -11,8 +11,16 @@ import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
 
 /// Phase 2C, E4: my documents — upload by type, and HR's verification status.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 24; kit
+/// team.documents): the dark header with Refresh (C01), "Upload" as the
+/// screen's one orange fade (C05; busy while it uploads, C04), the missing
+/// mandatory documents as the kit's warning notice, and each document as a
+/// soft card with its status pill and an outline "Open" (C03). The real
+/// strings, data and handlers are unchanged.
 class DocumentsScreen extends StatefulWidget {
   const DocumentsScreen({super.key});
 
@@ -115,7 +123,9 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Scaffold(
+      backgroundColor: p.bg,
       body: Column(
         children: [
           TeamPageHeader(
@@ -131,39 +141,13 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
           Expanded(child: _body()),
         ],
       ),
-      floatingActionButton: _uploading
-          ? const FloatingActionButton(
-              onPressed: null, child: CircularProgressIndicator())
-          : FloatingActionButton.extended(
-              onPressed: () => _pickType(),
-              icon: const Icon(Icons.upload_file),
-              label: const Text('Upload'),
-            ),
     );
-  }
-
-  Future<void> _pickType() async {
-    final types = _page?.types ?? const <DocumentType>[];
-    if (types.isEmpty) return;
-    final type = await showModalBottomSheet<DocumentType>(
-      context: context,
-      showDragHandle: true,
-      builder: (_) => ListView(
-        shrinkWrap: true,
-        children: [
-          for (final t in types)
-            ListTile(
-                title: Text(t.name),
-                subtitle: t.isMandatory ? const Text('Mandatory') : null,
-                onTap: () => Navigator.pop(context, t))
-        ],
-      ),
-    );
-    if (type != null) await _upload(type);
   }
 
   Widget _body() {
-    if (_loading && _page == null) return const AppLoading();
+    if (_loading && _page == null) {
+      return const AppLoading(label: 'Loading your documents');
+    }
     if (_failure != null && _page == null) {
       return AppError(message: _failure!.message, onRetry: _load);
     }
@@ -175,88 +159,159 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-            RvmSpacing.md, RvmSpacing.md, RvmSpacing.md, 96),
+        padding: const EdgeInsets.all(RvmSpacing.s5),
         children: [
+          TeamFadeButton(
+            label: 'Upload',
+            icon: Icons.upload_file,
+            block: true,
+            busy: _uploading,
+            onPressed: _uploading ? null : _pickType,
+          ),
           if (missing.isNotEmpty) ...[
-            Card(
-              color: Theme.of(context)
-                  .colorScheme
-                  .errorContainer
-                  .withValues(alpha: 0.4),
-              child: Padding(
-                padding: const EdgeInsets.all(RvmSpacing.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Still needed',
-                        style: Theme.of(context).textTheme.titleMedium),
-                    const SizedBox(height: 4),
-                    Text(missing.map((t) => t.name).join(', ')),
-                  ],
-                ),
-              ),
-            ),
             const SizedBox(height: RvmSpacing.md),
+            TeamNotice(
+              icon: Icons.priority_high_rounded,
+              tone: TeamPillTone.warning,
+              title: 'Still needed',
+              text: missing.map((t) => t.name).join(', '),
+            ),
           ],
+          const SizedBox(height: RvmSpacing.md),
           if (page.documents.isEmpty)
             const AppEmpty(
                 icon: Icons.folder_open, message: 'No documents uploaded yet.')
           else
             for (final d in page.documents) ...[
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.description_outlined),
-                  title: Text(page.types
-                          .where((t) => t.slug == d.docType)
-                          .map((t) => t.name)
-                          .firstOrNull ??
-                      d.docType),
-                  subtitle: Text([d.fileName, d.rejectionReason]
-                      .where((s) => s != null && s.isNotEmpty)
-                      .join(' · ')),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _DocStatus(status: d.status),
-                      IconButton(
-                        tooltip: 'Open',
-                        onPressed: () => _open(d),
-                        icon: const Icon(Icons.open_in_new, size: 18),
-                      ),
-                    ],
-                  ),
-                ),
+              _DocumentCard(
+                document: d,
+                title: page.types
+                        .where((t) => t.slug == d.docType)
+                        .map((t) => t.name)
+                        .firstOrNull ??
+                    d.docType,
+                onOpen: () => _open(d),
               ),
-              const SizedBox(height: RvmSpacing.sm),
+              const SizedBox(height: RvmSpacing.md),
             ],
         ],
       ),
     );
   }
+
+  Future<void> _pickType() async {
+    final types = _page?.types ?? const <DocumentType>[];
+    if (types.isEmpty) return;
+    final type = await showTeamSheet<DocumentType>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(RvmSpacing.s5),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TeamSheetHeader(
+                title: 'Upload',
+                onClose: () => Navigator.of(sheetContext).pop(),
+              ),
+              const SizedBox(height: RvmSpacing.md),
+              TeamListCard(
+                rows: [
+                  for (final t in types)
+                    TeamListRow(
+                      title: t.name,
+                      subtitle: t.isMandatory ? 'Mandatory' : null,
+                      onTap: () => Navigator.of(sheetContext).pop(t),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (type != null) await _upload(type);
+  }
 }
 
-class _DocStatus extends StatelessWidget {
-  const _DocStatus({required this.status});
-  final String status;
+/// One uploaded document: its type, the file (and any rejection), its status
+/// pill, and the outline "Open" that copies the secure link.
+class _DocumentCard extends StatelessWidget {
+  const _DocumentCard({
+    required this.document,
+    required this.title,
+    required this.onOpen,
+  });
+
+  final EssDocument document;
+  final String title;
+  final VoidCallback onOpen;
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final (label, color) = switch (status) {
-      'verified' => ('Verified', p.success),
-      'rejected' => ('Rejected', p.danger),
-      _ => ('Pending', p.warning),
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(999)),
-      child: Text(label,
-          style: Theme.of(context)
-              .textTheme
-              .labelSmall
-              ?.copyWith(color: color, fontWeight: FontWeight.w600)),
+    final details = [document.fileName, document.rejectionReason]
+        .where((s) => s != null && s.isNotEmpty)
+        .join(' · ');
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TeamIconBadge(icon: Icons.description_outlined, color: p.text),
+              const SizedBox(width: RvmSpacing.s3),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TeamFitText(title,
+                        style: RvmType.body
+                            .copyWith(fontWeight: FontWeight.w700, color: p.text)),
+                    if (details.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(details,
+                          style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                    ],
+                    const SizedBox(height: RvmSpacing.sm),
+                    TeamPill(
+                      label: _statusLabel(document.status),
+                      tone: _statusTone(document.status),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: RvmSpacing.sm),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TeamOutlineButton(
+              label: 'Open',
+              icon: Icons.open_in_new,
+              size: TeamButtonSize.md,
+              onPressed: onOpen,
+            ),
+          ),
+        ],
+      ),
     );
   }
+
+  static String _statusLabel(String status) => switch (status) {
+        'verified' => 'Verified',
+        'rejected' => 'Rejected',
+        _ => 'Pending',
+      };
+
+  /// Verified is the good news (the yellow fill), rejected the crimson tint,
+  /// and pending the warning (dark words, a yellow outline).
+  static TeamPillTone _statusTone(String status) => switch (status) {
+        'verified' => TeamPillTone.success,
+        'rejected' => TeamPillTone.danger,
+        _ => TeamPillTone.warning,
+      };
 }

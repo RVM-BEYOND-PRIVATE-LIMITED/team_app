@@ -1,9 +1,9 @@
-import 'package:domain/domain.dart';
 import 'package:flutter/material.dart';
 
 import '../../auth/team_permissions.dart';
 import '../../router/module_routes.dart';
 import '../crm/crm_home_screen.dart';
+import '../crm/crm_module_access.dart';
 import '../social/social_screens.dart';
 import '../tasks/tasks_screen.dart';
 import '../home/home_screen.dart';
@@ -70,13 +70,12 @@ final List<TeamTabSpec> teamTabRegistry = [
   TeamTabSpec(id: 'home', visible: _everyone, tab: (_) => _homeTab()),
   // The Sales CRM takes the slot the hidden Inbox tab leaves free for a sales
   // sign-in (team_app #50 item 6, #51). Its router guard still decides: a
-  // module route that is not open falls back to /home.
+  // module route that is not open falls back to /home. Since #161 the server's
+  // module switch and `crm.enabled` decide, never AppRole.salesExecutive.
   TeamTabSpec(
     id: 'crm',
     moduleTab: true,
-    visible: (v) =>
-        v.modules.contains(TeamModule.crm) &&
-        v.role == AppRole.salesExecutive,
+    visible: (v) => v.canUseModule(TeamModule.crm) && crmEntriesAllowed(),
     tab: (_) => const TeamTab(
       id: 'crm',
       label: 'CRM',
@@ -88,11 +87,13 @@ final List<TeamTabSpec> teamTabRegistry = [
   ),
   // Priority tasks are a Scheduler read; an attendance-only punch token is
   // refused there. The Inbox tab is for portal sign-ins. Teaching roles use it
-  // to mark their batches instead (KP, 27 Oct). The sales workspace refuses
-  // both reads (#50).
+  // to mark their batches instead (KP, 27 Oct). A role that can read neither
+  // gets no tab: HR and placement have their own modules, not a refused Inbox.
   TeamTabSpec(
     id: 'inbox',
-    visible: (v) => !v.attendance && v.perms.canSeeInbox,
+    visible: (v) =>
+        !v.attendance &&
+        (v.perms.canSeeFacultyWork || v.perms.canSeePriorityTasks),
     tab: (v) {
       final teaching = v.perms.canSeeFacultyWork;
       return TeamTab(
@@ -107,7 +108,7 @@ final List<TeamTabSpec> teamTabRegistry = [
   TeamTabSpec(
     id: 'tasks',
     moduleTab: true,
-    visible: (v) => v.modules.contains(TeamModule.tasks),
+    visible: (v) => v.canUseModule(TeamModule.tasks),
     tab: (_) => const TeamTab(
       id: 'tasks',
       label: 'Tasks',
@@ -119,7 +120,7 @@ final List<TeamTabSpec> teamTabRegistry = [
   TeamTabSpec(
     id: 'social',
     moduleTab: true,
-    visible: (v) => v.modules.contains(TeamModule.social),
+    visible: (v) => v.canUseModule(TeamModule.social),
     tab: (_) => const TeamTab(
       id: 'social',
       label: 'Social',

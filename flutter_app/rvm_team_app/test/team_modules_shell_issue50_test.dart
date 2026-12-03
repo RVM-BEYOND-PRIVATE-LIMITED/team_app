@@ -12,9 +12,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rvm_team_app/bloc/connectivity_bloc.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
 import 'package:rvm_team_app/bloc/team_modules_bloc.dart';
 import 'package:rvm_team_app/data/repositories/ess_repository.dart';
+import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/domain/models.dart';
 import 'package:rvm_team_app/domain/team_modules.dart';
@@ -83,7 +85,7 @@ TeamAuthState _signedIn({bool attendance = false, AppRole? role}) =>
       status: TeamAuthStatus.authenticated,
       identity: StaffIdentity(
         userId: 'u-test',
-        role: attendance ? AppRole.unknown : (role ?? AppRole.admin),
+        role: attendance ? AppRole.unknown : (role ?? AppRole.salesExecutive),
         username: 'Test Admin',
         locationName: 'Test Branch',
         attendance: attendance,
@@ -177,11 +179,14 @@ void main() {
       final bloc = TeamModulesBloc(() async => _open);
       addTearDown(bloc.close);
       final router = await pumpRouter(tester, bloc);
-      for (final prefix in _prefixes) {
+      // Tasks carries everyone's shoots (RVM App Plan 6.1/7.5), so it is the
+      // one module that is open without a reply.
+      for (final prefix in _prefixes.where((p) => p != '/tasks')) {
         expect(await open(tester, router, prefix), '/home', reason: prefix);
         expect(await open(tester, router, '$prefix/item/1'), '/home',
             reason: prefix);
       }
+      expect(await open(tester, router, '/tasks'), '/tasks');
     });
 
     testWidgets('an open module passes, the others still go home',
@@ -217,9 +222,10 @@ void main() {
       await answer(tester, bloc, const TeamModulesLoadRequested());
 
       expect(bloc.state.modules, TeamModules.none);
-      for (final prefix in _prefixes) {
+      for (final prefix in _prefixes.where((p) => p != '/tasks')) {
         expect(await open(tester, router, prefix), '/home', reason: prefix);
       }
+      expect(await open(tester, router, '/tasks'), '/tasks');
     });
 
     // A call sends the app to the background; a slow network on the refresh
@@ -276,11 +282,11 @@ void main() {
       addTearDown(bloc.close);
       final router = await pumpRouter(tester, bloc);
       await answer(tester, bloc, const TeamModulesLoadRequested());
-      expect(await open(tester, router, '/tasks'), '/home');
+      expect(await open(tester, router, '/crm'), '/home');
 
       await answer(tester, bloc, const TeamModulesRefreshRequested());
       expect(here(router), '/home');
-      expect(await open(tester, router, '/tasks'), '/tasks');
+      expect(await open(tester, router, '/crm'), '/crm');
     });
 
     // A push tap that opens the app: PushService sends its route with go()
@@ -473,8 +479,25 @@ void main() {
 
     Future<void> pumpShell(WidgetTester tester,
         {bool attendance = false, AppRole? role}) async {
-      when(() => auth.state)
-          .thenReturn(_signedIn(attendance: attendance, role: role));
+      when(() => auth.state).thenReturn(
+          _signedIn(attendance: attendance, role: role ?? AppRole.admin));
+      // Registered in the test body: the bloc's answer must run in the test's
+      // fake-async zone, as the app's own load does.
+      if (getIt.isRegistered<CrmModuleBloc>()) {
+        getIt.unregister<CrmModuleBloc>();
+      }
+      final crmBloc = CrmModuleBloc(
+        () async => const CrmModule(
+          enabled: true,
+          level: 'counsellor',
+          winbackVisible: false,
+          winbackCanManage: false,
+          tabs: ['leads'],
+          defaultTab: 'leads',
+        ),
+      );
+      addTearDown(crmBloc.close);
+      getIt.registerSingleton<CrmModuleBloc>(crmBloc);
       tester.view.physicalSize = const Size(1080, 6000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -523,8 +546,8 @@ void main() {
 
     final replies = <String, Future<TeamModules> Function()>{
       'no modules': () async => TeamModules.none,
-      'every switch off (empty list)': () async => TeamModules.fromJson(
-          const {'features': <Object?>[]}),
+      'every switch off (empty list)': () async =>
+          TeamModules.fromJson(const {'features': <Object?>[]}),
       'a failed reply': () async => throw const ServerFailure(),
       'a reply still on its way': () {
         final reply = Completer<TeamModules>();
@@ -551,9 +574,10 @@ void main() {
 
         expect(tester.takeException(), isNull);
         if (reply.key == 'open modules') {
-          // The open Tasks module adds its tab. The Sales CRM is for a sales
-          // sign-in, so an admin does not get its tab or Home card.
-          expect(looks(tester), isNot(today));
+          // Tasks is already there for every sign-in; the CRM needs a CRM
+          // role too (issue 1's table), never a server grant alone, so a plain
+          // admin's shell is unchanged.
+          expect(looks(tester), today);
           expect(find.text('Tasks'), findsWidgets);
           expect(find.text('CRM'), findsNothing);
           expect(find.text('Sales CRM'), findsNothing);
@@ -571,20 +595,25 @@ void main() {
       });
     }
 
-    testWidgets('an open CRM shows its tab and Home card for a sales sign-in',
+    testWidgets('the CRM tab follows the server module switch (#161)',
         (tester) async {
+      // No server switch: the role alone gives no CRM.
       await pumpShell(tester, role: AppRole.salesExecutive);
-      final before = looks(tester);
-      expect(before, isNot(contains('CRM')));
+      expect(find.text('CRM'), findsNothing);
+      expect(find.text('Sales CRM'), findsNothing);
+      expect(find.text('Tasks'), findsWidgets);
       await tester.pumpWidget(const SizedBox());
 
-      final modules = registerModules(() async => _open);
+      // The Scheduler lists crm: the sales sign-in gets it, however the
+      // person's app role is named.
+      final modules =
+          registerModules(() async => TeamModules({TeamModule.crm: false}));
       await pumpShell(tester, role: AppRole.salesExecutive);
 
       expect(tester.takeException(), isNull);
       expect(find.text('CRM'), findsWidgets);
       expect(find.text('Sales CRM'), findsWidgets);
-      expect(looks(tester), isNot(before));
+      expect(find.text('Tasks'), findsWidgets);
       expect(modules.asks, [1]);
     });
 

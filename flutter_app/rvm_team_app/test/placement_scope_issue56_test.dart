@@ -331,6 +331,16 @@ String _words(String s) => s
 String _labelWords(String s) =>
     s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
 
+/// Pack 06 keeps jobs, drives and the Data Bank on Campus and draws one
+/// link to them from the phone. These exact words are that link, not a job
+/// screen: they are allowed here, and only here.
+const _placementCampusLinks = {
+  'Jobs and drives with this company',
+  'Jobs, drives and the Data Bank',
+  'Allotting companies, moving them between callers, jobs and drives stay on Campus.',
+  'https://jobs.rvmcad.org',
+};
+
 /// Every hit in one file: its own name, the names in its code and its strings.
 List<_Hit> _scan(String file, String source) {
   final hits = <_Hit>[];
@@ -362,6 +372,7 @@ List<_Hit> _scan(String file, String source) {
 
   for (final (start, text) in lexer.strings) {
     if (text.trim().isEmpty) continue;
+    if (_placementCampusLinks.contains(text.trim())) continue;
     // A string with spaces, or one capitalised word such as 'Jobs', is a
     // label; anything else is a route, a path, an import or a key.
     if (text.contains(_space) || _oneWord.hasMatch(text)) {

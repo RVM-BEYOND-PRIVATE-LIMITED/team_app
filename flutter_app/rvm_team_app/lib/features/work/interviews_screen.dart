@@ -7,6 +7,8 @@ import '../../app_feedback.dart';
 import '../../domain/models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
 import 'bloc/interview_action_bloc.dart';
 
 /// The interviewer's calendar (`GET /api/interviews`): the rounds they sit on,
@@ -19,54 +21,52 @@ class InterviewsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) => getIt<InterviewsListBloc>()..add(const LoadRequested()),
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Interviews'),
+      child: Builder(
+        builder: (context) => TeamScaffold(
+          title: 'Interviews',
           actions: [
-            Builder(
-              builder: (context) => IconButton(
-                tooltip: 'Refresh',
-                onPressed: () => context
-                    .read<InterviewsListBloc>()
-                    .add(const LoadRefreshed()),
-                icon: const Icon(Icons.refresh),
-              ),
+            TeamHeaderAction(
+              icon: Icons.refresh,
+              tooltip: 'Refresh',
+              onPressed: () =>
+                  context.read<InterviewsListBloc>().add(const LoadRefreshed()),
             ),
           ],
-        ),
-        body: BlocBuilder<InterviewsListBloc, LoadState<List<InterviewRound>>>(
-          builder: (context, state) {
-            final data = state.data;
-            if (state.status == LoadStatus.initial ||
-                (state.status == LoadStatus.loading && data == null)) {
-              return const AppLoading();
-            }
-            if (state.status == LoadStatus.failure && data == null) {
-              return AppError(
-                  message: state.failure?.message ??
-                      'Could not load your interviews.',
-                  onRetry: () => context
-                      .read<InterviewsListBloc>()
-                      .add(const LoadRefreshed()));
-            }
-            if (data == null || data.isEmpty) {
-              return const AppEmpty(
-                  message: 'No interviews on your calendar.',
-                  icon: Icons.event_note_outlined);
-            }
-            return RefreshIndicator(
-              onRefresh: () async => context
-                  .read<InterviewsListBloc>()
-                  .add(const LoadRefreshed()),
-              child: ListView.separated(
-                padding: const EdgeInsets.all(16),
-                itemCount: data.length,
-                separatorBuilder: (_, __) =>
-                    const SizedBox(height: RvmSpacing.sm),
-                itemBuilder: (context, i) => _RoundTile(round: data[i]),
-              ),
-            );
-          },
+          body:
+              BlocBuilder<InterviewsListBloc, LoadState<List<InterviewRound>>>(
+            builder: (context, state) {
+              final data = state.data;
+              if (state.status == LoadStatus.initial ||
+                  (state.status == LoadStatus.loading && data == null)) {
+                return const AppLoading(label: 'Loading your interviews');
+              }
+              if (state.status == LoadStatus.failure && data == null) {
+                return AppError(
+                    message: state.failure?.message ??
+                        'Could not load your interviews.',
+                    onRetry: () => context
+                        .read<InterviewsListBloc>()
+                        .add(const LoadRefreshed()));
+              }
+              if (data == null || data.isEmpty) {
+                return const AppEmpty(
+                    message: 'No interviews on your calendar.',
+                    icon: Icons.event_note_outlined);
+              }
+              return RefreshIndicator(
+                onRefresh: () async => context
+                    .read<InterviewsListBloc>()
+                    .add(const LoadRefreshed()),
+                child: ListView.separated(
+                  padding: const EdgeInsets.all(RvmSpacing.s5),
+                  itemCount: data.length,
+                  separatorBuilder: (_, __) =>
+                      const SizedBox(height: RvmSpacing.s3),
+                  itemBuilder: (context, i) => _RoundTile(round: data[i]),
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -79,73 +79,55 @@ class _RoundTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final held = round.scheduledAt != null &&
-        round.scheduledAt!.isBefore(DateTime.now());
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(RvmSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(round.candidateName ?? 'Candidate',
-                style: Theme.of(context).textTheme.titleMedium),
-            if (round.position != null)
-              Text(round.position!,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: scheme.onSurfaceVariant)),
-            const SizedBox(height: RvmSpacing.sm),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                if (round.roundName != null)
-                  Chip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(round.roundName!)),
-                if (round.mode != null)
-                  Chip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(round.mode!)),
-                if (round.scheduledAt != null)
-                  Chip(
-                    visualDensity: VisualDensity.compact,
-                    avatar: const Icon(Icons.schedule, size: 16),
-                    label: Text(round.scheduledAt!
-                        .toLocal()
-                        .toString()
-                        .substring(0, 16)),
-                  ),
-                if (round.status != null)
-                  Chip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(round.status!)),
-              ],
-            ),
-            const SizedBox(height: RvmSpacing.sm),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _openOutcome(context, round),
-                    icon: const Icon(Icons.check_circle_outline, size: 18),
-                    label: Text(held ? 'Record outcome' : 'Record outcome'),
-                  ),
+    final p = context.palette;
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(round.candidateName ?? 'Candidate',
+              style: RvmType.h3.copyWith(color: p.text)),
+          if (round.position != null)
+            Text(round.position!,
+                style: RvmType.bodySm.copyWith(color: p.textMuted)),
+          const SizedBox(height: RvmSpacing.sm),
+          Wrap(
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.xs,
+            children: [
+              if (round.roundName != null) TeamPill(label: round.roundName!),
+              if (round.mode != null) TeamPill(label: round.mode!),
+              if (round.scheduledAt != null)
+                TeamPill(
+                  icon: Icons.schedule_rounded,
+                  label:
+                      round.scheduledAt!.toLocal().toString().substring(0, 16),
                 ),
-                const SizedBox(width: RvmSpacing.sm),
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: () => _openPostpone(context, round),
-                    icon: const Icon(Icons.schedule_send_outlined, size: 18),
-                    label: const Text("Can't make it"),
-                  ),
+              if (round.status != null) TeamPill(label: round.status!),
+            ],
+          ),
+          const SizedBox(height: RvmSpacing.s3),
+          Row(
+            children: [
+              Expanded(
+                child: TeamOutlineButton(
+                  label: 'Record outcome',
+                  icon: Icons.check_circle_outline,
+                  size: TeamButtonSize.md,
+                  horizontalPadding: teamButtonPairedPadding,
+                  onPressed: () => _openOutcome(context, round),
                 ),
-              ],
-            ),
-          ],
-        ),
+              ),
+              const SizedBox(width: RvmSpacing.sm),
+              Expanded(
+                child: TeamTextButton(
+                  label: "Can't make it",
+                  size: TeamButtonSize.md,
+                  onPressed: () => _openPostpone(context, round),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -156,7 +138,7 @@ class _RoundTile extends StatelessWidget {
     // the bloc from inside the sheet.
     void refresh() =>
         context.read<InterviewsListBloc>().add(const LoadRefreshed());
-    showModalBottomSheet<void>(
+    showTeamSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -169,7 +151,7 @@ class _RoundTile extends StatelessWidget {
   void _openPostpone(BuildContext context, InterviewRound round) {
     void refresh() =>
         context.read<InterviewsListBloc>().add(const LoadRefreshed());
-    showModalBottomSheet<void>(
+    showTeamSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -288,7 +270,7 @@ class _PostponeSheetState extends State<_PostponeSheet> {
 
   Future<void> _pick() async {
     final now = DateTime.now();
-    final date = await showDatePicker(
+    final date = await showRvmDatePicker(
       context: context,
       firstDate: now,
       lastDate: now.add(const Duration(days: 90)),

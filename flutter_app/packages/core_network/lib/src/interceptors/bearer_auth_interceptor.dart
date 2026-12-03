@@ -75,13 +75,27 @@ class BearerAuthInterceptor extends Interceptor {
       return;
     }
     final options = err.requestOptions;
+    // The sign-out cleared the token while this request was in flight. Its
+    // 401 is the old session ending, not a new error: hand it back as a value
+    // so a screen that is being torn down cannot raise a raw DioException.
+    // Only a request that actually carried a token qualifies; a sign-in call
+    // that never had one keeps its ordinary 401 handling.
+    if (_sentToken(options) != null &&
+        await _tokens.readSchedulerToken() == null) {
+      handler.resolve(err.response!);
+      return;
+    }
     final verdict = SessionRotator.verdictFor(
       err.response?.data,
       sentToken: _sentToken(options) ?? await _tokens.readSchedulerToken(),
       now: _now(),
     );
     if (verdict == SessionVerdict.keep) {
-      handler.next(err);
+      // A controller's own 401 (a missing location, a wrong password) is the
+      // screen's answer, not a session error. Hand it back as a value: the
+      // data source turns it into a typed Failure, and a debug build does not
+      // stop on a DioException the app already handles.
+      _resolve(handler, err);
       return;
     }
 
@@ -131,6 +145,17 @@ class BearerAuthInterceptor extends Interceptor {
               SessionRotator.accessEndedMessage(err.response?.data) ?? refusal);
     }
     handler.next(err);
+  }
+
+  /// Hands a 401 back as a response value, or falls back to the error when the
+  /// adapter gave no response at all.
+  static void _resolve(ErrorInterceptorHandler handler, DioException err) {
+    final response = err.response;
+    if (response == null) {
+      handler.next(err);
+    } else {
+      handler.resolve(response);
+    }
   }
 
   Future<void> _endSession({String? message}) async {

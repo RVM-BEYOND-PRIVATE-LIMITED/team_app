@@ -284,8 +284,10 @@ void main() {
         final hosts = _Hosts(_Kind.portal, now: _t0.add(const Duration(minutes: 5)))
           ..forced401s.add(body);
 
-        await expectLater(hosts.scheduler.get<dynamic>('/me'),
-            throwsA(isA<DioException>()));
+        // A controller's 401 is the screen's answer, not a session error: it
+        // comes back as a response value so no debugger stops on it.
+        final response = await hosts.scheduler.get<dynamic>('/me');
+        expect(response.statusCode, 401);
 
         expect(hosts.tokens.unauthorized, 0);
         expect(hosts.refreshes, 0);

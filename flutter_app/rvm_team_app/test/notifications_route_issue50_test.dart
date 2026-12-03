@@ -8,6 +8,7 @@ import 'package:rvm_team_app/features/notifications/bloc/notifications_bloc.dart
 import 'package:rvm_team_app/features/notifications/notifications_screen.dart';
 import 'package:rvm_team_app/injection.dart';
 import 'package:rvm_team_app/push/push_service.dart';
+import 'package:rvm_team_app/widgets/team_kit.dart';
 
 /// team_app #50, item 8: a tap on a notifications-list row opens the row's
 /// `data.route`, and falls back to the request screens `requestRouteFor`
@@ -58,6 +59,24 @@ void main() {
             'request_family': 'leave',
           }),
           '/requests');
+    });
+
+    test(
+        'a team access alert opens the phone queue, other alerts open the alert list',
+        () {
+      // team_app #147: the Scheduler push/inbox row carries kind + alert.
+      expect(
+          securityRouteFor({'kind': 'team_access_alert', 'alert': 'new_phone'}),
+          '/security/phones');
+      expect(
+          securityRouteFor(
+              {'kind': 'team_access_alert', 'alert': 'outside_shift'}),
+          '/security/alerts');
+      expect(securityRouteFor({'kind': 'something_else'}), isNull);
+      expect(
+          notificationRowRoute(
+              'approvals', {'kind': 'team_access_alert', 'alert': 'new_phone'}),
+          '/security/phones');
     });
 
     test('a sales quiz opens the quiz screen, by either backend name', () {
@@ -163,9 +182,9 @@ void main() {
     testWidgets('a read row with nowhere to go stays untappable, as before',
         (tester) async {
       await pumpList(tester);
-      final tile = tester.widget<ListTile>(find.ancestor(
-          of: find.text('Title n4'), matching: find.byType(ListTile)));
-      expect(tile.onTap, isNull);
+      final row = tester.widget<TeamListRow>(find.ancestor(
+          of: find.text('Title n4'), matching: find.byType(TeamListRow)));
+      expect(row.onTap, isNull);
     });
   });
 }

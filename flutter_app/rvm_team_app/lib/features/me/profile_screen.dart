@@ -103,8 +103,7 @@ class _ProfileBody extends StatelessWidget {
       builder: (context, state) {
         if (state.status == LoadStatus.initial ||
             (state.status == LoadStatus.loading && state.data == null)) {
-          return const SizedBox(
-              height: 120, child: Center(child: CircularProgressIndicator()));
+          return const AppLoading(label: 'Loading your profile');
         }
         if (state.status == LoadStatus.failure && state.data == null) {
           return AppError(
@@ -122,55 +121,56 @@ class _ProfileBody extends StatelessWidget {
                 earned.fold<int>(0, (sum, badge) => sum + badge.count);
             return Column(
               children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(RvmSpacing.md),
-                    child: Row(
-                      children: [
-                        // Single audited avatar path (TeamAvatar): dead Supabase
-                        // signed URL (issue13 DNS) falls back to the initial and
-                        // never reaches the framework as an image error (issue22).
-                        // The gold ring is the earned-badge frame (issue 24
-                        // follow-up); with no badges the avatar is unchanged.
-                        EarnedBadgeFrame(
-                          badgeCount: totalEarned,
-                          child: TeamAvatar(
-                            name: e.fullName,
-                            // The ESS sends the bytes inline. Until that backend
-                            // is live, an older https link is deliberately not
-                            // fetched from this screen: resolving the storage
-                            // host on a fresh install is the issue13 crash.
-                            photoUrl: (e.photoUrl ?? '').startsWith('data:')
-                                ? e.photoUrl
-                                : null,
-                            size: 64,
-                            background:
-                                p.secondary.withValues(alpha: 0.16),
-                            foreground: p.ink,
-                          ),
+                TeamCard(
+                  child: Row(
+                    children: [
+                      // Single audited avatar path (TeamAvatar): dead Supabase
+                      // signed URL (issue13 DNS) falls back to the initial and
+                      // never reaches the framework as an image error (issue22).
+                      // The gold ring is the earned-badge frame (issue 24
+                      // follow-up); with no badges the avatar is unchanged.
+                      EarnedBadgeFrame(
+                        badgeCount: totalEarned,
+                        child: TeamAvatar(
+                          name: e.fullName,
+                          // The ESS sends the bytes inline. Until that backend
+                          // is live, an older https link is deliberately not
+                          // fetched from this screen: resolving the storage
+                          // host on a fresh install is the issue13 crash.
+                          photoUrl: (e.photoUrl ?? '').startsWith('data:')
+                              ? e.photoUrl
+                              : null,
+                          size: 64,
                         ),
-                        const SizedBox(width: RvmSpacing.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(e.fullName,
+                      ),
+                      const SizedBox(width: RvmSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(e.fullName,
+                                style: RvmType.h3.copyWith(color: p.text)),
+                            if (e.designation != null)
+                              Text(e.designation!,
                                   style:
-                                      Theme.of(context).textTheme.titleLarge),
-                              if (e.designation != null) Text(e.designation!),
-                              Text(
-                                  [e.department?.name, e.branch?.name]
-                                      .where((s) => s != null && s.isNotEmpty)
-                                      .join(' · '),
-                                  style: Theme.of(context).textTheme.bodySmall),
-                              if (e.noticePeriod)
-                                Text('Notice period',
-                                    style: TextStyle(color: p.warning)),
+                                      RvmType.bodySm.copyWith(color: p.text)),
+                            Text(
+                                [e.department?.name, e.branch?.name]
+                                    .where((s) => s != null && s.isNotEmpty)
+                                    .join(' · '),
+                                style: RvmType.bodySm
+                                    .copyWith(color: p.textMuted)),
+                            if (e.noticePeriod) ...[
+                              const SizedBox(height: RvmSpacing.xs),
+                              const TeamPill(
+                                  label: 'Notice period',
+                                  tone: TeamPillTone.warning,
+                                  dense: true),
                             ],
-                          ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
                 if (earned.isNotEmpty) ...[
@@ -272,50 +272,38 @@ class _TimelineCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     if (events.isEmpty) return const SizedBox.shrink();
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(RvmSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Timeline', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: RvmSpacing.sm),
-            for (final t in events)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(_timelineIcon(t.kind),
-                    size: 18, color: p.secondary),
-                title: Text(t.title,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w600)),
-                subtitle: (t.detail == null && t.at == null)
-                    ? null
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (t.detail != null && t.detail!.trim().isNotEmpty)
-                            Text(t.detail!,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(fontSize: 12, height: 1.3)),
-                          if (t.at != null)
-                            Text(
-                                '${t.at!.toLocal().day}/${t.at!.toLocal().month}/${t.at!.toLocal().year}',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(
-                                      fontSize: 11,
-                                      color: p.subtle,
-                                    )),
-                        ],
-                      ),
-              ),
-          ],
-        ),
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Timeline', style: RvmType.h3.copyWith(color: p.text)),
+          const SizedBox(height: RvmSpacing.sm),
+          for (final t in events)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading:
+                  Icon(_timelineIcon(t.kind), size: 18, color: p.textMuted),
+              title: Text(t.title,
+                  style: RvmType.bodySm
+                      .copyWith(fontWeight: FontWeight.w600, color: p.text)),
+              subtitle: (t.detail == null && t.at == null)
+                  ? null
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (t.detail != null && t.detail!.trim().isNotEmpty)
+                          Text(t.detail!,
+                              style: RvmType.bodySm
+                                  .copyWith(color: p.text, height: 1.3)),
+                        if (t.at != null)
+                          Text(
+                              '${t.at!.toLocal().day}/${t.at!.toLocal().month}/${t.at!.toLocal().year}',
+                              style:
+                                  RvmType.caption.copyWith(color: p.textMuted)),
+                      ],
+                    ),
+            ),
+        ],
       ),
     );
   }
@@ -357,7 +345,7 @@ class _AboutBodyState extends State<_AboutBody> {
   }
 
   Future<void> _edit() async {
-    final saved = await showModalBottomSheet<SocialProfile>(
+    final saved = await showTeamSheet<SocialProfile>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -379,80 +367,69 @@ class _AboutBodyState extends State<_AboutBody> {
       data.anniversaryDate,
       data.bloodGroup
     ].any((s) => s != null && s.trim().isNotEmpty);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(RvmSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.person_outline_rounded,
-                    size: 19, color: p.secondary),
-                const SizedBox(width: 7),
-                Expanded(
-                  child: Text('About you',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w700)),
-                ),
-                TextButton.icon(
-                  onPressed: _edit,
-                  icon: const Icon(Icons.edit_outlined, size: 15),
-                  label: const Text('Edit'),
-                  style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 30),
-                      padding: const EdgeInsets.symmetric(horizontal: 6)),
-                ),
-              ],
-            ),
-            if (!hasAny)
-              Text('Add a short about, your likes and dislikes.',
-                  style: Theme.of(context).textTheme.bodySmall)
-            else ...[
-              if (data.about != null && data.about!.trim().isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Text(data.about!,
-                    style: Theme.of(context).textTheme.bodyMedium),
-              ],
-              if (data.likes != null && data.likes!.trim().isNotEmpty) ...[
-                const SizedBox(height: 8),
-                _SocialLine(
-                    icon: Icons.thumb_up_outlined,
-                    label: 'Likes',
-                    value: data.likes!,
-                    color: p.success),
-              ],
-              if (data.dislikes != null &&
-                  data.dislikes!.trim().isNotEmpty) ...[
-                const SizedBox(height: 6),
-                _SocialLine(
-                    icon: Icons.thumb_down_outlined,
-                    label: 'Dislikes',
-                    value: data.dislikes!,
-                    color: p.warning),
-              ],
-              if (data.bloodGroup != null && data.bloodGroup!.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                _SocialLine(
-                    icon: Icons.bloodtype_outlined,
-                    label: 'Blood group',
-                    value: data.bloodGroup!,
-                    color: p.danger),
-              ],
-              if (data.anniversaryDate != null &&
-                  data.anniversaryDate!.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                _SocialLine(
-                    icon: Icons.celebration_outlined,
-                    label: 'Anniversary',
-                    value: _prettyDate(data.anniversaryDate!),
-                    color: p.secondary),
-              ],
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.person_outline_rounded, size: 19, color: p.textMuted),
+              const SizedBox(width: 7),
+              Expanded(
+                child: Text('About you',
+                    style: RvmType.h3.copyWith(color: p.text)),
+              ),
+              TeamTextButton(
+                label: 'Edit',
+                size: TeamButtonSize.sm,
+                icon: Icons.edit_outlined,
+                onPressed: _edit,
+              ),
+            ],
+          ),
+          if (!hasAny)
+            Text('Add a short about, your likes and dislikes.',
+                style: RvmType.bodySm.copyWith(color: p.textMuted))
+          else ...[
+            if (data.about != null && data.about!.trim().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(data.about!, style: RvmType.bodySm.copyWith(color: p.text)),
+            ],
+            if (data.likes != null && data.likes!.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              _SocialLine(
+                  icon: Icons.thumb_up_outlined,
+                  label: 'Likes',
+                  value: data.likes!,
+                  color: p.textMuted),
+            ],
+            if (data.dislikes != null && data.dislikes!.trim().isNotEmpty) ...[
+              const SizedBox(height: 6),
+              _SocialLine(
+                  icon: Icons.thumb_down_outlined,
+                  label: 'Dislikes',
+                  value: data.dislikes!,
+                  color: p.textMuted),
+            ],
+            if (data.bloodGroup != null && data.bloodGroup!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              _SocialLine(
+                  icon: Icons.bloodtype_outlined,
+                  label: 'Blood group',
+                  value: data.bloodGroup!,
+                  color: p.textMuted),
+            ],
+            if (data.anniversaryDate != null &&
+                data.anniversaryDate!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              _SocialLine(
+                  icon: Icons.celebration_outlined,
+                  label: 'Anniversary',
+                  value: _prettyDate(data.anniversaryDate!),
+                  color: p.textMuted),
             ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -481,11 +458,13 @@ class _SocialLine extends StatelessWidget {
         const SizedBox(width: 7),
         SizedBox(
           width: 92,
+          // The label is text-coloured; [color] tints the icon only (orange
+          // is never small text on white, kit README rule 2).
           child: Text(label,
               style: Theme.of(context)
                   .textTheme
                   .labelSmall
-                  ?.copyWith(color: color, fontWeight: FontWeight.w700)),
+                  ?.copyWith(color: p.text, fontWeight: FontWeight.w700)),
         ),
         Expanded(
           child: Text(value,
@@ -537,7 +516,7 @@ class _AboutSheetState extends State<_AboutSheet> {
 
   Future<void> _pickAnniversary() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: _anniversary ?? now,
       firstDate: DateTime(1950),
@@ -576,60 +555,68 @@ class _AboutSheetState extends State<_AboutSheet> {
     final p = context.palette;
     final bottom = MediaQuery.of(context).viewInsets.bottom;
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottom),
+      padding: EdgeInsets.fromLTRB(
+          RvmSpacing.s5, 0, RvmSpacing.s5, RvmSpacing.s5 + bottom),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Edit about', style: Theme.of(context).textTheme.titleLarge),
+            TeamSheetHeader(
+              title: 'Edit about',
+              icon: Icons.person_outline_rounded,
+              onClose: () => Navigator.of(context).pop(),
+            ),
             const SizedBox(height: RvmSpacing.md),
-            TextField(
-              controller: _about,
-              maxLength: 1000,
-              minLines: 3,
-              maxLines: 6,
-              decoration:
-                  const InputDecoration(labelText: 'About', counterText: ''),
+            TeamField(
+              label: 'About',
+              child: TextField(
+                controller: _about,
+                maxLength: 1000,
+                minLines: 3,
+                maxLines: 6,
+                buildCounter: TeamField.limitCounter,
+              ),
             ),
-            const SizedBox(height: RvmSpacing.sm),
-            TextField(
-              controller: _likes,
-              maxLength: 500,
-              decoration:
-                  const InputDecoration(labelText: 'Likes', counterText: ''),
+            const SizedBox(height: RvmSpacing.s3),
+            TeamField(
+              label: 'Likes',
+              child: TextField(
+                controller: _likes,
+                maxLength: 500,
+                buildCounter: TeamField.limitCounter,
+              ),
             ),
-            const SizedBox(height: RvmSpacing.sm),
-            TextField(
-              controller: _dislikes,
-              maxLength: 500,
-              decoration:
-                  const InputDecoration(labelText: 'Dislikes', counterText: ''),
+            const SizedBox(height: RvmSpacing.s3),
+            TeamField(
+              label: 'Dislikes',
+              child: TextField(
+                controller: _dislikes,
+                maxLength: 500,
+                buildCounter: TeamField.limitCounter,
+              ),
             ),
-            const SizedBox(height: RvmSpacing.sm),
-            OutlinedButton.icon(
-              onPressed: _pickAnniversary,
-              icon: const Icon(Icons.celebration_outlined, size: 18),
-              label: Text(_anniversary == null
+            const SizedBox(height: RvmSpacing.s3),
+            TeamOutlineButton(
+              label: _anniversary == null
                   ? 'Anniversary date'
-                  : _prettyDate(_isoDate(_anniversary!))),
+                  : _prettyDate(_isoDate(_anniversary!)),
+              icon: Icons.celebration_outlined,
+              block: true,
+              onPressed: _pickAnniversary,
             ),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(_error!,
-                    style: TextStyle(color: p.danger)),
+                    style: RvmType.caption.copyWith(color: p.danger)),
               ),
             const SizedBox(height: RvmSpacing.md),
-            FilledButton.icon(
+            TeamPrimaryButton(
+              label: 'Save about',
+              icon: Icons.save_outlined,
+              busy: _saving,
               onPressed: _saving ? null : _save,
-              icon: _saving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.save_outlined, size: 18),
-              label: const Text('Save about'),
             ),
           ],
         ),
@@ -696,56 +683,49 @@ class _ExperienceBody extends StatelessWidget {
       builder: (context, state) {
         final entries = state.data ?? const <WorkExperience>[];
         if (entries.isEmpty) return const SizedBox.shrink();
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(RvmSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Work experience',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700)),
-                const SizedBox(height: RvmSpacing.sm),
-                for (final entry in entries) ...[
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Icons.business_center_outlined,
-                          size: 17, color: p.secondary),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(entry.company,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleSmall
-                                    ?.copyWith(fontWeight: FontWeight.w700)),
-                            Text(entry.roleTitle,
-                                style: Theme.of(context).textTheme.bodyMedium),
-                            Text(
-                                entry.isCurrent
-                                    ? '${_monthYear(entry.fromDate)} – Present'
-                                    : entry.toDate == null
-                                        ? _monthYear(entry.fromDate)
-                                        : '${_monthYear(entry.fromDate)} – ${_monthYear(entry.toDate!)}',
-                                style: Theme.of(context).textTheme.bodySmall),
-                          ],
-                        ),
+        return TeamCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Work experience',
+                  style: RvmType.h3.copyWith(color: p.text)),
+              const SizedBox(height: RvmSpacing.sm),
+              for (final entry in entries) ...[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.business_center_outlined,
+                        size: 17, color: p.textMuted),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(entry.company,
+                              style: RvmType.bodySm.copyWith(
+                                  fontWeight: FontWeight.w700, color: p.text)),
+                          Text(entry.roleTitle,
+                              style: RvmType.bodySm.copyWith(color: p.text)),
+                          Text(
+                              entry.isCurrent
+                                  ? '${_monthYear(entry.fromDate)} – Present'
+                                  : entry.toDate == null
+                                      ? _monthYear(entry.fromDate)
+                                      : '${_monthYear(entry.fromDate)} – ${_monthYear(entry.toDate!)}',
+                              style:
+                                  RvmType.caption.copyWith(color: p.textMuted)),
+                        ],
                       ),
-                    ],
-                  ),
-                  if (entry != entries.last)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 7),
-                      child: Divider(height: 1),
                     ),
-                ],
+                  ],
+                ),
+                if (entry != entries.last)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: Divider(height: 1, color: p.border),
+                  ),
               ],
-            ),
+            ],
           ),
         );
       },
@@ -786,66 +766,54 @@ class _PraiseBody extends StatelessWidget {
         if (page == null || praise.isEmpty) return const SizedBox.shrink();
         final badgesById = {for (final b in page.badges) b.id: b};
         final shown = praise.take(6).toList(growable: false);
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(RvmSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.military_tech_rounded,
-                        size: 20, color: p.secondary),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text('Praise received',
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700)),
-                    ),
-                    Text('${praise.length}',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelLarge
-                            ?.copyWith(color: p.subtle)),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Tap a medal to read what your colleague wrote.',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontSize: 11,
-                        color: p.muted,
-                      ),
-                ),
-                const SizedBox(height: 10),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    const columns = 3;
-                    const gap = 6.0;
-                    final cellWidth =
-                        (constraints.maxWidth - (columns - 1) * gap) / columns;
-                    return Wrap(
-                      spacing: gap,
-                      runSpacing: 10,
-                      children: [
-                        for (final post in shown)
-                          SizedBox(
-                            width: cellWidth,
-                            child: _PraiseMedal(
-                              post: post,
-                              badge: badgesById[post.badgeId],
-                              onTap: () => _showPraiseDialog(
-                                  context, post, badgesById[post.badgeId]),
-                            ),
+        return TeamCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.military_tech_rounded,
+                      size: 20, color: p.textMuted),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text('Praise received',
+                        style: RvmType.h3.copyWith(color: p.text)),
+                  ),
+                  Text('${praise.length}',
+                      style: RvmType.label.copyWith(color: p.textMuted)),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Tap a medal to read what your colleague wrote.',
+                style: RvmType.caption.copyWith(color: p.textMuted),
+              ),
+              const SizedBox(height: 10),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  const columns = 3;
+                  const gap = 6.0;
+                  final cellWidth =
+                      (constraints.maxWidth - (columns - 1) * gap) / columns;
+                  return Wrap(
+                    spacing: gap,
+                    runSpacing: 10,
+                    children: [
+                      for (final post in shown)
+                        SizedBox(
+                          width: cellWidth,
+                          child: _PraiseMedal(
+                            post: post,
+                            badge: badgesById[post.badgeId],
+                            onTap: () => _showPraiseDialog(
+                                context, post, badgesById[post.badgeId]),
                           ),
-                      ],
-                    );
-                  },
-                ),
-              ],
-            ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ],
           ),
         );
       },
@@ -891,7 +859,7 @@ class _PraiseMedal extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
-                      color: p.ink,
+                      color: p.text,
                       height: 1.2,
                     ),
               ),
@@ -903,7 +871,7 @@ class _PraiseMedal extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       fontSize: 10,
-                      color: p.muted,
+                      color: p.textMuted,
                     ),
               ),
             ],
@@ -1023,12 +991,12 @@ class _RibbonClipper extends CustomClipper<Path> {
 
 Future<void> _showPraiseDialog(
     BuildContext context, WallPost post, PraiseBadge? badge) {
-    final p = context.palette;
+  final p = context.palette;
   final label = post.badgeLabel ?? badge?.label ?? 'Praise';
   final author = post.author?.fullName ?? 'A colleague';
   final message = (post.body ?? '').trim();
   final date = _praiseDate(post.createdAt);
-  return showDialog<void>(
+  return showTeamDialog<void>(
     context: context,
     builder: (dialogContext) => Dialog(
       insetPadding: const EdgeInsets.symmetric(
@@ -1047,10 +1015,9 @@ Future<void> _showPraiseDialog(
               const SizedBox(height: RvmSpacing.sm),
               Text(label,
                   textAlign: TextAlign.center,
-                  style: Theme.of(dialogContext)
-                      .textTheme
-                      .titleLarge
-                      ?.copyWith(fontWeight: FontWeight.w700)),
+                  style: RvmType.h3.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: context.palette.text)),
               const SizedBox(height: 2),
               Text('Praise from $author',
                   textAlign: TextAlign.center,
@@ -1058,24 +1025,21 @@ Future<void> _showPraiseDialog(
               if (date.isNotEmpty)
                 Text(date,
                     textAlign: TextAlign.center,
-                    style: Theme.of(dialogContext)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(fontSize: 11, color: p.subtle)),
+                    style: RvmType.caption.copyWith(color: p.textMuted)),
               const SizedBox(height: RvmSpacing.md),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: p.cardElevated,
-                  borderRadius: BorderRadius.circular(RvmRadii.md),
-                  border: Border.all(color: p.line),
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(RvmRadius.md),
+                  border: Border.all(color: p.border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Icon(Icons.format_quote_rounded,
-                        size: 20, color: p.secondary),
+                        size: 20, color: p.textMuted),
                     const SizedBox(height: 4),
                     Text(
                       message.isEmpty
@@ -1131,30 +1095,19 @@ class _Section extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (rows.isEmpty) return const SizedBox.shrink();
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(RvmSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: RvmSpacing.sm),
-            for (final r in rows)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                        width: 110,
-                        child: Text(r.$1,
-                            style: Theme.of(context).textTheme.bodySmall)),
-                    Expanded(child: Text(r.$2)),
-                  ],
-                ),
-              ),
-          ],
-        ),
+    final p = context.palette;
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: RvmType.h3.copyWith(color: p.text)),
+          const SizedBox(height: RvmSpacing.sm),
+          for (final r in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: TeamInfoRow(label: r.$1, value: r.$2),
+            ),
+        ],
       ),
     );
   }

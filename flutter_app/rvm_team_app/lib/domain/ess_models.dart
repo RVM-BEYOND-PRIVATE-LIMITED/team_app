@@ -1,3 +1,4 @@
+import 'package:core_network/core_network.dart';
 import 'package:equatable/equatable.dart';
 
 /// Models for the Team RVM ESS backend (`team_app`, `/api/ess`), shaped by
@@ -262,6 +263,7 @@ class EssCapabilities extends Equatable {
     required this.integrityRequired,
     this.feedbackSend = false,
     this.feedbackReview = false,
+    this.requestTypes = const [],
   });
 
   final List<String> tabs;
@@ -287,6 +289,18 @@ class EssCapabilities extends Equatable {
   final bool feedbackSend;
   final bool feedbackReview;
 
+  /// `requests.types` from `GET /me/capabilities`: the request types the
+  /// server offers this person, each with its own `offered` flag. WFH is
+  /// `offered` only for the employees HR enabled in `hr_ess_wfh_allowances`
+  /// (KP, 22 Oct), so the app can hide the WFH entry for everyone else.
+  final List<LeaveBalanceType> requestTypes;
+
+  /// True when the server offers work from home to this person. The Scheduler
+  /// enables it per employee (HR's allowance), so this is the one answer that
+  /// decides whether the WFH entry is shown at all.
+  bool get wfhOffered =>
+      requestTypes.any((type) => type.type == 'wfh' && type.offered);
+
   bool get canSeeHrTools => hrScope.isNotEmpty || approvalsAnyRequest;
 
   factory EssCapabilities.fromJson(Map<String, dynamic> j) {
@@ -297,6 +311,7 @@ class EssCapabilities extends Equatable {
     final push = _map(j['push']) ?? const {};
     final integrity = _map(j['integrity']) ?? const {};
     final feedback = _map(j['feedback']) ?? const {};
+    final requests = _map(j['requests']) ?? const {};
     return EssCapabilities(
       tabs: _strings(j['tabs']),
       sectionTime: _bool(sections['time']),
@@ -317,6 +332,9 @@ class EssCapabilities extends Equatable {
       integrityRequired: _bool(integrity['required']),
       feedbackSend: _bool(feedback['send']),
       feedbackReview: _bool(feedback['review']),
+      requestTypes: _maps(requests['types'])
+          .map(LeaveBalanceType.fromJson)
+          .toList(growable: false),
     );
   }
 
@@ -330,6 +348,7 @@ class EssCapabilities extends Equatable {
         wallPost,
         feedbackSend,
         feedbackReview,
+        requestTypes,
       ];
 }
 
@@ -854,6 +873,8 @@ class OrgCard extends Equatable {
     this.phone,
     this.employmentStatus,
     required this.noticePeriod,
+    this.photoUrl,
+    this.photoUpdatedAt,
   });
 
   final String id;
@@ -866,6 +887,8 @@ class OrgCard extends Equatable {
   final String? phone;
   final String? employmentStatus;
   final bool noticePeriod;
+  final String? photoUrl;
+  final String? photoUpdatedAt;
 
   factory OrgCard.fromJson(Map<String, dynamic> j) => OrgCard(
         id: _str(j['id']) ?? '',
@@ -882,7 +905,13 @@ class OrgCard extends Equatable {
         phone: _str(j['phone']),
         employmentStatus: _str(j['employment_status']),
         noticePeriod: _bool(j['notice_period']),
+        photoUrl: _str(j['photo_url']),
+        photoUpdatedAt: _str(j['photo_updated_at']),
       );
+
+  /// Cache key for the avatar bytes: the person and the stored photo's stamp, never the
+  /// short-lived URL (issue #139, R2).
+  String get photoCacheKey => '$id|${photoUpdatedAt ?? ''}';
 
   @override
   List<Object?> get props => [
@@ -893,7 +922,9 @@ class OrgCard extends Equatable {
         branch,
         email,
         phone,
-        noticePeriod
+        noticePeriod,
+        photoUrl,
+        photoUpdatedAt,
       ];
 }
 
@@ -1782,11 +1813,16 @@ class LeaveRoute extends Equatable {
 /// Scheduler's approver mapping makes them a leave approver at all.
 class ApprovalsSummary extends Equatable {
   const ApprovalsSummary(
-      {required this.pending, required this.canApproveLeave});
+      {required this.pending,
+      required this.canApproveLeave,
+      this.pendingPhones = 0});
   final int pending;
   final bool canApproveLeave;
+
+  /// New phones waiting for an HR/Super Admin decision (team_app #147).
+  final int pendingPhones;
   @override
-  List<Object?> get props => [pending, canApproveLeave];
+  List<Object?> get props => [pending, canApproveLeave, pendingPhones];
 }
 
 /// `GET /hr/my-attendance/leave/route?day=&end_day=&portion=`.
@@ -2180,8 +2216,37 @@ class NotificationCategorySetting extends Equatable {
         'acknowledgements' => 'Acknowledgements',
         'polls' => 'Polls',
         'helpdesk' => 'Helpdesk',
-        _ => category,
+        'crm_callback' => 'CRM callbacks',
+        'crm_call' => 'CRM calls',
+        'crm_lead_assigned' || 'crm_lead_assign' => 'CRM lead assigned',
+        'crm_followup' || 'crm_follow_up' => 'CRM follow-ups',
+        'crm_alert' => 'CRM alerts',
+        'crm_one_on_one' => 'CRM one-on-ones',
+        'crm_training' => 'CRM training',
+        'leave' => 'Leave',
+        'attendance' => 'Attendance',
+        'fees' => 'Fees',
+        'placement' => 'Placement',
+        'payroll' => 'Payroll',
+        'security' => 'Security',
+        _ => _humanize(category),
       };
+
+  /// A server key nobody has named yet still reads as words, never
+  /// `crm_lead_assign`.
+  static String _humanize(String key) {
+    final words = key
+        .replaceAll(RegExp(r'[_-]+'), ' ')
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.isEmpty) return key;
+    final first = words.first;
+    words[0] = first[0].toUpperCase() + first.substring(1);
+    return words.join(' ');
+  }
+
   factory NotificationCategorySetting.fromJson(Map<String, dynamic> j) =>
       NotificationCategorySetting(
           category: _str(j['category']) ?? '', enabled: _bool(j['enabled']));
@@ -2235,19 +2300,27 @@ class WallPerson extends Equatable {
       {required this.id,
       required this.fullName,
       this.employeeCode,
-      this.designation});
+      this.designation,
+      this.photoUrl,
+      this.photoUpdatedAt});
   final String id;
   final String fullName;
   final String? employeeCode;
   final String? designation;
+  final String? photoUrl;
+  final String? photoUpdatedAt;
   factory WallPerson.fromJson(Map<String, dynamic> j) => WallPerson(
         id: _str(j['id']) ?? '',
         fullName: _str(j['full_name']) ?? '',
         employeeCode: _str(j['employee_code']),
         designation: _str(j['designation']),
+        photoUrl: _str(j['photo_url']),
+        photoUpdatedAt: _str(j['photo_updated_at']),
       );
+  String get photoCacheKey => '$id|${photoUpdatedAt ?? ''}';
   @override
-  List<Object?> get props => [id, fullName, employeeCode, designation];
+  List<Object?> get props =>
+      [id, fullName, employeeCode, designation, photoUrl, photoUpdatedAt];
 }
 
 class WallReactionCounts extends Equatable {
@@ -3043,9 +3116,20 @@ class HelpdeskTicketDetail extends Equatable {
 }
 
 class HelpdeskQueue extends Equatable {
-  const HelpdeskQueue({required this.tickets, required this.categories});
+  const HelpdeskQueue({
+    required this.tickets,
+    required this.categories,
+    this.failure,
+  });
   final List<HelpdeskTicket> tickets;
   final List<HelpdeskCategory> categories;
+
+  /// A refusal the queue read came back as a value instead of an exception
+  /// (a `403 HR_ACCESS_DENIED` for a role the queue does not serve), so the
+  /// screen shows the reason without the debugger stopping on a thrown
+  /// [Failure].
+  final Failure? failure;
+
   factory HelpdeskQueue.fromJson(Map<String, dynamic> j) => HelpdeskQueue(
         tickets: _maps(j['tickets'])
             .map(HelpdeskTicket.fromJson)
@@ -3055,7 +3139,7 @@ class HelpdeskQueue extends Equatable {
             .toList(growable: false),
       );
   @override
-  List<Object?> get props => [tickets, categories];
+  List<Object?> get props => [tickets, categories, failure];
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -3534,6 +3618,57 @@ class ClassRoster extends Equatable {
   @override
   List<Object?> get props =>
       [batchId, batchName, date, alreadyMarked, canEdit, students];
+}
+
+class MeetAttendanceRow extends Equatable {
+  const MeetAttendanceRow({
+    required this.studentId,
+    required this.name,
+    this.admissionNumber,
+    required this.present,
+  });
+  final String studentId, name;
+  final String? admissionNumber;
+  final bool present;
+
+  MeetAttendanceRow copyWith({bool? present}) => MeetAttendanceRow(
+      studentId: studentId,
+      name: name,
+      admissionNumber: admissionNumber,
+      present: present ?? this.present);
+
+  static MeetAttendanceRow? tryParse(Object? value) {
+    final j = _map(value);
+    if (j == null) return null;
+    final id = _str(j['student_id'] ?? j['id']) ?? '';
+    if (id.isEmpty) return null;
+    return MeetAttendanceRow(
+      studentId: id,
+      name: _str(j['name'] ?? j['full_name']) ?? '',
+      admissionNumber: _str(j['admission_number']),
+      present: _bool(j['present']),
+    );
+  }
+
+  @override
+  List<Object?> get props => [studentId, name, admissionNumber, present];
+}
+
+class MeetAttendance extends Equatable {
+  const MeetAttendance({required this.date, required this.rows});
+  final String date;
+  final List<MeetAttendanceRow> rows;
+
+  static MeetAttendance fromJson(Map<String, dynamic> j) => MeetAttendance(
+        date: _str(j['date']) ?? '',
+        rows: [
+          for (final r in _maps(j['students'] ?? j['rows']))
+            if (MeetAttendanceRow.tryParse(r) case final row?) row,
+        ],
+      );
+
+  @override
+  List<Object?> get props => [date, rows];
 }
 
 class ApprovalChainEntry extends Equatable {

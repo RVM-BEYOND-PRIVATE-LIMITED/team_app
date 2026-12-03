@@ -33,6 +33,8 @@ describe('POST /api/ess/wall/posts', () => {
       comment_count: 0,
     });
     expect(res.body.post.author).toMatchObject({ id: people.faculty.employee.id, full_name: 'Test CAD Faculty' });
+    expect(res.body.post.author.photo_url).toContain('storage.test');
+    expect(res.body.post.author.photo_updated_at).toBe('2026-11-20T10:00:00.000Z');
     expect(res.body.post.mentions).toEqual([
       expect.objectContaining({ id: people.hr.employee.id, full_name: 'Test HR Manager' }),
     ]);

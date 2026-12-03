@@ -7,12 +7,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../app_feedback.dart';
 import '../../widgets/image_crop_screen.dart';
+import '../../widgets/team_overlays.dart';
 import 'bloc/wall_bloc.dart';
 import 'mention_picker.dart';
 
 Future<void> showCreatePostSheet(BuildContext context) {
   final bloc = context.read<WallBloc>();
-  return showModalBottomSheet<void>(
+  return showTeamSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -56,7 +57,7 @@ class _CreatePostSheetState extends State<_CreatePostSheet> {
       '${_closes.year.toString().padLeft(4, '0')}-${_closes.month.toString().padLeft(2, '0')}-${_closes.day.toString().padLeft(2, '0')}';
 
   Future<void> _pickClose() async {
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: _closes,
       firstDate: DateTime.now(),

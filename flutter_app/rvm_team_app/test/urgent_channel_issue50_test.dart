@@ -51,7 +51,7 @@ void main() {
       expect(quiz.name, 'Sales quiz');
       expect(quiz.importance, Importance.max);
       expect(quiz.playSound, isTrue);
-      expect(quiz.sound, isNull);
+      expect(quiz.sound, isNull); // the phone's own sound, on its own channel
     });
 
     test('all are created, and one failure does not stop the others', () async {

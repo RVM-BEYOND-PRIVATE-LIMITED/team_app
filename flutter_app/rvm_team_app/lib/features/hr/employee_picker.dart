@@ -1,15 +1,17 @@
 import 'dart:async';
 
 import 'package:core_network/core_network.dart';
+import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../../data/repositories/ess_repository.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
+import '../../widgets/team_kit.dart';
 
 /// Picks a colleague through the directory (used by the HR desks).
 Future<OrgCard?> pickEmployee(BuildContext context, {String title = 'Choose an employee'}) =>
-    showDialog<OrgCard>(context: context, builder: (_) => _EmployeePicker(title: title));
+    showTeamDialog<OrgCard>(context: context, builder: (_) => _EmployeePicker(title: title));
 
 class _EmployeePicker extends StatefulWidget {
   const _EmployeePicker({required this.title});
@@ -61,8 +63,10 @@ class _EmployeePickerState extends State<_EmployeePicker> {
       title: Text(widget.title),
       content: SizedBox(
         width: 380,
+        // A bounded height, so the list scrolls at large text instead of
+        // overflowing the dialog (320 px at text x3, #156).
+        height: 360,
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: _query,
@@ -70,10 +74,21 @@ class _EmployeePickerState extends State<_EmployeePicker> {
               onChanged: _onChanged,
               decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Name or employee code'),
             ),
-            if (_loading) const Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator()),
-            Flexible(
+            if (_loading)
+              // No spinner: the kit's grey blocks while the search runs.
+              const Padding(
+                padding: EdgeInsets.all(RvmSpacing.sm),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TeamSkeleton.line(widthFactor: 0.7),
+                    SizedBox(height: RvmSpacing.s3),
+                    TeamSkeleton.line(widthFactor: 0.9),
+                  ],
+                ),
+              ),
+            Expanded(
               child: ListView(
-                shrinkWrap: true,
                 children: [
                   for (final p in _results.take(8))
                     ListTile(
@@ -88,7 +103,13 @@ class _EmployeePickerState extends State<_EmployeePicker> {
           ],
         ),
       ),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'))],
+      actions: [
+        TeamTextButton(
+          label: 'Cancel',
+          size: TeamButtonSize.md,
+          onPressed: () => Navigator.pop(context),
+        ),
+      ],
     );
   }
 }

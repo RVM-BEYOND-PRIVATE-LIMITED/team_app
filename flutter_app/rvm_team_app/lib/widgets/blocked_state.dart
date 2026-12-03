@@ -2,6 +2,9 @@ import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 
+import 'states.dart';
+import 'team_kit.dart';
+
 /// Why a screen cannot be used right now (team_app #50, item 12).
 enum BlockedReason {
   /// The module is switched off for everyone.
@@ -33,11 +36,19 @@ enum BlockedReason {
         'Tell HR if this is wrong.',
   ),
 
+  /// This sign-in is not on the phone HR bound to the employee.
+  deviceNotBound(
+    icon: Icons.phone_disabled_outlined,
+    title: 'This phone is not approved',
+    message: 'Ask HR to approve this phone, then try again.',
+  ),
+
   /// The lead belongs to another caller (Scheduler `CRM_NOT_YOUR_LEAD`).
   notOwner(
     icon: Icons.person_off_outlined,
     title: 'Another caller has this lead',
-    message: 'Look it up by its full number to open it, or ask the Team Leader.',
+    message:
+        'Look it up by its full number to open it, or ask the Team Leader.',
   ),
 
   /// This build is older than the minimum version the server accepts.
@@ -99,8 +110,9 @@ BlockedReason? blockedReasonFor(Object? failure) => switch (failure) {
         BlockedReason.outsideShift,
       ForbiddenFailure(code: 'DEVICE_APPROVAL_PENDING') =>
         BlockedReason.pilotOnly,
-      ForbiddenFailure(code: 'SESSION_SUPERSEDED') =>
-        BlockedReason.notOwner,
+      ForbiddenFailure(code: 'DEVICE_NOT_BOUND') =>
+        BlockedReason.deviceNotBound,
+      ForbiddenFailure(code: 'SESSION_SUPERSEDED') => BlockedReason.notOwner,
       ForbiddenFailure(code: 'CRM_NOT_YOUR_LEAD') => BlockedReason.notOwner,
       ForbiddenFailure(code: 'CRM_NO_ACCESS') ||
       ForbiddenFailure(code: 'CRM_ACCESS_DENIED') ||
@@ -113,6 +125,15 @@ BlockedReason? blockedReasonFor(Object? failure) => switch (failure) {
 /// an icon, a title, what to do, and at most one action. It fills the space
 /// it is given and scrolls rather than overflow on a small phone or with large
 /// text.
+///
+/// rvm-ds@1 (team_app #156, build plan step 10): the kit's centred state
+/// ([TeamStateFrame], components.html `.center`): the reason's icon in a
+/// 64 px circle, the title as the h2 and the message in muted body-sm (the
+/// team.crm_lead empty state's `h2` and `.p.muted.sm`), and the action as
+/// the full-width orange fade (`team.cmp.BlockedState` C01: button
+/// primary-lg, `btn btn-block btn-primary`), between the frame's 16 px
+/// sides. The blocked screen stands in for the whole screen, so its action
+/// is that screen's one main action (README rule 1).
 class BlockedState extends StatelessWidget {
   const BlockedState({
     super.key,
@@ -137,37 +158,29 @@ class BlockedState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     final text = Theme.of(context).textTheme;
     final label = actionLabel;
     return Material(
-      color: Theme.of(context).colorScheme.surface,
-      child: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(RvmSpacing.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(reason.icon, size: 48),
-              const SizedBox(height: RvmSpacing.md),
-              Text(reason.title,
-                  textAlign: TextAlign.center, style: text.titleLarge),
-              const SizedBox(height: RvmSpacing.sm),
-              Text(
-                message ?? reason.message,
-                textAlign: TextAlign.center,
-                style: text.bodyMedium,
-              ),
-              if (label != null) ...[
-                const SizedBox(height: RvmSpacing.lg),
-                FilledButton.icon(
-                  onPressed: onAction,
-                  icon: Icon(actionIcon),
-                  label: Text(label),
-                ),
-              ],
-            ],
+      color: p.bg,
+      child: TeamStateFrame(
+        icon: reason.icon,
+        children: [
+          TeamFitText(reason.title,
+              textAlign: TextAlign.center, style: text.headlineSmall),
+          TeamFitText(
+            message ?? reason.message,
+            textAlign: TextAlign.center,
+            style: text.bodyMedium?.copyWith(color: p.textMuted),
           ),
-        ),
+          if (label != null)
+            TeamFadeButton(
+              label: label,
+              icon: actionIcon,
+              block: true,
+              onPressed: onAction,
+            ),
+        ],
       ),
     );
   }

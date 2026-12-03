@@ -12,7 +12,7 @@ import 'bloc/requests_bloc.dart';
 /// Opens the raise-request form as a bottom sheet, keeping the requests bloc.
 Future<void> showRaiseRequestSheet(BuildContext context) {
   final bloc = context.read<RequestsBloc>();
-  return showModalBottomSheet<void>(
+  return showTeamSheet<void>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
@@ -58,6 +58,9 @@ class _RaiseSheetState extends State<_RaiseSheet> {
   }
 
   void _setFamily(String family) {
+    // The kit tabs report a tap on the current segment too; keep a filled
+    // form when the person taps the family already chosen.
+    if (family == _family) return;
     setState(() {
       _family = family;
       _type = family == 'leave' ? 'cl' : 'on_duty';
@@ -154,7 +157,7 @@ class _RaiseSheetState extends State<_RaiseSheet> {
   String get _endDayIso => _iso(_multiDay ? _endDay : _day);
 
   Future<void> _pickDay() async {
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: _day,
       firstDate: _firstSelectable,
@@ -173,7 +176,7 @@ class _RaiseSheetState extends State<_RaiseSheet> {
 
   Future<void> _pickEndDay() async {
     final now = DateTime.now();
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: _endDay.isBefore(_day) ? _day : _endDay,
       firstDate: _day,
@@ -430,21 +433,13 @@ class _RaiseSheetState extends State<_RaiseSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text('New request',
-                  style: Theme.of(context).textTheme.titleLarge),
+                  style: RvmType.h3.copyWith(color: p.text)),
               const SizedBox(height: RvmSpacing.md),
-              SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(
-                      value: 'attendance',
-                      label: Text('Attendance'),
-                      icon: Icon(Icons.schedule)),
-                  ButtonSegment(
-                      value: 'leave',
-                      label: Text('Leave'),
-                      icon: Icon(Icons.beach_access_outlined)),
-                ],
-                selected: {_family},
-                onSelectionChanged: (s) => _setFamily(s.first),
+              TeamSegmentedTabs(
+                labels: const ['Attendance', 'Leave'],
+                selectedIndex: _family == 'leave' ? 1 : 0,
+                onChanged: (i) =>
+                    _setFamily(i == 1 ? 'leave' : 'attendance'),
               ),
               const SizedBox(height: RvmSpacing.md),
               DropdownButtonFormField<String>(
@@ -455,8 +450,7 @@ class _RaiseSheetState extends State<_RaiseSheet> {
                 initialValue: _type,
                 // The leave labels are long (#43); fit any phone width.
                 isExpanded: true,
-                decoration: const InputDecoration(
-                    labelText: 'Type', border: OutlineInputBorder()),
+                decoration: const InputDecoration(labelText: 'Type'),
                 items: [
                   for (final t in types)
                     DropdownMenuItem(
@@ -469,11 +463,12 @@ class _RaiseSheetState extends State<_RaiseSheet> {
                 },
               ),
               const SizedBox(height: RvmSpacing.md),
-              OutlinedButton.icon(
+              TeamOutlineButton(
                 onPressed: _pickDay,
-                icon: const Icon(Icons.calendar_month_rounded),
-                label: Text(
-                    '${_multiDay ? 'From' : 'Date'}: ${MaterialLocalizations.of(context).formatMediumDate(_day)}'),
+                icon: Icons.calendar_month_rounded,
+                block: true,
+                label:
+                    '${_multiDay ? 'From' : 'Date'}: ${MaterialLocalizations.of(context).formatMediumDate(_day)}',
               ),
               if (_family == 'leave') ...[
                 const SizedBox(height: 6),
@@ -482,27 +477,15 @@ class _RaiseSheetState extends State<_RaiseSheet> {
                 Text(
                   leave?.shortNoticeMessage ??
                       'Leave in the next 3 days cannot be applied for here. Contact HR, who will enter it, and tell your approver. Leave can be applied for from the 4th day.',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontSize: 10.5,
-                        color: p.subtle,
-                      ),
+                  style: RvmType.bodySm.copyWith(color: p.textMuted),
                 ),
                 const SizedBox(height: RvmSpacing.sm),
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(
-                        value: false,
-                        label: Text('Single day'),
-                        icon: Icon(Icons.today_rounded)),
-                    ButtonSegment(
-                        value: true,
-                        label: Text('Multiple days'),
-                        icon: Icon(Icons.date_range_rounded)),
-                  ],
-                  selected: {_multiDay},
-                  onSelectionChanged: (s) {
+                TeamSegmentedTabs(
+                  labels: const ['Single day', 'Multiple days'],
+                  selectedIndex: _multiDay ? 1 : 0,
+                  onChanged: (i) {
                     setState(() {
-                      _multiDay = s.first;
+                      _multiDay = i == 1;
                       _endDay = _day;
                       _error = null;
                     });
@@ -511,26 +494,29 @@ class _RaiseSheetState extends State<_RaiseSheet> {
                 ),
                 if (_multiDay) ...[
                   const SizedBox(height: RvmSpacing.sm),
-                  OutlinedButton.icon(
+                  TeamOutlineButton(
                     onPressed: _pickEndDay,
-                    icon: const Icon(Icons.event_available_rounded),
-                    label: Text(
-                        'To: ${MaterialLocalizations.of(context).formatMediumDate(_endDay)}'),
+                    icon: Icons.event_available_rounded,
+                    block: true,
+                    label:
+                        'To: ${MaterialLocalizations.of(context).formatMediumDate(_endDay)}',
                   ),
                 ],
                 const SizedBox(height: RvmSpacing.sm),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'full', label: Text('Full day')),
-                    ButtonSegment(
-                        value: 'first_half', label: Text('First half')),
-                    ButtonSegment(
-                        value: 'second_half', label: Text('Second half')),
-                  ],
-                  selected: {_portion},
-                  onSelectionChanged: (s) {
+                TeamSegmentedTabs(
+                  labels: const ['Full day', 'First half', 'Second half'],
+                  selectedIndex: switch (_portion) {
+                    'first_half' => 1,
+                    'second_half' => 2,
+                    _ => 0,
+                  },
+                  onChanged: (i) {
                     setState(() {
-                      _portion = s.first;
+                      _portion = switch (i) {
+                        1 => 'first_half',
+                        2 => 'second_half',
+                        _ => 'full',
+                      };
                       if (_portion != 'full') _multiDay = false;
                       _error = null;
                     });
@@ -544,10 +530,7 @@ class _RaiseSheetState extends State<_RaiseSheet> {
                       : _type == 'cl'
                           ? 'Uses your casual leave for the month if you have it; the rest is written as leave without pay.'
                           : 'Written as leave without pay. A half day counts as 0.5.',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontSize: 10.5,
-                        color: p.subtle,
-                      ),
+                  style: RvmType.bodySm.copyWith(color: p.textMuted),
                 ),
                 if (leave == null) ...[
                   const SizedBox(height: RvmSpacing.sm),
@@ -580,9 +563,7 @@ class _RaiseSheetState extends State<_RaiseSheet> {
                   controller: _place,
                   maxLength: 120,
                   decoration: const InputDecoration(
-                      labelText: 'Place',
-                      counterText: '',
-                      border: OutlineInputBorder()),
+                      labelText: 'Place', counterText: ''),
                 ),
               if (_type == 'fix_a_day') ...[
                 const SizedBox(height: RvmSpacing.sm),
@@ -620,9 +601,7 @@ class _RaiseSheetState extends State<_RaiseSheet> {
                 maxLines: 4,
                 maxLength: 1000,
                 decoration: const InputDecoration(
-                    labelText: 'Reason',
-                    alignLabelWithHint: true,
-                    border: OutlineInputBorder()),
+                    labelText: 'Reason', alignLabelWithHint: true),
               ),
               if (_error != null) ...[
                 const SizedBox(height: RvmSpacing.sm),
@@ -633,14 +612,11 @@ class _RaiseSheetState extends State<_RaiseSheet> {
                 ),
               ],
               const SizedBox(height: RvmSpacing.sm),
-              FilledButton(
+              TeamFadeButton(
+                label: 'Send to approver',
+                block: true,
+                busy: submitting,
                 onPressed: submitting ? null : _submit,
-                child: submitting
-                    ? const SizedBox(
-                        height: 18,
-                        width: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('Send to approver'),
               ),
             ],
           ),
@@ -665,10 +641,7 @@ class _RoutePreview extends StatelessWidget {
     if (summary == null) {
       return Text(
         loading ? 'Checking who approves…' : 'Your approver is set by HR.',
-        style: Theme.of(context)
-            .textTheme
-            .bodySmall
-            ?.copyWith(fontSize: 10.5, color: p.subtle),
+        style: RvmType.bodySm.copyWith(color: p.textMuted),
       );
     }
     final note = route?.routingNoteLabel;
@@ -711,7 +684,6 @@ class _TimeField extends StatelessWidget {
                     onPressed: () => controller.clear(),
                     icon: const Icon(Icons.clear_rounded, size: 17),
                   ),
-            border: const OutlineInputBorder(),
           ),
         );
       },

@@ -69,13 +69,19 @@ String _jwt(Map<String, dynamic> payload) {
 class _FakeTokens implements TokenStore, EssTokenStore {
   String? schedulerToken = 'stored-token';
   String? refreshToken;
+  bool clearAfterFirstRead = false;
+  int _reads = 0;
   int unauthorized = 0;
 
   /// The message each [onUnauthorized] carried, in order.
   final List<String?> messages = [];
 
   @override
-  Future<String?> readSchedulerToken() async => schedulerToken;
+  Future<String?> readSchedulerToken() async {
+    _reads++;
+    if (clearAfterFirstRead && _reads > 1) schedulerToken = null;
+    return schedulerToken;
+  }
 
   @override
   Future<void> onUnauthorized({String? message}) async {
@@ -123,6 +129,23 @@ void main() {
         dio.get<dynamic>('/me/capabilities'), throwsA(isA<DioException>()));
 
     expect(tokens.unauthorized, 1);
+  });
+
+  test('a 401 after sign-out is a value, not an unhandled error', () async {
+    final tokens = _FakeTokens()
+      ..schedulerToken = 'stored-token'
+      ..clearAfterFirstRead = true;
+    final dio = _dioWith(_RefusingAdapter(401))
+      ..interceptors.add(EssAuthInterceptor(
+        tokens: tokens,
+        essTokens: tokens,
+        refreshDio: _dioWith(_RefusingAdapter(401)),
+      ));
+
+    final response = await dio.get<dynamic>('/me/capabilities');
+
+    expect(response.statusCode, 401);
+    expect(tokens.unauthorized, 0);
   });
 
   test('a 401 WRONG_PASSWORD reaches the screen and never signs out',

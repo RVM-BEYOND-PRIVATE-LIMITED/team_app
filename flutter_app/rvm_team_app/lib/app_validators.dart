@@ -81,7 +81,10 @@ bool isValidIsoDate(String value) {
 /// A date of birth: a real date, not in the future, within a sane range.
 bool isValidDob(String value, {DateTime? now}) {
   if (!isValidIsoDate(value)) return false;
-  final date = DateTime.parse(value.trim());
+  // tryParse: the regex and the round-trip check above already prove the text,
+  // but a date parser must never be able to throw on a form's value.
+  final date = DateTime.tryParse(value.trim());
+  if (date == null) return false;
   final today = now ?? DateTime.now();
   final earliest = DateTime(today.year - 100, today.month, today.day);
   final latest = DateTime(today.year, today.month, today.day);

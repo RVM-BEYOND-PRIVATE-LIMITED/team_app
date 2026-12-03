@@ -7,9 +7,19 @@ import '../../data/repositories/ess_repository.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
-import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
+import '../../widgets/team_refresh.dart';
 
 /// G5: the team queue — the tickets of the categories the caller's role serves.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 28; kit
+/// team.helpdesk_queue): the shell app bar "Team queue" with its back
+/// arrow, then the old header's line ("Tickets your role serves") in the
+/// muted body, the tickets as rows in one card (C03: the ref and subject,
+/// the category, the status, who has it, overdue in crimson), then
+/// "Refresh" as a row in its own card (C01; it was an app-bar icon). A
+/// failed first load is the kit's error state with Retry (C02). No fade. A
+/// pull reloads and waits for the answer.
 class HelpdeskQueueScreen extends StatefulWidget {
   const HelpdeskQueueScreen({super.key});
 
@@ -38,6 +48,7 @@ class _HelpdeskQueueScreenState extends State<HelpdeskQueueScreen> {
       if (!mounted) return;
       setState(() {
         _queue = queue;
+        _failure = queue.failure;
         _loading = false;
       });
     } on Failure catch (f) {
@@ -51,28 +62,42 @@ class _HelpdeskQueueScreenState extends State<HelpdeskQueueScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.palette;
     return Scaffold(
-      body: Column(
-        children: [
-          TeamPageHeader(
-            title: 'Team queue',
-            subtitle: const Text('Tickets your role serves'),
-            actions: [
-              TeamHeaderAction(
-                  icon: Icons.refresh_rounded,
-                  tooltip: 'Refresh',
-                  onPressed: _load),
-            ],
-          ),
-          Expanded(child: _body()),
-        ],
+      backgroundColor: p.bg,
+      appBar: AppBar(title: const Text('Team queue')),
+      body: RefreshIndicator(
+        onRefresh: () => _load().timeout(teamRefreshTimeout, onTimeout: () {}),
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(RvmSpacing.s5),
+          children: [
+            Text('Tickets your role serves',
+                style: RvmType.body.copyWith(color: p.textMuted)),
+            const SizedBox(height: RvmSpacing.md),
+            _body(),
+            const SizedBox(height: RvmSpacing.md),
+            // C01.
+            TeamListCard(rows: [
+              TeamListRow(
+                icon: Icons.refresh_rounded,
+                title: 'Refresh',
+                onTap: _load,
+              ),
+            ]),
+          ],
+        ),
       ),
     );
   }
 
   Widget _body() {
-    if (_loading && _queue == null) return const AppLoading();
-    if (_failure != null && _queue == null) {
+    final p = context.palette;
+    if (_loading && _queue == null) {
+      return const AppLoading(label: 'Loading the queue…');
+    }
+    if (_failure != null &&
+        (_queue == null || _queue!.tickets.isEmpty)) {
       return AppError(message: _failure!.message, onRetry: _load);
     }
     final queue = _queue;
@@ -80,30 +105,27 @@ class _HelpdeskQueueScreenState extends State<HelpdeskQueueScreen> {
       return const AppEmpty(
           icon: Icons.inbox_outlined, message: 'The queue is empty.');
     }
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView.separated(
-        padding: const EdgeInsets.all(RvmSpacing.md),
-        itemCount: queue.tickets.length,
-        separatorBuilder: (_, __) => const SizedBox(height: RvmSpacing.sm),
-        itemBuilder: (context, i) {
-          final t = queue.tickets[i];
-          return Card(
-            child: ListTile(
-              onTap: () => context.push('/helpdesk/ticket/${t.id}'),
-              title: Text('${t.ref} · ${t.subject}',
-                  overflow: TextOverflow.ellipsis),
-              subtitle: Text([
+    return TeamListCard(rows: [
+      for (final t in queue.tickets)
+        TeamListRow(
+          title: '${t.ref} · ${t.subject}',
+          onTap: () => context.push('/helpdesk/ticket/${t.id}'),
+          subtitleWidget: Text.rich(
+            TextSpan(children: [
+              TextSpan(
+                  text: [
                 t.category.name,
                 t.status.replaceAll('_', ' '),
                 if (t.assignee != null) 'with ${t.assignee!.fullName}',
-                if (t.overdue) 'overdue',
               ].where((s) => s.isNotEmpty).join(' · ')),
-              trailing: const Icon(Icons.chevron_right),
-            ),
-          );
-        },
-      ),
-    );
+              if (t.overdue) ...[
+                const TextSpan(text: ' · '),
+                TextSpan(text: 'overdue', style: TextStyle(color: p.danger)),
+              ],
+            ]),
+            style: RvmType.bodySm.copyWith(color: p.textMuted),
+          ),
+        ),
+    ]);
   }
 }

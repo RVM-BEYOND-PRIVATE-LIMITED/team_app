@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Adaptive icon (API 26+): the maroon plate is the background layer and the
-     transparent RVM logo is the foreground, sized inside the 66dp safe zone.
+<!-- Adaptive icon (API 26+): the shell plate (#0E0D0C) is the background layer
+     and the transparent rvm logo (#FE7300) is the foreground, with its clear
+     space inside the 66dp safe zone (tool/brand_icons.sh draws it).
      Before this file existed the manifest pointed at the FOREGROUND bitmap, so
      launchers wrapped it as a legacy icon and added a white plate plus an
      inset — the "extra padding" around the logo. -->

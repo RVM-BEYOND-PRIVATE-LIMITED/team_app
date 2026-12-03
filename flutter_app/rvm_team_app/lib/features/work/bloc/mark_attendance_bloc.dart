@@ -39,6 +39,12 @@ class MarkAllPresent extends MarkAttendanceEvent {
   const MarkAllPresent();
 }
 
+class MarkReasonSelected extends MarkAttendanceEvent {
+  const MarkReasonSelected(this.studentId, this.reason);
+  final String studentId;
+  final String? reason;
+}
+
 class MarkSubmitted extends MarkAttendanceEvent {
   const MarkSubmitted();
 }
@@ -49,6 +55,8 @@ class MarkAttendanceState extends Equatable {
     this.writeStatus = WriteStatus.idle,
     this.students = const [],
     this.present = const {},
+    this.marked = const {},
+    this.reasons = const {},
     this.alreadyMarked = false,
     this.canEdit = true,
     this.error,
@@ -58,17 +66,24 @@ class MarkAttendanceState extends Equatable {
   final WriteStatus writeStatus;
   final List<ClassRosterStudent> students;
   final Map<String, bool> present;
+  final Set<String> marked;
+  final Map<String, String?> reasons;
   final bool alreadyMarked;
   final bool canEdit;
   final String? error;
 
   int get presentCount => present.values.where((v) => v).length;
 
+  bool get allMarked => students.every(
+      (s) => s.feeHold || marked.contains(s.id));
+
   MarkAttendanceState copyWith({
     LoadStatus? status,
     WriteStatus? writeStatus,
     List<ClassRosterStudent>? students,
     Map<String, bool>? present,
+    Set<String>? marked,
+    Map<String, String?>? reasons,
     bool? alreadyMarked,
     bool? canEdit,
     String? error,
@@ -79,6 +94,8 @@ class MarkAttendanceState extends Equatable {
         writeStatus: writeStatus ?? this.writeStatus,
         students: students ?? this.students,
         present: present ?? this.present,
+        marked: marked ?? this.marked,
+        reasons: reasons ?? this.reasons,
         alreadyMarked: alreadyMarked ?? this.alreadyMarked,
         canEdit: canEdit ?? this.canEdit,
         error: clearError ? null : (error ?? this.error),
@@ -86,7 +103,17 @@ class MarkAttendanceState extends Equatable {
 
   @override
   List<Object?> get props =>
-      [status, writeStatus, students, present, alreadyMarked, canEdit, error];
+      [
+        status,
+        writeStatus,
+        students,
+        present,
+        marked,
+        reasons,
+        alreadyMarked,
+        canEdit,
+        error
+      ];
 }
 
 /// Loads one batch's ESS marking roster, tracks marks, and saves the day through
@@ -106,6 +133,7 @@ class MarkAttendanceBloc
     on<MarkRosterRefreshed>(_onRefresh);
     on<MarkToggled>(_onToggle);
     on<MarkAllPresent>(_onAllPresent);
+    on<MarkReasonSelected>(_onReason);
     on<MarkSubmitted>(_onSubmit);
   }
 
@@ -125,6 +153,13 @@ class MarkAttendanceBloc
   String get dateIso =>
       '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
+  /// What a date the reader cannot understand says on screen. A raw
+  /// `FormatException` text must never reach staff.
+  static const _readDateFailure =
+      'The date for this class could not be read. Please tell HR.';
+  static const _readRosterFailure =
+      'Could not load the roster. Please try again.';
+
   Future<void> _onLoad(
       MarkRosterRequested e, Emitter<MarkAttendanceState> emit) async {
     _generation++;
@@ -132,8 +167,14 @@ class MarkAttendanceBloc
     try {
       final roster = await _repo.classRoster(batchId: batchId, date: dateIso);
       emit(_fromRoster(roster));
+    } on FormatException {
+      emit(state.copyWith(
+          status: LoadStatus.failure, error: _readDateFailure));
     } on Failure catch (f) {
       emit(state.copyWith(status: LoadStatus.failure, error: f.message));
+    } catch (_) {
+      emit(state.copyWith(
+          status: LoadStatus.failure, error: _readRosterFailure));
     }
   }
 
@@ -142,6 +183,13 @@ class MarkAttendanceBloc
         students: roster.students,
         present: {
           for (final s in roster.students) s.id: s.isPresent,
+        },
+        marked: {
+          for (final s in roster.students)
+            if (s.isMarked || s.feeHold) s.id,
+        },
+        reasons: {
+          for (final s in roster.students) s.id: s.absentReason,
         },
         alreadyMarked: roster.alreadyMarked,
         canEdit: roster.canEdit,
@@ -174,9 +222,14 @@ class MarkAttendanceBloc
     try {
       final roster = await _repo.classRoster(batchId: batchId, date: dateIso);
       if (generation == _generation) emit(_refreshed(roster));
+    } on FormatException {
+      // The roster and the marks on screen stay as they are.
+      error = _readDateFailure;
     } on Failure catch (f) {
       // The roster and the marks on screen stay as they are.
       error = f.message;
+    } catch (_) {
+      error = _readRosterFailure;
     } finally {
       _refreshing = null;
       read.complete(error);
@@ -196,22 +249,50 @@ class MarkAttendanceBloc
         server.containsKey(id) &&
         state.present.containsKey(id) &&
         server[id] != state.present[id];
-    return fresh.copyWith(present: {
-      for (final s in roster.students)
-        s.id: changedHere(s.id) ? state.present[s.id]! : s.isPresent,
-    });
+    return fresh.copyWith(
+      present: {
+        for (final s in roster.students)
+          s.id: changedHere(s.id) ? state.present[s.id]! : s.isPresent,
+      },
+      reasons: {
+        for (final s in roster.students)
+          s.id: changedHere(s.id)
+              ? state.reasons[s.id]
+              : s.absentReason,
+      },
+    );
   }
 
   void _onToggle(MarkToggled e, Emitter<MarkAttendanceState> emit) {
     if (!state.canEdit) return;
     final next = Map<String, bool>.from(state.present);
     next[e.studentId] = !(next[e.studentId] ?? false);
-    emit(state.copyWith(present: next));
+    final marked = {...state.marked, e.studentId};
+    final reasons = {...state.reasons};
+    if (next[e.studentId] == true) reasons[e.studentId] = null;
+    emit(state.copyWith(present: next, marked: marked, reasons: reasons));
   }
 
   void _onAllPresent(MarkAllPresent e, Emitter<MarkAttendanceState> emit) {
     if (!state.canEdit) return;
-    emit(state.copyWith(present: {for (final s in state.students) s.id: true}));
+    emit(state.copyWith(
+      present: {
+        for (final s in state.students) s.id: !s.feeHold,
+      },
+      marked: {
+        for (final s in state.students)
+          if (!s.feeHold) s.id,
+      },
+      reasons: {
+        for (final s in state.students) s.id: null,
+      },
+    ));
+  }
+
+  void _onReason(MarkReasonSelected e, Emitter<MarkAttendanceState> emit) {
+    if (!state.canEdit) return;
+    final reasons = {...state.reasons, e.studentId: e.reason};
+    emit(state.copyWith(reasons: reasons));
   }
 
   Future<void> _onSubmit(
@@ -225,14 +306,24 @@ class MarkAttendanceBloc
         date: dateIso,
         present: state.present,
         absentReasons: {
-          for (final s in state.students) s.id: s.absentReason,
+          for (final s in state.students)
+            s.id: state.present[s.id] == true ? null : state.reasons[s.id],
         },
         followUps: {
           for (final s in state.students) s.id: s.followUpComment,
         },
       );
+    } on FormatException {
+      emit(state.copyWith(
+          writeStatus: WriteStatus.failure, error: _readDateFailure));
+      return;
     } on Failure catch (f) {
       emit(state.copyWith(writeStatus: WriteStatus.failure, error: f.message));
+      return;
+    } catch (_) {
+      emit(state.copyWith(
+          writeStatus: WriteStatus.failure,
+          error: 'Could not save the attendance. Please try again.'));
       return;
     }
 
@@ -244,6 +335,8 @@ class MarkAttendanceBloc
       emit(_fromRoster(roster).copyWith(writeStatus: WriteStatus.success));
     } on Failure {
       // The save succeeded; a failed re-read must not turn it into a failure.
+    } catch (_) {
+      // Same: the save went through; the read-back is only a refresh.
     }
   }
 }

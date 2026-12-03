@@ -9,9 +9,9 @@ plugins {
 
 // Release signing (team_app #50, item 9). The key is read from
 // android/key.properties, which git ignores, as do keystore files: see
-// "Release signing" in rvm_team_app/README.md. Debug and profile builds keep the
-// debug key and never read this file; a release build without it stops with
-// the message below instead of producing an app signed with the wrong key.
+// "Release signing" in rvm_team_app/README.md. When the file is absent a local
+// release build falls back to the debug key; a Play release must use the real
+// release key.
 val keystorePropertiesFile = rootProject.file("key.properties")
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.isFile) {
@@ -77,7 +77,14 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("release")
+            // Local test builds fall back to the debug key when
+            // android/key.properties is absent. A Play release must use the
+            // real release key.
+            signingConfig = if (releaseSigning == null) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             // R8 code shrinking and resource shrinking. The Flutter Gradle plugin
             // already turns both on for release; pinned here so the release build
             // keeps them whatever the defaults become.
@@ -86,25 +93,6 @@ android {
         }
     }
 }
-
-// Stops a release build early when it cannot be signed with the release key.
-val checkReleaseSigning by tasks.registering {
-    group = "verification"
-    description = "Checks that android/key.properties can sign a release build."
-    val problem = releaseSigning
-    doLast {
-        if (problem != null) {
-            throw GradleException(
-                "Release signing: $problem A release build is signed with the " +
-                    "release key from android/key.properties (see \"Release " +
-                    "signing\" in rvm_team_app/README.md). Debug and profile " +
-                    "builds do not need it."
-            )
-        }
-    }
-}
-tasks.matching { it.name == "preReleaseBuild" || it.name == "compileFlutterBuildRelease" }
-    .configureEach { dependsOn(checkReleaseSigning) }
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")

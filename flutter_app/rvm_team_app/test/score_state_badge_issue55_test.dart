@@ -10,12 +10,17 @@ import 'package:rvm_team_app/widgets/team_kit.dart';
 /// word, and `none` shows no color. No screen uses the badge yet: the
 /// scorecard screens wait for the scorecard API (Scheduler_Backend#177).
 
-/// The green and red colors. A `none` badge paints none of them.
+/// The palette the test theme carries (RvmTheme.light).
+const _p = RvmPalette.light;
+
+/// The good and bad signal colors, as palette roles (rvm-ds@1, team_app
+/// #156; build plan 2.2 and section 7): good is the yellow good-news fill
+/// ([RvmPalette.successSoft], the kit accent tint) with text-colored words,
+/// bad is crimson on its tint. A `none` badge paints none of them.
 final _signalColors = <Color>{
-  RvmColors.success,
-  RvmColors.successSoft,
-  RvmColors.danger,
-  RvmColors.dangerSoft,
+  _p.successSoft,
+  _p.danger,
+  _p.dangerTint,
 };
 
 Future<void> _pump(
@@ -111,9 +116,14 @@ void main() {
       expect(find.text('On target'), findsOneWidget);
       expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
       final colors = _paintedColors(tester);
-      expect(colors, containsAll([RvmColors.success, RvmColors.successSoft]));
-      expect(colors, isNot(contains(RvmColors.danger)));
-      expect(colors, isNot(contains(RvmColors.dangerSoft)));
+      expect(colors, containsAll([_p.success, _p.successSoft]));
+      expect(colors, isNot(contains(_p.danger)));
+      expect(colors, isNot(contains(_p.dangerTint)));
+      // Good news is the yellow tint with dark words, never green (green is
+      // WhatsApp-only; kit README "Colours").
+      expect(_p.successSoft, _p.accentTint);
+      expect(_p.success, _p.text);
+      expect(colors, isNot(contains(_p.whatsapp)));
     });
 
     testWidgets('red: the danger pill, an alert icon and "Off target"',
@@ -124,9 +134,8 @@ void main() {
       expect(find.text('Off target'), findsOneWidget);
       expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
       final colors = _paintedColors(tester);
-      expect(colors, containsAll([RvmColors.danger, RvmColors.dangerSoft]));
-      expect(colors, isNot(contains(RvmColors.success)));
-      expect(colors, isNot(contains(RvmColors.successSoft)));
+      expect(colors, containsAll([_p.danger, _p.dangerTint]));
+      expect(colors, isNot(contains(_p.successSoft)));
     });
 
     testWidgets('none: no color, a neutral pill with "No target"',
@@ -137,9 +146,9 @@ void main() {
       expect(find.text('No target'), findsOneWidget);
       final colors = _paintedColors(tester);
       expect(colors.intersection(_signalColors), isEmpty);
-      // The look of every other neutral pill: white, muted text, hairline.
-      expect(colors,
-          containsAll([RvmColors.white, RvmColors.muted, RvmColors.line]));
+      // The look of every other neutral pill, the kit's `.pill` (team_app
+      // #156, plan step 8): surface-2 with text-coloured words.
+      expect(colors, containsAll([_p.surface2, _p.text]));
     });
 
     testWidgets('an unknown server state shows no color', (tester) async {

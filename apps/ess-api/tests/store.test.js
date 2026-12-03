@@ -232,7 +232,7 @@ describe('the Wave 2 reads and writes', () => {
     const [phone] = await store.listDevices({ employeeIds: [people.faculty.employee.id] });
     expect(Object.keys(phone).sort()).toEqual(COLUMNS.device.split(', ').sort());
     const card = await store.getEmployeeCard(people.attendance.employee.id);
-    expect(Object.keys(card).sort()).toEqual(['branch_id', 'employee_code', 'full_name', 'id']);
+    expect(Object.keys(card).sort()).toEqual(['branch_id', 'employee_code', 'full_name', 'id', 'photo_path', 'photo_updated_at']);
   });
 
   it('reset only active phones, with the five columns the Scheduler\'s reset writes', async () => {

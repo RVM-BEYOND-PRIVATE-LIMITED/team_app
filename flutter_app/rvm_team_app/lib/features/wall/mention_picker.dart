@@ -6,11 +6,12 @@ import 'package:flutter/material.dart';
 import '../../data/repositories/ess_repository.dart';
 import '../../domain/ess_models.dart';
 import '../../injection.dart';
+import '../../widgets/team_overlays.dart';
 
 /// F1: pick a colleague to @mention. The backend resolves mentions from the text by employee
 /// code (or full name), so we insert `@code ` into the message.
 Future<String?> pickMention(BuildContext context) =>
-    showDialog<String>(context: context, builder: (_) => const _MentionDialog());
+    showTeamDialog<String>(context: context, builder: (_) => const _MentionDialog());
 
 class _MentionDialog extends StatefulWidget {
   const _MentionDialog();

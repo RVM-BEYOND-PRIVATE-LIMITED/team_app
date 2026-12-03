@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The brand on the phone's own surfaces (team_app #156, build plan step 13).
+     The same values as core_ui RvmBrand; test/brand_icons_issue156_test.dart
+     checks they match. -->
 <resources>
-    <!-- The brand maroon behind the launcher logo (sampled from the artwork). -->
-    <color name="ic_launcher_background">#35120C</color>
-    <!-- Accent used for the small notification icon background wash. -->
-    <color name="notification_color">#35120C</color>
-    <!-- Ironwood, so a cold start never flashes white (#115 item 6). -->
-    <color name="launch_background">#2E1712</color>
+    <!-- The plate behind the launcher logo: the rvm-ds@1 shell (RvmBrand.plate). -->
+    <color name="ic_launcher_background">#0E0D0C</color>
+    <!-- The notification accent: Android tints the small icon with it
+         (RvmBrand.notificationTint, the logo orange). -->
+    <color name="notification_color">#FE7300</color>
+    <!-- The shell, so a cold start never flashes white (#115 item 6) and
+         opens straight into the dark splash (RvmBrand.plate). -->
+    <color name="launch_background">#0E0D0C</color>
 </resources>

@@ -67,7 +67,12 @@ void main() {
         },
       ],
       'properties': [
-        {'key': 'qualification', 'label': 'Qualification', 'type': 'text', 'position': 1},
+        {
+          'key': 'qualification',
+          'label': 'Qualification',
+          'type': 'text',
+          'position': 1
+        },
       ],
       'not_connected_reasons': [
         {
@@ -113,6 +118,16 @@ void main() {
       // A stage with no move still offers itself, so the stage can be kept.
       expect(setup.nextStages(2).map((s) => s.id), [2]);
     });
+
+    test('a connected call may pick every stage except Not connected (#160)',
+        () {
+      // A LOST lead can be reopened: OPEN, IN PROGRESS, CONVERTED and LOST,
+      // in position order, with Not connected absent.
+      expect(setup.connectedStages(5).map((s) => s.name),
+          ['OPEN', 'IN PROGRESS', 'CONVERTED', 'LOST']);
+      expect(setup.connectedStages(1).map((s) => s.name),
+          ['OPEN', 'IN PROGRESS', 'CONVERTED', 'LOST']);
+    });
   });
 
   group('the disposition form', () {
@@ -124,8 +139,8 @@ void main() {
       expect(noStage.validate(), 'Choose the stage.');
 
       const noRemark = CrmDispositionDraft(connected: true, stageId: 3);
-      expect(noRemark.validate(),
-          'A remark is required when the call connected.');
+      expect(
+          noRemark.validate(), 'A remark is required when the call connected.');
 
       const noFollowup = CrmDispositionDraft(
           connected: true, stageId: 3, remark: 'Interested');
@@ -151,8 +166,7 @@ void main() {
     });
 
     test('not connected needs a reason and a next try', () {
-      const noReason =
-          CrmDispositionDraft(connected: false, nextTry: '6h');
+      const noReason = CrmDispositionDraft(connected: false, nextTry: '6h');
       expect(noReason.validate(), 'Choose why the call did not connect.');
 
       const noTry = CrmDispositionDraft(connected: false, reason: 'busy');
@@ -162,8 +176,8 @@ void main() {
           connected: false, reason: 'busy', nextTry: 'pick');
       expect(pickNoTime.validate(), 'Pick the date and time to try again.');
 
-      const preset = CrmDispositionDraft(
-          connected: false, reason: 'busy', nextTry: '6h');
+      const preset =
+          CrmDispositionDraft(connected: false, reason: 'busy', nextTry: '6h');
       expect(preset.validate(), isNull);
     });
 
@@ -192,6 +206,22 @@ void main() {
       expect(json['next_followup_at'], at.toUtc().toIso8601String());
     });
 
+    test('the three script answers serialize unchanged and trimmed (#160)', () {
+      const draft = CrmDispositionDraft(
+        connected: true,
+        stageId: 3,
+        remark: 'Interested',
+        education: '  ITI  ',
+        workExperience: ' 0–1 year ',
+        coursePackage: ' SolidWorks ',
+      );
+      expect(draft.toJson()['script'], {
+        'education': 'ITI',
+        'work_experience': '0–1 year',
+        'course_package': 'SolidWorks',
+      });
+    });
+
     test('a final stage clears the follow-up and the tag', () {
       const warm = CrmDispositionDraft(
           connected: true,
@@ -202,9 +232,30 @@ void main() {
       // The bloc's stage event clears the tag; the draft's own rule keeps the
       // form honest even when a caller builds one directly.
       expect(warm.validate(), isNotNull);
-      expect(
-          warm.copyWith(stageIsFinal: true, clearFollowup: true).validate(),
+      expect(warm.copyWith(stageIsFinal: true, clearFollowup: true).validate(),
           isNull);
+    });
+  });
+
+  group('the course catalog (#160)', () {
+    test('keeps only trimmed, de-duplicated names, sorted; never a price', () {
+      final names = CrmCourses.namesFrom([
+        {'name': ' SolidWorks ', 'price': 18000},
+        {'name': 'AutoCAD Mechanical'},
+        {'name': 'SolidWorks', 'price_formatted': '₹18,000.00'},
+        {'name': ''},
+        {'name': '   '},
+        {'price': 6000},
+        'not a row',
+      ]);
+      expect(names, ['AutoCAD Mechanical', 'SolidWorks']);
+      expect(names.where((name) => name.contains('₹')), isEmpty);
+    });
+
+    test('the fallback is a small real RVM course list, names only', () {
+      expect(CrmCourses.fallback, isNotEmpty);
+      expect(CrmCourses.fallback.every((name) => name.trim() == name), isTrue);
+      expect(CrmCourses.fallback.every((name) => name.isNotEmpty), isTrue);
     });
   });
 
@@ -265,7 +316,8 @@ void main() {
   group('the five CRM notification routes', () {
     test('a web Call opens the phone hand-off with both ids', () {
       expect(
-          crmRouteFor({'category': 'crm_call', 'call_id': 9001, 'lead_id': 501}),
+          crmRouteFor(
+              {'category': 'crm_call', 'call_id': 9001, 'lead_id': 501}),
           '/crm/call/9001?leadId=501');
     });
 
@@ -281,8 +333,7 @@ void main() {
     });
 
     test('leads given to me with no single lead open My Leads', () {
-      expect(
-          crmRouteFor({'category': 'crm_lead_assigned'}), '/crm/leads');
+      expect(crmRouteFor({'category': 'crm_lead_assigned'}), '/crm/leads');
     });
 
     test('a Team Leader alert opens the CRM home', () {
@@ -313,14 +364,18 @@ void main() {
           BlockedReason.notOwner);
     });
 
+    test('a phone HR has not approved is the device-not-bound screen', () {
+      expect(blockedReasonFor(forbidden('DEVICE_NOT_BOUND')),
+          BlockedReason.deviceNotBound);
+    });
+
     test('the CRM is not open to this account', () {
       expect(blockedReasonFor(forbidden('CRM_NO_ACCESS')),
           BlockedReason.pilotOnly);
     });
 
     test('a closed switch is still the one body, shown as module off', () {
-      expect(
-          blockedReasonFor(const ModuleUnavailableFailure('crm')),
+      expect(blockedReasonFor(const ModuleUnavailableFailure('crm')),
           BlockedReason.moduleOff);
     });
 

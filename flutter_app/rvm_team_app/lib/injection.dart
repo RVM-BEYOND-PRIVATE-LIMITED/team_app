@@ -6,7 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'package:get_it/get_it.dart';
 
 import 'bloc/connectivity_bloc.dart';
+import 'bloc/crm_module_bloc.dart';
 import 'bloc/forgot_password_bloc.dart';
+import 'auth/team_permissions.dart';
 import 'bloc/team_auth_bloc.dart';
 import 'bloc/team_modules_bloc.dart';
 import 'data/datasources/announcements_remote_data_source.dart';
@@ -36,6 +38,7 @@ import 'data/repositories/work_repository.dart';
 import 'domain/ess_models.dart';
 import 'domain/models.dart';
 import 'features/attendance/bloc/punch_bloc.dart';
+import 'features/crm/crm_refresh.dart';
 import 'features/requests/approvals_summary.dart';
 import 'features/hod/bloc/hod_write_bloc.dart';
 import 'features/hr/bloc/employee_personal_bloc.dart';
@@ -230,7 +233,8 @@ void configureDependencies(AuthSession session) {
 
   // Session-wide blocs.
   getIt
-    ..registerLazySingleton<ThemeLocalStore>(() => SharedPreferencesThemeStore())
+    ..registerLazySingleton<ThemeLocalStore>(
+        () => SharedPreferencesThemeStore())
     ..registerLazySingleton<ThemeCubit>(() => ThemeCubit(
           repository: getIt(),
           localStore: getIt(),
@@ -241,7 +245,16 @@ void configureDependencies(AuthSession session) {
     // The router's module guard reads it (#50 items 5 and 7b); the shell
     // loads it, main.dart clears it on sign-out.
     ..registerLazySingleton<TeamModulesBloc>(
-        () => TeamModulesBloc(getIt<TeamModulesRepository>().modules));
+        () => TeamModulesBloc(getIt<TeamModulesRepository>().modules))
+    // The CRM's own tab list (#161): the shell's CRM tab and the CRM hub read
+    // the same answer. A 404 from /crm/module is the module off.
+    ..registerLazySingleton<CrmModuleBloc>(() => CrmModuleBloc(
+          getIt<CrmRepository>().module,
+          loadMe: getIt<CrmRepository>().me,
+        ))
+    // A saved call form tells the CRM's open screens (the home counts and the
+    // performance cards) to reload, so the numbers never trail the web CRM.
+    ..registerLazySingleton<CrmRefreshBus>(CrmRefreshBus.new);
 
   // Feature blocs.
   getIt
@@ -324,9 +337,11 @@ void configureDependencies(AuthSession session) {
         LoadBloc<LeadersOverview>(
             () => getIt<EssRepository>().leadersOverview()))
     // ── Team RVM ESS (1C: requests, leave, approvals) ─────────────────────
-    ..registerFactory<ApprovalsSummaryBloc>(
-        () => LoadBloc<ApprovalsSummary>(() => loadApprovalsSummary(
-            getIt<EssRepository>(), getIt<LeaveRepository>())))
+    ..registerFactory<ApprovalsSummaryBloc>(() => LoadBloc<ApprovalsSummary>(
+        () => loadApprovalsSummary(
+            getIt<EssRepository>(), getIt<LeaveRepository>(),
+            includePhones: canAdministerAttendance(
+                getIt<TeamAuthBloc>().state.identity?.role))))
     ..registerFactory<RequestsBloc>(() => RequestsBloc(getIt(), getIt()))
     ..registerFactory<ApprovalsBloc>(() => ApprovalsBloc(getIt(), getIt()))
     // ── Team RVM ESS (1D: notifications) ─────────────────────────────────

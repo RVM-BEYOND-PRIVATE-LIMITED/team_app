@@ -12,10 +12,23 @@ import '../../domain/ess_models.dart';
 import '../../injection.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
+import '../../widgets/team_kit.dart';
 import '../hr/employee_picker.dart';
+import 'wall_widgets.dart' show WallTextDialog;
 
 /// F5/F7/F8: HR's Wall desk — the reports queue, the sender's announcements with their counts, and
 /// the moderation log. Backend: `/api/ess/wall/hr/*` and `/wall/announcements`.
+///
+/// rvm-ds@1 template pass (team_app #156, plan step 25; kit
+/// team.wall_moderation, 8 controls): the shell header with Refresh (C01),
+/// then the white work area in sections, each title the kit's h3: the open
+/// reports as kit cards (C03 "Hide content", C04 "Keep", C05 "Unhide
+/// content"), the announcements as kit rows with Counts (C06) and Edit /
+/// Delete (C07), and the log as rows. The loading blocks, the error with
+/// Retry (C02) and the empty lines are the kit's. "Announcement" is the
+/// screen's one fade (C08); a screen with several reports cannot fade each
+/// "Hide content", so those are the dark pill (build plan rule 1, as
+/// Approvals). A pull waits for the three answers.
 class WallModerationScreen extends StatefulWidget {
   const WallModerationScreen({super.key});
 
@@ -90,25 +103,16 @@ class _WallModerationScreenState extends State<WallModerationScreen> {
   }
 
   Future<void> _resolve(WallReport report, bool hidden) async {
-    final controller = TextEditingController();
-    final note = await showDialog<String>(
+    // The dialog owns its field (WallTextDialog): the controller made here
+    // before was left undisposed.
+    final note = await showTeamDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(hidden ? 'Hide this content' : 'Keep this content'),
-        content: TextField(
-            controller: controller,
-            minLines: 2,
-            maxLines: 3,
-            decoration: const InputDecoration(hintText: 'Note (optional)')),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () =>
-                  Navigator.pop(dialogContext, controller.text.trim()),
-              child: Text(hidden ? 'Hide' : 'Keep')),
-        ],
+      builder: (_) => WallTextDialog(
+        title: hidden ? 'Hide this content' : 'Keep this content',
+        confirmLabel: hidden ? 'Hide' : 'Keep',
+        hint: 'Note (optional)',
+        minLines: 2,
+        maxLines: 3,
       ),
     );
     if (note == null || !mounted) return;
@@ -125,16 +129,17 @@ class _WallModerationScreenState extends State<WallModerationScreen> {
     try {
       final counts = await getIt<EssRepository>().announcementCounts(a.id);
       if (!mounted) return;
-      showDialog<void>(
+      showTeamDialog<void>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: Text(a.title),
           content: Text(
               counts.entries.map((e) => '${e.key}: ${e.value}').join('\n')),
           actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Close'))
+            TeamTextButton(
+                label: 'Close',
+                size: TeamButtonSize.sm,
+                onPressed: () => Navigator.pop(dialogContext)),
           ],
         ),
       );
@@ -158,43 +163,14 @@ class _WallModerationScreenState extends State<WallModerationScreen> {
   }
 
   Future<void> _editAnnouncement(WallAnnouncement a) async {
-    final title = TextEditingController(text: a.title);
-    final body = TextEditingController(text: a.body);
-    final saved = await showDialog<bool>(
+    final saved = await showTeamDialog<_AnnouncementEdit>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Edit announcement'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                  controller: title,
-                  maxLength: 200,
-                  decoration: const InputDecoration(labelText: 'Title')),
-              TextField(
-                  controller: body,
-                  minLines: 3,
-                  maxLines: 8,
-                  maxLength: 5000,
-                  decoration: const InputDecoration(labelText: 'Message')),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Save')),
-        ],
-      ),
+      builder: (_) => _AnnouncementEditDialog(announcement: a),
     );
-    if (saved != true || !mounted) return;
+    if (saved == null || !mounted) return;
     try {
       await getIt<EssRepository>().editAnnouncement(a.id,
-          title: title.text.trim(), body: body.text.trim());
+          title: saved.title, body: saved.body);
       await _load();
     } on Failure catch (f) {
       _snack(f.message);
@@ -202,18 +178,19 @@ class _WallModerationScreenState extends State<WallModerationScreen> {
   }
 
   Future<void> _deleteAnnouncement(WallAnnouncement a) async {
-    final ok = await showDialog<bool>(
+    final ok = await showTeamDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Delete this announcement?'),
         content: const Text('This cannot be undone.'),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Delete')),
+          // It cannot be undone: the crimson fade (TeamDialogActions).
+          TeamDialogActions(
+            confirmLabel: 'Delete',
+            destructive: true,
+            onCancel: () => Navigator.pop(dialogContext, false),
+            onConfirm: () => Navigator.pop(dialogContext, true),
+          ),
         ],
       ),
     );
@@ -227,7 +204,7 @@ class _WallModerationScreenState extends State<WallModerationScreen> {
   }
 
   Future<void> _compose() async {
-    final created = await showDialog<bool>(
+    final created = await showTeamDialog<bool>(
         context: context, builder: (_) => const _AnnouncementComposer());
     if (created == true) await _load();
   }
@@ -238,138 +215,275 @@ class _WallModerationScreenState extends State<WallModerationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final p = context.palette;
+    return TeamScaffold(
+      title: 'Wall desk',
+      actions: [
+        TeamHeaderAction(
+            icon: Icons.refresh_rounded, tooltip: 'Refresh', onPressed: _load)
+      ],
       body: Column(
         children: [
-          TeamPageHeader(
-            title: 'Wall desk',
-            subtitle: const Text('Reports, announcements and the log'),
-            actions: [
-              TeamHeaderAction(
-                  icon: Icons.refresh_rounded,
-                  tooltip: 'Refresh',
-                  onPressed: _load)
-            ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                RvmSpacing.s5, RvmSpacing.md, RvmSpacing.s5, 0),
+            child: Text('Reports, announcements and the log',
+                style: RvmType.bodySm.copyWith(color: p.textMuted)),
           ),
           Expanded(child: _body()),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      // C08, the screen's one fade: composing an announcement.
+      floatingActionButton: TeamFadeButton(
+        label: 'Announcement',
+        icon: Icons.campaign_outlined,
+        size: TeamButtonSize.md,
         onPressed: _compose,
-        icon: const Icon(Icons.campaign_outlined),
-        label: const Text('Announcement'),
       ),
     );
   }
 
   Widget _body() {
-    if (_loading) return const AppLoading();
+    final p = context.palette;
+    if (_loading) return const AppLoading(label: 'Loading the Wall desk');
     if (_failure != null) {
       return AppError(message: _failure!.message, onRetry: _load);
     }
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        // `.body{padding:var(--space-5)}`, and room under the last row for
+        // the floating Announcement.
         padding: const EdgeInsets.fromLTRB(
-            RvmSpacing.md, RvmSpacing.md, RvmSpacing.md, 96),
+            RvmSpacing.s5, RvmSpacing.s5, RvmSpacing.s5, 96),
         children: [
-          Text('Open reports (${_reports.length})',
-              style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: RvmSpacing.sm),
+          TeamSectionHeader(title: 'Open reports (${_reports.length})'),
+          const SizedBox(height: RvmSpacing.s3),
           if (_reports.isEmpty)
-            const Text('No open reports.')
+            _EmptyLine('No open reports.')
           else
             for (final r in _reports) ...[
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(RvmSpacing.md),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('${r.target} · ${r.reason}',
-                          style: Theme.of(context).textTheme.titleSmall),
-                      if (r.targetPreview != null) Text('“${r.targetPreview}”'),
-                      Text('by ${r.reporter?.fullName ?? 'someone'}',
-                          style: Theme.of(context).textTheme.bodySmall),
-                      const SizedBox(height: RvmSpacing.sm),
-                      Row(
-                        children: [
-                          Expanded(
-                              child: FilledButton(
-                                  onPressed: () => _resolve(r, true),
-                                  child: const Text('Hide content'))),
-                          const SizedBox(width: RvmSpacing.sm),
-                          Expanded(
-                              child: OutlinedButton(
-                                  onPressed: () => _resolve(r, false),
-                                  child: const Text('Keep'))),
-                        ],
-                      ),
-                      if (r.targetHidden)
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton(
-                              onPressed: () => _unhide(r),
-                              child: const Text('Unhide content')),
-                        ),
-                    ],
-                  ),
-                ),
+              _ReportCard(
+                report: r,
+                onHide: () => _resolve(r, true),
+                onKeep: () => _resolve(r, false),
+                onUnhide: () => _unhide(r),
               ),
-              const SizedBox(height: RvmSpacing.sm),
+              const SizedBox(height: RvmSpacing.s3),
             ],
           const SizedBox(height: RvmSpacing.md),
-          Text('My announcements',
-              style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: RvmSpacing.sm),
+          TeamSectionHeader(title: 'My announcements'),
+          const SizedBox(height: RvmSpacing.s3),
           if (_announcements.isEmpty)
-            const Text('No announcements yet.')
+            _EmptyLine('No announcements yet.')
           else
-            for (final a in _announcements)
-              Card(
-                child: ListTile(
-                  title: Text(a.title),
-                  subtitle:
-                      Text(a.needsAck ? 'Needs acknowledgement' : 'Read-only'),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextButton(
-                          onPressed: () => _counts(a),
-                          child: const Text('Counts')),
-                      PopupMenuButton<String>(
-                        onSelected: (v) {
-                          if (v == 'edit') _editAnnouncement(a);
-                          if (v == 'delete') _deleteAnnouncement(a);
-                        },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(value: 'edit', child: Text('Edit')),
-                          PopupMenuItem(value: 'delete', child: Text('Delete')),
-                        ],
-                      ),
-                    ],
+            TeamListCard(rows: [
+              for (final a in _announcements)
+                TeamListRow(
+                  title: a.title,
+                  subtitle: a.needsAck ? 'Needs acknowledgement' : 'Read-only',
+                  leading: TeamIconBadge(
+                    icon: a.pinned
+                        ? Icons.push_pin_outlined
+                        : Icons.campaign_outlined,
+                    background: a.needsAck ? p.primaryTint : null,
                   ),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    TeamTextButton(
+                        label: 'Counts',
+                        size: TeamButtonSize.sm,
+                        onPressed: () => _counts(a)),
+                    PopupMenuButton<String>(
+                      tooltip: 'Announcement actions',
+                      icon: Icon(Icons.more_vert,
+                          size: RvmSize.iconMd, color: p.text),
+                      style: IconButton.styleFrom(
+                          minimumSize: const Size.square(RvmSize.tapMin)),
+                      onSelected: (v) {
+                        if (v == 'edit') _editAnnouncement(a);
+                        if (v == 'delete') _deleteAnnouncement(a);
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'edit', child: Text('Edit')),
+                        PopupMenuItem(value: 'delete', child: Text('Delete')),
+                      ],
+                    ),
+                  ]),
                 ),
-              ),
+            ]),
           const SizedBox(height: RvmSpacing.md),
-          Text('Moderation log',
-              style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: RvmSpacing.sm),
+          TeamSectionHeader(title: 'Moderation log'),
+          const SizedBox(height: RvmSpacing.s3),
           if (_log.isEmpty)
-            const Text('Nothing logged.')
+            _EmptyLine('Nothing logged.')
           else
-            for (final e in _log.take(20))
-              ListTile(
-                dense: true,
-                title:
-                    Text(e.action.replaceAll('.', ' · ').replaceAll('_', ' ')),
-                subtitle: Text([
-                  e.actorName,
-                  e.at?.toLocal().toString().split('.').first
-                ].whereType<String>().join(' · ')),
-              ),
+            TeamListCard(rows: [
+              for (final e in _log.take(20))
+                TeamListRow(
+                  leading: const TeamIconBadge(icon: Icons.history_rounded),
+                  title:
+                      e.action.replaceAll('.', ' · ').replaceAll('_', ' '),
+                  subtitle: [
+                    e.actorName,
+                    e.at?.toLocal().toString().split('.').first
+                  ].whereType<String>().join(' · '),
+                ),
+            ]),
         ],
       ),
+    );
+  }
+}
+
+class _EmptyLine extends StatelessWidget {
+  const _EmptyLine(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Text(text,
+      style: RvmType.bodySm
+          .copyWith(color: context.palette.textMuted));
+}
+
+/// One open report (team.wall_moderation C03-C05): the target and reason,
+/// the reported words and who reported it, then Hide content (the dark pill)
+/// over Keep (the outline), side by side while the words fit and stacked at
+/// large text, and Unhide content as the text button.
+class _ReportCard extends StatelessWidget {
+  const _ReportCard({
+    required this.report,
+    required this.onHide,
+    required this.onKeep,
+    required this.onUnhide,
+  });
+  final WallReport report;
+  final VoidCallback onHide;
+  final VoidCallback onKeep;
+  final VoidCallback onUnhide;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('${report.target} · ${report.reason}',
+              style: RvmType.body.copyWith(
+                  fontWeight: FontWeight.w700, color: p.text)),
+          if (report.targetPreview != null) ...[
+            const SizedBox(height: RvmSpacing.xs),
+            Text('“${report.targetPreview}”',
+                style: RvmType.bodySm.copyWith(color: p.text)),
+          ],
+          if (report.detail != null && report.detail!.isNotEmpty) ...[
+            const SizedBox(height: RvmSpacing.xs),
+            Text(report.detail!,
+                style: RvmType.bodySm.copyWith(color: p.textMuted)),
+          ],
+          const SizedBox(height: RvmSpacing.xs),
+          Text('by ${report.reporter?.fullName ?? 'someone'}',
+              style: RvmType.caption.copyWith(color: p.textMuted)),
+          const SizedBox(height: RvmSpacing.s3),
+          TeamButtonPair(
+            labels: const [
+              (label: 'Hide content', icon: null),
+              (label: 'Keep', icon: null),
+            ],
+            size: TeamButtonSize.md,
+            builder: (paired) => [
+              TeamDarkButton(
+                label: 'Hide content',
+                size: TeamButtonSize.md,
+                block: true,
+                horizontalPadding:
+                    paired ? teamButtonPairedPadding : null,
+                onPressed: onHide,
+              ),
+              TeamOutlineButton(
+                label: 'Keep',
+                size: TeamButtonSize.md,
+                block: true,
+                horizontalPadding:
+                    paired ? teamButtonPairedPadding : null,
+                onPressed: onKeep,
+              ),
+            ],
+          ),
+          if (report.targetHidden)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TeamTextButton(
+                  label: 'Unhide content',
+                  size: TeamButtonSize.sm,
+                  onPressed: onUnhide),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The result of [_AnnouncementEditDialog]: the trimmed title and message.
+typedef _AnnouncementEdit = ({String title, String body});
+
+/// Editing an announcement (team.wall_moderation C07). It owns its two
+/// fields and lets them go only once it is gone (the #6dfeda0 pattern): the
+/// controllers made before opening were never disposed, and disposing them
+/// right after the dialog answered would break its closing fade, which still
+/// draws the fields. The look is the kit's parts (no kit drawing of a
+/// dialog, "needs design").
+class _AnnouncementEditDialog extends StatefulWidget {
+  const _AnnouncementEditDialog({required this.announcement});
+  final WallAnnouncement announcement;
+
+  @override
+  State<_AnnouncementEditDialog> createState() => _AnnouncementEditDialogState();
+}
+
+class _AnnouncementEditDialogState extends State<_AnnouncementEditDialog> {
+  late final _title = TextEditingController(text: widget.announcement.title);
+  late final _body = TextEditingController(text: widget.announcement.body);
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _body.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    Navigator.pop<_AnnouncementEdit>(context,
+        (title: _title.text.trim(), body: _body.text.trim()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Edit announcement'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+                controller: _title,
+                maxLength: 200,
+                buildCounter: TeamField.limitCounter,
+                decoration: const InputDecoration(labelText: 'Title')),
+            TextField(
+                controller: _body,
+                minLines: 3,
+                maxLines: 8,
+                maxLength: 5000,
+                buildCounter: TeamField.limitCounter,
+                decoration: const InputDecoration(labelText: 'Message')),
+          ],
+        ),
+      ),
+      actions: [
+        TeamDialogActions(confirmLabel: 'Save', onConfirm: _save),
+      ],
     );
   }
 }
@@ -404,7 +518,7 @@ class _AnnouncementComposerState extends State<_AnnouncementComposer> {
       '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
   Future<void> _pickClose() async {
-    final picked = await showDatePicker(
+    final picked = await showRvmDatePicker(
       context: context,
       initialDate: _closes,
       firstDate: DateTime.now(),
@@ -414,7 +528,7 @@ class _AnnouncementComposerState extends State<_AnnouncementComposer> {
   }
 
   Future<void> _pickPublish() async {
-    final date = await showDatePicker(
+    final date = await showRvmDatePicker(
       context: context,
       initialDate: _publishAt ?? DateTime.now(),
       firstDate: DateTime.now(),
@@ -503,12 +617,14 @@ class _AnnouncementComposerState extends State<_AnnouncementComposer> {
             TextField(
                 controller: _title,
                 maxLength: 200,
+                buildCounter: TeamField.limitCounter,
                 decoration: const InputDecoration(labelText: 'Title')),
             TextField(
                 controller: _body,
                 minLines: 3,
                 maxLines: 8,
                 maxLength: 5000,
+                buildCounter: TeamField.limitCounter,
                 decoration: const InputDecoration(labelText: 'Message')),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -589,11 +705,11 @@ class _AnnouncementComposerState extends State<_AnnouncementComposer> {
         ),
       ),
       actions: [
-        TextButton(
-            onPressed: _saving ? null : () => Navigator.pop(context),
-            child: const Text('Cancel')),
-        FilledButton(
-            onPressed: _saving ? null : _save, child: const Text('Publish')),
+        TeamDialogActions(
+          confirmLabel: 'Publish',
+          busy: _saving,
+          onConfirm: _saving ? null : _save,
+        ),
       ],
     );
   }

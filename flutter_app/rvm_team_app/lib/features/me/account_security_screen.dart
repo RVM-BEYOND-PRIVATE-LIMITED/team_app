@@ -89,13 +89,13 @@ class _AttendanceSecurityView extends StatelessWidget {
   }
 
   Widget _body(BuildContext context, EssAccount account) {
-    final scheme = Theme.of(context).colorScheme;
+    final p = context.palette;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(RvmSpacing.s5),
       children: [
         const TeamSectionHeader(
             title: 'Sign-in details', caption: 'Kept private to you'),
-        const SizedBox(height: 8),
+        const SizedBox(height: RvmSpacing.sm),
         _InfoCard(rows: [
           if (account.username != null)
             _InfoRow('Employee code', account.username!),
@@ -116,26 +116,24 @@ class _AttendanceSecurityView extends StatelessWidget {
             text: account.note!,
           ),
           const SizedBox(height: RvmSpacing.sm),
-          OutlinedButton.icon(
+          TeamOutlineButton(
+            label: 'Ask HR to change my email or phone',
+            icon: Icons.privacy_tip_outlined,
+            block: true,
             onPressed: () => context.push('/me/data-requests'),
-            icon: const Icon(Icons.privacy_tip_outlined, size: 18),
-            label: const Text('Ask HR to change my email or phone'),
           ),
         ],
         const SizedBox(height: RvmSpacing.lg),
         const TeamSectionHeader(
             title: 'Password', caption: 'The password this sign-in uses'),
-        const SizedBox(height: 8),
+        const SizedBox(height: RvmSpacing.sm),
         _AttendancePasswordCard(enabled: account.canChangePassword),
         const SizedBox(height: RvmSpacing.md),
         Center(
           child: Text(
             'Changing your password signs you out on this phone and every other phone.',
             textAlign: TextAlign.center,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: scheme.onSurfaceVariant),
+            style: RvmType.bodySm.copyWith(color: p.textMuted),
           ),
         ),
       ],
@@ -211,48 +209,47 @@ class _AttendancePasswordCardState extends State<_AttendancePasswordCard> {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final text = Theme.of(context).textTheme;
     return TeamCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
-            controller: _current,
-            obscureText: true,
-            decoration: const InputDecoration(
-                labelText: 'Current password',
-                border: OutlineInputBorder()),
+          TeamField(
+            label: 'Current password',
+            child: TextField(
+              controller: _current,
+              obscureText: true,
+              decoration: const InputDecoration(),
+            ),
           ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _next,
-            obscureText: true,
-            decoration: const InputDecoration(
-                labelText: 'New password (min. 8 characters)',
-                border: OutlineInputBorder()),
+          const SizedBox(height: RvmSpacing.s3),
+          TeamField(
+            label: 'New password (min. 8 characters)',
+            child: TextField(
+              controller: _next,
+              obscureText: true,
+              decoration: const InputDecoration(),
+            ),
           ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _confirm,
-            obscureText: true,
-            decoration: const InputDecoration(
-                labelText: 'Confirm new password',
-                border: OutlineInputBorder()),
+          const SizedBox(height: RvmSpacing.s3),
+          TeamField(
+            label: 'Confirm new password',
+            child: TextField(
+              controller: _confirm,
+              obscureText: true,
+              decoration: const InputDecoration(),
+            ),
           ),
           if (_error != null) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: RvmSpacing.s3),
             Text(_error!,
-                style: text.bodySmall?.copyWith(color: p.danger)),
+                style: RvmType.caption.copyWith(color: p.danger)),
           ],
-          const SizedBox(height: 12),
-          FilledButton(
+          const SizedBox(height: RvmSpacing.s3),
+          TeamFadeButton(
+            label: 'Update password',
+            block: true,
+            busy: _submitting,
             onPressed: !widget.enabled || _submitting ? null : _submit,
-            child: _submitting
-                ? const SizedBox(
-                    height: 18,
-                    width: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : const Text('Update password'),
           ),
         ],
       ),
@@ -286,13 +283,13 @@ class _SecurityView extends StatelessWidget {
   }
 
   Widget _body(BuildContext context, TeamProfile profile) {
-    final scheme = Theme.of(context).colorScheme;
+    final p = context.palette;
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(RvmSpacing.s5),
       children: [
         const TeamSectionHeader(
             title: 'Sign-in details', caption: 'Kept private to you'),
-        const SizedBox(height: 8),
+        const SizedBox(height: RvmSpacing.sm),
         _InfoCard(rows: [
           _InfoRow(
             'Email',
@@ -311,65 +308,48 @@ class _SecurityView extends StatelessWidget {
         const SizedBox(height: RvmSpacing.lg),
         const TeamSectionHeader(
             title: 'Security Center', caption: 'Credentials & sessions'),
-        const SizedBox(height: 8),
-        TeamCard(
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              ListTile(
-                leading: const Icon(Icons.photo_camera_outlined),
-                title: const Text('Change photo'),
-                subtitle: const Text('JPEG or PNG, up to 5 MB'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _changePhoto(context),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.password),
-                title: const Text('Change password'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _changePassword(context),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.alternate_email),
-                title: const Text('Change email'),
-                subtitle:
-                    const Text('Confirmed with a code to the new address'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _changeEmail(context, profile),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.smartphone),
-                title: const Text('Change phone number'),
-                subtitle: const Text('Confirmed with an SMS code'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => _changePhone(context, profile),
-              ),
-              const Divider(height: 1),
-              SwitchListTile(
-                secondary: const Icon(Icons.verified_user_outlined),
-                title: const Text('Two-factor sign-in'),
-                subtitle: Text(profile.twoFactorEnabled
-                    ? 'On — a code is emailed at sign-in'
-                    : 'Off'),
-                value: profile.twoFactorEnabled,
-                onChanged: (v) =>
-                    v ? _enableTwoFactor(context) : _disableTwoFactor(context),
-              ),
-            ],
+        const SizedBox(height: RvmSpacing.sm),
+        TeamListCard(rows: [
+          TeamListRow(
+            title: 'Change photo',
+            subtitle: 'JPEG or PNG, up to 5 MB',
+            onTap: () => _changePhoto(context),
           ),
-        ),
+          TeamListRow(
+            title: 'Change password',
+            onTap: () => _changePassword(context),
+          ),
+          TeamListRow(
+            title: 'Change email',
+            subtitle: 'Confirmed with a code to the new address',
+            onTap: () => _changeEmail(context, profile),
+          ),
+          TeamListRow(
+            title: 'Change phone number',
+            subtitle: 'Confirmed with an SMS code',
+            onTap: () => _changePhone(context, profile),
+          ),
+          TeamListRow(
+            title: 'Two-factor sign-in',
+            subtitle:
+                profile.twoFactorEnabled ? 'On — a code is emailed at sign-in' : 'Off',
+            trailing: Switch(
+              value: profile.twoFactorEnabled,
+              onChanged: (v) => v
+                  ? _enableTwoFactor(context)
+                  : _disableTwoFactor(context),
+            ),
+            onTap: () => profile.twoFactorEnabled
+                ? _disableTwoFactor(context)
+                : _enableTwoFactor(context),
+          ),
+        ]),
         const SizedBox(height: RvmSpacing.lg),
         Center(
           child: Text(
               'Attendance-only logins change password here; email and phone go through HR.',
               textAlign: TextAlign.center,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodySmall
-                  ?.copyWith(color: scheme.onSurfaceVariant)),
+              style: RvmType.bodySm.copyWith(color: p.textMuted)),
         ),
       ],
     );
@@ -521,7 +501,7 @@ class _SecurityView extends StatelessWidget {
       {required Widget Function(VoidCallback close, AccountActionBloc bloc)
           build}) {
     final me = context.read<MeBloc>();
-    showDialog<void>(
+    showTeamDialog<void>(
       context: context,
       builder: (_) => BlocProvider(
         create: (_) => getIt<AccountActionBloc>(),
@@ -1252,69 +1232,39 @@ class _InfoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TeamCard(
-      padding: EdgeInsets.zero,
-      child: Column(
-        children: [
-          for (var i = 0; i < rows.length; i++) ...[
-            if (i > 0) const Divider(height: 1),
-            ListTile(
-              leading: TeamIconBadge(
-                icon: switch (rows[i].label) {
-                  'Email' => Icons.alternate_email_rounded,
-                  'Phone' => Icons.phone_iphone_rounded,
-                  _ => Icons.verified_user_outlined,
-                },
-                size: 34,
-                iconSize: 16,
-                radius: 10,
-              ),
-              title: Text(rows[i].value,
-                  style: Theme.of(context).textTheme.bodyMedium),
-              subtitle: Text(rows[i].label,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(fontSize: 10)),
-              trailing: _trailing(context, rows[i]),
-            ),
-          ],
-        ],
-      ),
-    );
+    final p = context.palette;
+    return TeamListCard(rows: [
+      for (final row in rows)
+        TeamListRow(
+          title: row.value,
+          subtitleWidget: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TeamFitText(row.label,
+                  style: RvmType.bodySm.copyWith(color: p.textMuted)),
+              if (_status(row) != null) ...[
+                const SizedBox(height: RvmSpacing.xs),
+                _status(row)!,
+              ],
+            ],
+          ),
+        ),
+    ]);
   }
 
-  Widget? _trailing(BuildContext context, _InfoRow row) {
-    final p = context.palette;
+  Widget? _status(_InfoRow row) {
     final status = row.status;
     if (status == null) return null;
     if (status == 'Unverified') {
-      return OutlinedButton(
+      return TeamOutlineButton(
+        label: 'Verify Now',
+        size: TeamButtonSize.lg,
         onPressed: row.onVerify,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: p.danger,
-          side: BorderSide(color: p.danger),
-          minimumSize: const Size(0, 30),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          visualDensity: VisualDensity.compact,
-        ),
-        child: Text('Verify Now',
-            style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
       );
     }
     if (status == 'Verified') {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.verified_rounded, size: 14, color: p.success),
-          SizedBox(width: 3),
-          Text('Verified',
-              style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: p.success)),
-        ],
-      );
+      return const TeamPill(label: 'Verified', tone: TeamPillTone.success);
     }
     return TeamPill(
       label: status,

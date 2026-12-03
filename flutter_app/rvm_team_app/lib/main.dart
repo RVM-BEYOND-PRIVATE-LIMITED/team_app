@@ -11,11 +11,13 @@ import 'app_bloc_observer.dart';
 import 'app_crash.dart';
 import 'app_feedback.dart';
 import 'bloc/connectivity_bloc.dart';
+import 'bloc/crm_module_bloc.dart';
 import 'bloc/team_auth_bloc.dart';
 import 'bloc/team_modules_bloc.dart';
 import 'data/notification_permission.dart';
 import 'features/feedback/feedback_overlay.dart';
 import 'features/startup/version_gate.dart';
+import 'font_licenses.dart';
 import 'injection.dart';
 import 'push/push_service.dart';
 import 'router/team_router_host.dart';
@@ -27,6 +29,7 @@ void main() {
   // build error ends in a readable message, never a silent crash.
   runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
+    registerFontLicenses();
     Bloc.observer = const AppBlocObserver();
     await CrashReporter.init();
     FlutterError.onError = (details) {
@@ -201,6 +204,7 @@ class _TeamAppState extends State<TeamApp> {
             unawaited(_theme.load());
           } else if (state.status == TeamAuthStatus.unauthenticated) {
             unawaited(_theme.signOut());
+            getIt<CrmModuleBloc>().add(const CrmModuleCleared());
           }
         },
         // The router: its guards run again on every session change, and its
@@ -216,8 +220,8 @@ class _TeamAppState extends State<TeamApp> {
               debugShowCheckedModeBanner: false,
               // The switch in Me decides; while the server's theme switch is
               // closed ThemeCubit keeps themeMode at Light (#115/#121).
-              theme: RvmTheme.light(seed: RvmColors.clay),
-              darkTheme: RvmTheme.dark(seed: RvmColors.clay),
+              theme: RvmTheme.light(seed: RvmPalette.light.primary),
+              darkTheme: RvmTheme.dark(seed: RvmPalette.light.primary),
               themeMode: theme.mode,
               // The TEST SERVER ribbon (#60) is off unless
               // SHOW_ENV_RIBBON=true, and never shows against the live servers.
