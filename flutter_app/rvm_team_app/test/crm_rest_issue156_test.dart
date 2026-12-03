@@ -1610,7 +1610,15 @@ void main() {
           find.descendant(
               of: card, matching: find.widgetWithText(TeamPill, 'In progress')),
           findsNothing);
-      expect(find.byType(TeamOutlineButton), findsNothing);
+      // The follow-up button is gone; only "Save and reassign…" stays.
+      expect(
+          find.descendant(
+              of: find.byType(TeamOutlineButton),
+              matching: find.textContaining('follow-up')),
+          findsNothing);
+      expect(find.byType(TeamOutlineButton), findsOneWidget);
+      expect(find.widgetWithText(TeamOutlineButton, 'Save and reassign…'),
+          findsOneWidget);
       expect(find.text('A converted or lost lead needs no follow-up.'),
           findsOneWidget);
       await tester.enterText(
@@ -1924,7 +1932,7 @@ void main() {
           'Busy, call later');
       await tester.pump();
 
-      await tester.tap(reassignButton());
+      await tester.tap(find.text('Save and reassign…'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('Reassign this lead'), findsOneWidget);
@@ -1946,7 +1954,7 @@ void main() {
           autoDial: any(named: 'autoDial'),
           idempotencyKey: any(named: 'idempotencyKey')));
 
-      await tester.tap(confirm());
+      await tester.tap(find.text('Save and reassign'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 500));
@@ -1971,8 +1979,7 @@ void main() {
       await choose(tester, 'Why not?', 'Busy');
       await tester.tap(find.text('6 hours'));
       await tester.pump();
-      await tester.tap(
-          find.widgetWithText(TeamOutlineButton, 'Save and reassign…'));
+      await tester.tap(find.text('Save and reassign…'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('Reassign this lead'), findsOneWidget);
