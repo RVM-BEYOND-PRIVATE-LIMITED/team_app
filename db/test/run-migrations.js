@@ -398,6 +398,9 @@ DECLARE
   b uuid := gen_random_uuid();
   v_today date := (now() AT TIME ZONE 'Asia/Kolkata')::date;
   v_month date := date_trunc('month', v_today::timestamp)::date;
+  -- Leave and WFH are recorded ahead, in next month, so their days never land on the days the
+  -- attendance checks write (today and the four days before it) whatever day of the month it is.
+  v_next date := (date_trunc('month', v_today::timestamp) + interval '1 month')::date;
   v_out jsonb;
   v_row record;
   r_id uuid;
@@ -493,8 +496,9 @@ BEGIN
   END IF;
 
   -- Short leave (Phase 2D, C3): the approval excuses the late it covers, and the cancel undoes
-  -- it. The day is clamped inside the window, so the check holds on any day of the month.
-  v_sl_day := greatest(v_month, v_today - 5);
+  -- it. Today is inside the window on any day of the month, and no other row is on it yet: the
+  -- day clamped to the 1st collided with the rows above on the 3rd and the 4th of each month.
+  v_sl_day := v_today;
   INSERT INTO public.hr_staff_attendance (employee_id, day, status, source, late_minutes)
     VALUES (e, v_sl_day, 'present', 'self_punch', 45);
   INSERT INTO public.hr_ess_attendance_requests (employee_id, type, day, reason, minutes)
@@ -531,16 +535,16 @@ BEGIN
   -- One CL a month: the first is approved, a second in the same month is refused, and cancelling
   -- the first makes room again. Leave may be recorded ahead.
   INSERT INTO public.hr_ess_leave_requests (employee_id, type, day, end_day, reason)
-    VALUES (e, 'cl', v_month + 1, v_month + 1, 'Family function.') RETURNING id INTO r_id;
+    VALUES (e, 'cl', v_next + 1, v_next + 1, 'Family function.') RETURNING id INTO r_id;
   v_out := public.hr_ess_decide_leave_request(r_id, m, u, 'Test Manager', true, NULL, now());
   IF v_out ->> 'outcome' <> 'approved' THEN RAISE EXCEPTION 'the CL approval: %', v_out; END IF;
   INSERT INTO public.hr_ess_leave_requests (employee_id, type, day, end_day, reason)
-    VALUES (e, 'cl', v_month + 2, v_month + 2, 'One more.') RETURNING id INTO second_id;
+    VALUES (e, 'cl', v_next + 2, v_next + 2, 'One more.') RETURNING id INTO second_id;
   v_out := public.hr_ess_decide_leave_request(second_id, m, u, 'Test Manager', true, NULL, now());
   IF v_out ->> 'outcome' <> 'cl_limit' THEN RAISE EXCEPTION 'a second CL: %', v_out; END IF;
   v_out := public.hr_ess_cancel_leave_request(r_id, m, u, 'Test Manager', 'Moved it.', now());
   IF v_out ->> 'outcome' <> 'cancelled' THEN RAISE EXCEPTION 'the CL cancel: %', v_out; END IF;
-  IF EXISTS (SELECT 1 FROM public.hr_staff_attendance WHERE employee_id = e AND day = v_month + 1 AND leave_type = 'cl') THEN
+  IF EXISTS (SELECT 1 FROM public.hr_staff_attendance WHERE employee_id = e AND day = v_next + 1 AND leave_type = 'cl') THEN
     RAISE EXCEPTION 'the cancelled CL is still on the day';
   END IF;
   v_out := public.hr_ess_decide_leave_request(second_id, m, u, 'Test Manager', true, NULL, now());
@@ -565,7 +569,7 @@ BEGIN
   -- HR's cancel restores the day the approval found.
   INSERT INTO public.hr_ess_wfh_allowances (employee_id, monthly_limit_days, note)
     VALUES (e, 1, 'Two days a week while the centre is being painted.');
-  v_wfh_day := v_month + 3;
+  v_wfh_day := v_next + 3;
   INSERT INTO public.hr_staff_attendance (employee_id, branch_id, day, status, source, note, first_in, last_out, worked_minutes)
     VALUES (e, b, v_wfh_day, 'present', 'self_punch', 'Punched at the centre.',
             (v_wfh_day + TIME '09:00') AT TIME ZONE 'Asia/Kolkata',
