@@ -94,8 +94,15 @@ function createMyLeaveRequest({ store, now }) {
       const rows = await store.listMyRequestFacts('leave', employee.id, from, to);
       const leaveDays = await store.listMyLeaveDays(employee.id, from, to);
       const written = unitsOf(leaveDays, body.type);
-      const { used, pending } = countForMonth(rows, body.type,
+      const counted = countForMonth(rows, body.type,
         { written, unit: 'days', month: day.slice(0, 7) });
+      // CL that covered a cut day at month close is spent too (the Scheduler's one CL count), except
+      // on the days filed here: this request takes those days over from their covers.
+      const covered = body.type === 'cl'
+        ? (await store.listMyClCovers(employee.id, day.slice(0, 7), workingDays)).units
+        : 0;
+      const used = counted.used + covered;
+      const { pending } = counted;
       const allowed = effectiveLimit(type, limits);
       if (allowed != null && used + pending + units > allowed) {
         throw new HttpError(409, 'LIMIT_REACHED', MESSAGES.LIMIT_REACHED);
@@ -179,6 +186,9 @@ function myLeaveBalances({ store, now }) {
       leave_cl: unitsOf(days, 'cl'),
       leave_lwp: unitsOf(days, 'lwp'),
     };
+    // Days cut for lateness, short hours or absence that CL covered at month close: CL used, as
+    // the Scheduler's balance counts them, with the days so the app can say why.
+    const covers = await store.listMyClCovers(employee.id, month);
     const wfhUsed = await store.countWfhDays({ employeeId: employee.id, month, statuses: ['approved'] });
     const wfhPending = await store.countWfhDays({ employeeId: employee.id, month, statuses: ['pending'] });
 
@@ -189,9 +199,19 @@ function myLeaveBalances({ store, now }) {
       } else if (t.type === 'short_leave') {
         // C3: short leave counts by minutes, and the balance shows the minutes used and waiting.
         counts = minutesForMonth(attendanceFacts, t.type);
-      } else if (t.type === 'leave_cl' || t.type === 'leave_lwp') {
-        counts = countForMonth(leaveFacts, t.type.slice('leave_'.length),
-          { written: written[t.type], unit: 'days', month });
+      } else if (t.type === 'leave_cl') {
+        const counted = countForMonth(leaveFacts, 'cl', { written: written.leave_cl, unit: 'days', month });
+        return {
+          type: t.type,
+          offered: t.offered,
+          unit: t.unit,
+          phase: t.phase,
+          ...balanceOf(effectiveLimit(t, limits), { used: counted.used + covers.units, pending: counted.pending }),
+          covered: covers.units,
+          cover_days: covers.days,
+        };
+      } else if (t.type === 'leave_lwp') {
+        counts = countForMonth(leaveFacts, 'lwp', { written: written.leave_lwp, unit: 'days', month });
       } else if (t.type === 'wfh') {
         // WFH's limit is the employee's own allowance, never a generic request-limit row.
         const enabled = Boolean(allowance && allowance.is_enabled);

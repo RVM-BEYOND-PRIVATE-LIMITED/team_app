@@ -2,7 +2,7 @@ openapi: 3.1.0
 
 info:
   title: Team RVM API
-  version: 0.19.0
+  version: 0.20.0
   summary: Every endpoint the Team RVM Android app calls, new and existing, in one file.
   description: |
     The one contract the Team RVM app is built against (ADR-0010). Two services, on two hosts, answer the app, and every operation says which one owns it, with its tag and with `x-owner`.
@@ -2514,7 +2514,7 @@ paths:
       description: |
         Either token kind. Allowed, used, pending and remaining for every request type, for the month of the `day` they apply to. The numbers HR set in `PUT /ess/hr/request-limits/{type}`; `allowed` null means no limit, and `remaining` counts pending requests too.
 
-        For leave, the days the sheet already records count as used (so a CL marked by hand cannot hide); for the attendance types, approved requests do. `short_leave` (Phase 2) shows its minutes. `wfh` shows the caller's own allowance (`offered: true`, `allowed` = its days) when HR has enabled it, and `offered: false` with `allowed: 0` otherwise (KP, 22 Oct 2026).
+        For leave, the days the sheet already records count as used (so a CL marked by hand cannot hide); for the attendance types, approved requests do. CL that covered a day cut for lateness, short hours or absence when the month closed counts as used too, as the Scheduler counts it: `covered` says how much and `cover_days` which days. A cover stops counting once a leave request is on its day, and a CL filed here counts the month's covers except those on the days it files. `short_leave` (Phase 2) shows its minutes. `wfh` shows the caller's own allowance (`offered: true`, `allowed` = its days) when HR has enabled it, and `offered: false` with `allowed: 0` otherwise (KP, 22 Oct 2026).
       parameters:
         - name: month
           in: query
@@ -2540,7 +2540,7 @@ paths:
                       - { type: fix_a_day, offered: true, unit: count, phase: 1, allowed: 3, used: 1, pending: 0, remaining: 2 }
                       - { type: excuse_late, offered: true, unit: count, phase: 1, allowed: 3, used: 0, pending: 0, remaining: 3 }
                       - { type: short_leave, offered: true, unit: minutes, phase: 2, allowed: 180, used: 0, pending: 0, remaining: 180 }
-                      - { type: leave_cl, offered: true, unit: days, phase: 1, allowed: 1, used: 0, pending: 1, remaining: 0 }
+                      - { type: leave_cl, offered: true, unit: days, phase: 1, allowed: 1, used: 0.5, pending: 0, remaining: 0.5, covered: 0.5, cover_days: [{ day: '2026-10-03', units: 0.5, kind: late_half_day }] }
                       - { type: leave_lwp, offered: true, unit: days, phase: 1, allowed: null, used: 0, pending: 0, remaining: null }
                       - { type: wfh, offered: false, unit: count, phase: 1, allowed: 0, used: 0, pending: 0, remaining: 0 }
                 wfhEnabled:
@@ -12364,6 +12364,13 @@ components:
         remaining: { type: ['number', 'null'] }
         over_limit: { type: boolean }
         unit: { type: string }
+        covered:
+          type: number
+          description: '`leave_cl` only: the part of `used` that CL covers of cut days account for (Scheduler 20261231000190).'
+        cover_days:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClCoverDay'
 
     LeaveOverview:
       type: object
@@ -14055,6 +14062,31 @@ components:
           minimum: 0
         remaining:
           type: [number, 'null']
+        covered:
+          type: number
+          minimum: 0
+          description: |
+            `leave_cl` only: the part of `used` that covered days cut for lateness, short hours or absence when the month closed (the Scheduler's CL covers, its migration 20261231000190, HRMS plan Upgrade 1). 0 when nothing was covered, and before that migration.
+        cover_days:
+          type: array
+          description: '`leave_cl` only: the covered days, earliest first.'
+          items:
+            $ref: '#/components/schemas/ClCoverDay'
+
+    ClCoverDay:
+      type: object
+      required: [day, units, kind]
+      properties:
+        day:
+          type: string
+          format: date
+        units:
+          type: number
+          enum: [0.5, 1]
+        kind:
+          type: string
+          enum: [late_half_day, short_hours, absent]
+          description: A half day from the late rule, any other half day (short hours, or one HR marked), or an absent day.
 
     Balances:
       type: object

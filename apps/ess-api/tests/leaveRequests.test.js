@@ -75,6 +75,29 @@ const leaveDayRow = (employeeId, day, leaveType, change = {}) => ({
   ...change,
 });
 
+/**
+ * A CL cover the Scheduler's month-close check wrote (its migration 20261231000190, HRMS plan
+ * Upgrade 1): a day cut for lateness, short hours or absence, covered by the month's CL.
+ */
+const coverRow = (n, employeeId, day, change = {}) => ({
+  id: `7d000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+  employee_id: employeeId,
+  month: `${day.slice(0, 7)}-01`,
+  day,
+  units: 0.5,
+  kind: 'late_half_day',
+  state: 'applied',
+  origin: 'auto',
+  reason: 'Adjusted against CL',
+  decided_by_user_id: null,
+  decided_by_name: 'Automatic',
+  decided_by_role: 'system',
+  decided_at: '2026-10-01T00:00:00+00:00',
+  created_at: '2026-10-01T00:00:00+00:00',
+  updated_at: '2026-10-01T00:00:00+00:00',
+  ...change,
+});
+
 describe('POST /api/ess/leave-requests', () => {
   it.each([['cl', '2026-10-20'], ['lwp', '2026-10-21']])('files a %s request, for either sign-in', async (type, day) => {
     const { app, db, people } = buildApp();
@@ -139,6 +162,23 @@ describe('POST /api/ess/leave-requests', () => {
     expect((await file(app, tokens.portal(people.faculty), { type: 'lwp', day: '2026-10-20', reason: 'Unpaid days at home.' })).status).toBe(201);
   });
 
+  it('counts CL that covered a cut day as used, except a cover on the days being filed', async () => {
+    const { app, db, people } = buildApp();
+    const mine = people.faculty.employee.id;
+    db.tables.hr_staff_attendance.push(leaveDayRow(mine, '2026-10-05', null, { status: 'half_day', late_half_day: true }));
+    db.tables.hr_cl_adjustments = [coverRow(1, mine, '2026-10-05')];
+    const token = tokens.portal(people.faculty);
+    // ½ day covered and a full day filed is over the month's one CL.
+    expectRefusal(await file(app, token, { type: 'cl', day: '2026-10-20', reason: 'Family function at home.' }), 409, 'LIMIT_REACHED');
+    // Half a day still fits.
+    expect((await file(app, token, { type: 'cl', day: '2026-10-21', portion: 'first_half', reason: 'Bank work in the morning.' })).status).toBe(201);
+    // A request on the covered day takes the day over from its cover, so the cover is not counted twice.
+    const onCovered = await file(app, token, { type: 'cl', day: '2026-10-05', portion: 'second_half', reason: 'Left early for a family function.' });
+    expect(onCovered.status).toBe(201);
+    const cl = (await balances(app, token)).body.types.find((t) => t.type === 'leave_cl');
+    expect(cl).toMatchObject({ allowed: 1, used: 0, pending: 1, remaining: 0, covered: 0, cover_days: [] });
+  });
+
   it('answers 401 with no token and 503 MODULE_NOT_INSTALLED before the table exists', async () => {
     quietErrors();
     const { app, db, people } = buildApp();
@@ -186,7 +226,9 @@ describe('GET /api/ess/leave/balances', () => {
     expect(by.fix_a_day).toEqual({ type: 'fix_a_day', offered: true, unit: 'count', phase: 1, allowed: 3, used: 0, pending: 0, remaining: 3 });
     expect(by.on_duty).toEqual({ type: 'on_duty', offered: true, unit: 'count', phase: 1, allowed: null, used: 1, pending: 0, remaining: null });
     // The CL on the sheet counts as used even though no request wrote it; the pending request counts too.
-    expect(by.leave_cl).toEqual({ type: 'leave_cl', offered: true, unit: 'days', phase: 1, allowed: 1, used: 1, pending: 1, remaining: 0 });
+    expect(by.leave_cl).toEqual({
+      type: 'leave_cl', offered: true, unit: 'days', phase: 1, allowed: 1, used: 1, pending: 1, remaining: 0, covered: 0, cover_days: [],
+    });
     expect(by.leave_lwp).toEqual({ type: 'leave_lwp', offered: true, unit: 'days', phase: 1, allowed: null, used: 1, pending: 0, remaining: null });
     expect(by.wfh.offered).toBe(false);
   });
@@ -217,6 +259,57 @@ describe('GET /api/ess/leave/balances', () => {
     const { app, db, people } = buildApp();
     db.dropTable('hr_ess_request_limits');
     expectRefusal(await balances(app, tokens.attendance(people.attendance)), 503, 'MODULE_NOT_INSTALLED');
+  });
+
+  it('counts the CL that covered cut days at month close as used, and says which days', async () => {
+    const { app, db, people } = buildApp();
+    const mine = people.faculty.employee.id;
+    db.tables.hr_staff_attendance.push(
+      leaveDayRow(mine, '2026-09-03', null, { status: 'half_day', late_half_day: true }),
+      // HR has since changed this day: it is no longer cut, so its cover no longer counts.
+      leaveDayRow(mine, '2026-09-08', null, { status: 'present' }),
+      leaveDayRow(mine, '2026-09-11', null, { status: 'absent' }),
+      leaveDayRow(mine, '2026-09-15', null, { status: 'half_day' }),
+    );
+    db.tables.hr_ess_leave_requests = [
+      // A leave request on a covered day is the request's to decide: that cover does not count.
+      leaveRequestRow(mine, 1, { type: 'lwp', day: '2026-09-15', end_day: '2026-09-15', working_days: ['2026-09-15'] }),
+    ];
+    db.tables.hr_cl_adjustments = [
+      coverRow(1, mine, '2026-09-03'),
+      coverRow(2, mine, '2026-09-08', { kind: 'short_hours' }),
+      // HR reversed this one, so the absent day stays unpaid.
+      coverRow(3, mine, '2026-09-11', { units: 1, kind: 'absent', state: 'reversed', origin: 'manual', reason: 'Absent without telling anyone' }),
+      coverRow(4, mine, '2026-09-15', { kind: 'short_hours' }),
+      coverRow(5, people.attendance.employee.id, '2026-09-04'),
+    ];
+    const res = await balances(app, tokens.portal(people.faculty), '?month=2026-09');
+    expect(res.status).toBe(200);
+    const by = Object.fromEntries(res.body.types.map((t) => [t.type, t]));
+    expect(by.leave_cl).toEqual({
+      type: 'leave_cl', offered: true, unit: 'days', phase: 1, allowed: 1, used: 0.5, pending: 0, remaining: 0.5,
+      covered: 0.5, cover_days: [{ day: '2026-09-03', units: 0.5, kind: 'late_half_day' }],
+    });
+    expect(by.leave_lwp).toMatchObject({ used: 0, pending: 1 });
+    expect(by.leave_lwp).not.toHaveProperty('covered');
+    // The Scheduler's function is asked for this person and this month only.
+    expect(db.queries.filter((q) => q.fn === 'hr_cl_cover_rows').map((q) => q.args))
+      .toEqual([{ p_month: '2026-09-01', p_employee_ids: [mine] }]);
+  });
+
+  it('reads no covers before the Scheduler\'s migration 20261231000190, and a failed read is an outage', async () => {
+    const { app, db, people } = buildApp();
+    const token = tokens.portal(people.faculty);
+    db.dropTable('hr_cl_adjustments');
+    const before = await balances(app, token);
+    expect(before.status).toBe(200);
+    expect(before.body.types.find((t) => t.type === 'leave_cl')).toMatchObject({ used: 0, remaining: 1, covered: 0, cover_days: [] });
+
+    quietErrors();
+    const fresh = buildApp();
+    fresh.db.failWhen = (q) => (q.fn === 'hr_cl_cover_rows' ? 'error' : null);
+    // Never shown as no covers: CL left would read higher than it is.
+    expectRefusal(await balances(fresh.app, tokens.portal(fresh.people.faculty)), 503, 'UNAVAILABLE');
   });
 });
 

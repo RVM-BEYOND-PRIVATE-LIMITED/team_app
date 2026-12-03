@@ -302,6 +302,13 @@ class _QuotaCard extends StatelessWidget {
                 ],
               );
             }),
+            // CL that covered days cut for lateness, short hours or absence
+            // when the month closed (HRMS plan, Upgrade 1): part of "used".
+            if (cl != null && cl.covered > 0) ...[
+              const SizedBox(height: RvmSpacing.sm),
+              Text(_clCoverLine(cl),
+                  style: RvmType.caption.copyWith(color: p.textMuted)),
+            ],
             const SizedBox(height: RvmSpacing.md),
             Wrap(
               spacing: RvmSpacing.md,
@@ -624,6 +631,53 @@ class _RequestCard extends StatelessWidget {
     ];
     return '${months[date.month - 1]} ${date.day}, ${date.year}';
   }
+}
+
+/// "½ day of CL covered a late half day on 3 Nov: adjusted against CL, paid
+/// in full." The Scheduler's CL covers (HRMS plan, Upgrade 1), worded as its
+/// web leave card words them.
+String _clCoverLine(LeaveBalanceType cl) {
+  const kinds = {
+    'late_half_day': 'a late half day',
+    'short_hours': 'a short-hours half day',
+    'absent': 'an absent day',
+  };
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec'
+  ];
+  final parts = <String>[];
+  for (final d in cl.coverDays) {
+    final date = DateTime.tryParse(d.day);
+    final when =
+        date == null ? '' : ' on ${date.day} ${months[date.month - 1]}';
+    parts.add('${kinds[d.kind] ?? 'a cut day'}$when');
+  }
+  final days = parts.isEmpty
+      ? 'cut days'
+      : parts.length == 1
+          ? parts.first
+          : '${parts.sublist(0, parts.length - 1).join(', ')} and ${parts.last}';
+  return '${_halfDays(cl.covered)} of CL covered $days: '
+      'adjusted against CL, paid in full.';
+}
+
+/// '½ day', '1 day', '1½ days'.
+String _halfDays(num value) {
+  final whole = value.floor();
+  final half = value - whole >= 0.5;
+  final text = half ? (whole == 0 ? '½' : '$whole½') : '$whole';
+  return '$text ${value <= 1 ? 'day' : 'days'}';
 }
 
 /// '1', '0.5', '2.5': balances can be half days now.

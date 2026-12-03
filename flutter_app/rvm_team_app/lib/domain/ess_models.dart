@@ -1997,6 +1997,24 @@ class LeaveDecision extends Equatable {
   List<Object?> get props => [request, outcome];
 }
 
+/// A day cut for lateness, short hours or absence that the month's CL
+/// covered when the month closed (the Scheduler's CL covers, HRMS plan
+/// Upgrade 1): `kind` is late_half_day, short_hours or absent.
+class LeaveCoverDay extends Equatable {
+  const LeaveCoverDay({required this.day, required this.units, required this.kind});
+  final String day;
+  final num units;
+  final String kind;
+
+  factory LeaveCoverDay.fromJson(Map<String, dynamic> j) => LeaveCoverDay(
+        day: _str(j['day']) ?? '',
+        units: _num(j['units']) ?? 0,
+        kind: _str(j['kind']) ?? '',
+      );
+  @override
+  List<Object?> get props => [day, units, kind];
+}
+
 /// One row of `GET /leave/balances`.
 class LeaveBalanceType extends Equatable {
   const LeaveBalanceType({
@@ -2008,6 +2026,8 @@ class LeaveBalanceType extends Equatable {
     required this.used,
     required this.pending,
     this.remaining,
+    this.covered = 0,
+    this.coverDays = const [],
   });
   final String type;
   final bool offered;
@@ -2017,6 +2037,10 @@ class LeaveBalanceType extends Equatable {
   final num used;
   final num pending;
   final num? remaining;
+
+  /// CL only: the part of [used] that covered cut days at month close.
+  final num covered;
+  final List<LeaveCoverDay> coverDays;
 
   String get label => switch (type) {
         'on_duty' => 'On duty',
@@ -2040,9 +2064,14 @@ class LeaveBalanceType extends Equatable {
         used: _num(j['used']) ?? 0,
         pending: _num(j['pending']) ?? 0,
         remaining: _num(j['remaining']),
+        covered: _num(j['covered']) ?? 0,
+        coverDays: _maps(j['cover_days'])
+            .map(LeaveCoverDay.fromJson)
+            .toList(growable: false),
       );
   @override
-  List<Object?> get props => [type, offered, allowed, used, pending, remaining];
+  List<Object?> get props =>
+      [type, offered, allowed, used, pending, remaining, covered, coverDays];
 }
 
 class LeaveBalances extends Equatable {
