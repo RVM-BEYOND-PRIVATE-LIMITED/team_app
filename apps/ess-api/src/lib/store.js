@@ -1050,6 +1050,26 @@ function createSupabaseStore(config, { client } = {}) {
       (await read('hr_staff_attendance', (q) => q.select('day, leave_type, status')
         .eq('employee_id', employeeId).in('status', ['leave', 'half_day'])
         .in('leave_type', ['cl', 'lwp']).gte('day', from).lte('day', to))) || [],
+    /**
+     * The month's CL covers that stand (the Scheduler's HRMS plan, Upgrade 1, migration
+     * 20261231000190): days cut for lateness, short hours or absence that CL covered at month
+     * close. Only a counted cover (applied, the day still cut by the same amount, no leave request
+     * on it) is CL used, the same count the Scheduler's leave balance and its CL cap use.
+     * `{ units, days: [{ day, units, kind }] }`. `exceptDays` leaves out days a new request is
+     * about to cover itself: a request on a covered day stops the cover counting. Before that
+     * migration the function is missing, which is no covers rather than a 503.
+     */
+    listMyClCovers: async (employeeId, month, exceptDays = []) => {
+      const rows = await run('reading', 'hr_cl_adjustments', async () => {
+        const out = await db.rpc('hr_cl_cover_rows', { p_month: `${month}-01`, p_employee_ids: [employeeId] });
+        return out.error && NOT_INSTALLED_CODES.has(out.error.code) ? { data: [], error: null } : out;
+      });
+      const skip = new Set((exceptDays || []).map(String));
+      const days = (rows || [])
+        .filter((r) => r.counted === true && r.employee_id === employeeId && !skip.has(String(r.day)))
+        .map((r) => ({ day: String(r.day), units: Number(r.units), kind: r.kind }));
+      return { units: days.reduce((sum, d) => sum + d.units, 0), days };
+    },
 
     /* ── D1, H6: the approvals Inbox ── */
 

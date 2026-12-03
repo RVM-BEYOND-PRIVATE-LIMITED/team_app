@@ -193,6 +193,8 @@ void main() {
       expect(find.text('Fix a Day'), findsOneWidget);
       expect(find.text('On Duty: 0 used'), findsOneWidget);
       expect(find.text('Without Pay: 0 used'), findsOneWidget);
+      // No CL covered a cut day this month, so no cover line.
+      expect(find.textContaining('adjusted against CL'), findsNothing);
 
       expect(find.widgetWithText(TeamPill, 'Pending Review'), findsOneWidget);
       expect(find.widgetWithText(TeamPill, 'Approved'), findsOneWidget);
@@ -201,6 +203,37 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('the quota says which cut days the month\'s CL covered',
+      (tester) async {
+    // HRMS plan, Upgrade 1: at month close the Scheduler covers late half
+    // days, short hours and absent days with the CL left; that CL is "used".
+    tester.view.physicalSize = const Size(400, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const covered = LeaveBalances(month: '2026-11', types: [
+      LeaveBalanceType(
+          type: 'leave_cl',
+          offered: true,
+          unit: 'days',
+          phase: 1,
+          allowed: 2,
+          used: 1.5,
+          pending: 0,
+          remaining: 0.5,
+          covered: 1.5,
+          coverDays: [
+            LeaveCoverDay(day: '2026-11-03', units: 0.5, kind: 'late_half_day'),
+            LeaveCoverDay(day: '2026-11-12', units: 1, kind: 'absent'),
+          ]),
+    ]);
+    await pump(tester, state(balances: covered));
+    expect(
+        find.text('1½ days of CL covered a late half day on 3 Nov and an '
+            'absent day on 12 Nov: adjusted against CL, paid in full.'),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('Withdraw sends only its own request', (tester) async {
     tester.view.physicalSize = const Size(400, 2600);

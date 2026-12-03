@@ -86,6 +86,9 @@ const SCHEMA = {
   hr_attendance_remarks: ['id', 'employee_id', 'day', 'remarks', 'updated_by', 'updated_by_name', 'updated_at'],
   // 20261023000000:12-19
   hr_attendance_employee_remarks: ['id', 'employee_id', 'day', 'remarks', 'updated_at'],
+  // 20261231000190:92-110 (CL covers, HRMS plan Upgrade 1): read only through hr_cl_cover_rows
+  hr_cl_adjustments: ['id', 'employee_id', 'month', 'day', 'units', 'kind', 'state', 'origin', 'reason',
+    'decided_by_user_id', 'decided_by_name', 'decided_by_role', 'decided_at', 'created_at', 'updated_at'],
   // team_app's own, db/migrations: 20261101000000_hr_ess_sessions.sql
   hr_ess_sessions: ['id', 'family_id', 'employee_id', 'login_kind', 'user_id', 'location_name', 'method', 'signed_in_at',
     'install_id', 'device_label', 'refresh_hash', 'password_fingerprint', 'created_at', 'last_used_at', 'expires_at',
@@ -891,6 +894,44 @@ function leaveWorkingDays(fake, employeeId, from, to) {
   return out;
 }
 
+/**
+ * hr_cl_cover_rows (the Scheduler's 20261231000190): the month's CL covers, each with `counted` --
+ * applied, the day still cut by the same amount (hr_cl_cut_day: a half day ½, an absent day 1, with
+ * no leave on it) and no pending or approved leave request on the day (hr_cl_day_requested).
+ */
+function clCoverRows(fake, month, employeeIds = null) {
+  const attendance = fake.rows('hr_staff_attendance');
+  const requests = fake.rows('hr_ess_leave_requests');
+  const cutOf = (employeeId, day) => {
+    const a = attendance.find((x) => x.employee_id === employeeId && x.day === day
+      && x.leave_type == null && ['half_day', 'absent'].includes(x.status));
+    if (!a) return null;
+    if (a.status === 'absent') return { units: 1, kind: 'absent' };
+    return { units: 0.5, kind: a.late_half_day === true ? 'late_half_day' : 'short_hours' };
+  };
+  const requested = (employeeId, day) => requests.some((r) => r.employee_id === employeeId
+    && ['pending', 'approved'].includes(r.status) && r.day <= day && day <= (r.end_day || r.day));
+  return fake.rows('hr_cl_adjustments')
+    .filter((c) => String(c.month).slice(0, 7) === month && (!employeeIds || employeeIds.includes(c.employee_id)))
+    .map((c) => {
+      const cut = cutOf(c.employee_id, c.day);
+      const isRequested = requested(c.employee_id, c.day);
+      return {
+        ...c,
+        cut_units: cut ? cut.units : null,
+        cut_kind: cut ? cut.kind : null,
+        requested: isRequested,
+        counted: c.state === 'applied' && cut != null && cut.units === Number(c.units) && !isRequested,
+      };
+    })
+    .sort((a, b) => (a.employee_id === b.employee_id ? a.day.localeCompare(b.day) : a.employee_id.localeCompare(b.employee_id)));
+}
+
+/** The CL the month's standing covers use (hr_cl_covers_counted); none before 20261231000190. */
+const clCovered = (fake, employeeId, month) => (fake.schema.has('hr_cl_adjustments')
+  ? clCoverRows(fake, month, [employeeId]).filter((c) => c.counted).reduce((sum, c) => sum + Number(c.units), 0)
+  : 0);
+
 /** One history row, as the functions and the triggers write them. */
 function pushHistory(fake, table, { requestId, at, action, note = null, details = {}, employeeId = null, userId = null, name = null }) {
   fake.rows(table).push({
@@ -1057,7 +1098,20 @@ const FUNCTIONS = {
         .filter((d) => d.employee_id === p_employee_id && d.leave_type === 'cl'
           && ['leave', 'half_day'].includes(d.status) && String(d.day).slice(0, 7) === month)
         .reduce((sum, d) => sum + (d.status === 'leave' ? 1 : 0.5), 0);
-      return { data: units, error: null };
+      // The Scheduler's 20261231000190 restates it: the covers that stand are CL used too.
+      return { data: units + clCovered(fake, p_employee_id, month), error: null };
+    },
+  },
+
+  /*
+   * The Scheduler's CL covers (20261231000190, HRMS plan Upgrade 1), read by the balances. Fixture:
+   * hr_cl_adjustments rows; `counted` is worked out from the register and the leave requests, as the
+   * function does. dropTable('hr_cl_adjustments') is the database before that migration.
+   */
+  hr_cl_cover_rows: {
+    table: 'hr_cl_adjustments',
+    run(fake, { p_month, p_employee_ids }) {
+      return { data: clCoverRows(fake, String(p_month).slice(0, 7), p_employee_ids || null), error: null };
     },
   },
 
@@ -1326,9 +1380,12 @@ const FUNCTIONS = {
             && ['leave', 'half_day'].includes(d.status)
             && (d.day || '').slice(0, 7) === month && !daysToWrite.includes(d.day))
           .reduce((sum, d) => sum + (d.status === 'leave' ? 1 : 0.5), 0);
+        // After 20261231000190 the month's standing CL covers count too (hr_ess_leave_cl_units).
+        // A cover on this request's own days does not: the request is on them.
+        const covered = clCovered(fake, r.employee_id, month);
         const limitRow = fake.rows('hr_ess_request_limits').find((x) => x.type === 'leave_cl');
         const limit = limitRow ? limitRow.limit_count : 1;
-        if (limit != null && written + units > limit) {
+        if (limit != null && written + covered + units > limit) {
           return { data: { outcome: 'cl_limit' }, error: null };
         }
       }
