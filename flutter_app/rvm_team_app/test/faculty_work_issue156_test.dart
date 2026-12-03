@@ -730,7 +730,14 @@ void main() {
         expect(find.text('Classes'), findsOneWidget);
         expect(find.text('Students'), findsOneWidget);
         expect(find.text('To mark'), findsOneWidget);
-        expect(find.text('Week timetable'), findsOneWidget);
+        // The quick links sit at the end of the day's list; scroll them into
+        // view so the check does not depend on how tall the platform lays
+        // the rows out.
+        await tester.scrollUntilVisible(
+          find.text('Week timetable'),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('Week timetable'), findsOneWidget);
         expect(find.text('Tickets'), findsOneWidget);
         expect(find.text('Student health'), findsOneWidget);
