@@ -73,6 +73,7 @@ class RequestsState extends Equatable {
     this.leave,
     this.leaveFailure,
     this.essFailure,
+    this.lastMonthCl,
   });
 
   final LoadStatus status;
@@ -93,6 +94,12 @@ class RequestsState extends Equatable {
   /// Set when the ESS half could not load while the leave half did.
   final Failure? essFailure;
 
+  /// Last month's casual leave row from the Scheduler, with the days its CL
+  /// covered when the month closed (HRMS plan, Upgrade 1). Covers exist only
+  /// for a closed month, so this month's row never has any; null when last
+  /// month could not be read.
+  final ({String month, LeaveBalanceType cl})? lastMonthCl;
+
   RequestsState copyWith({
     LoadStatus? status,
     bool? submitting,
@@ -112,6 +119,7 @@ class RequestsState extends Equatable {
         leave: leave,
         leaveFailure: leaveFailure,
         essFailure: essFailure,
+        lastMonthCl: lastMonthCl,
       );
 
   @override
@@ -126,7 +134,20 @@ class RequestsState extends Equatable {
         leave,
         leaveFailure,
         essFailure,
+        lastMonthCl,
       ];
+}
+
+/// 'YYYY-MM' of the month before [month] ('YYYY-MM'); null for anything else.
+String? previousMonth(String? month) {
+  final m = RegExp(r'^(\d{4})-(\d{2})$').firstMatch(month ?? '');
+  if (m == null) return null;
+  final year = int.parse(m.group(1)!);
+  final mon = int.parse(m.group(2)!);
+  if (mon < 1 || mon > 12) return null;
+  return mon == 1
+      ? '${year - 1}-12'
+      : '$year-${(mon - 1).toString().padLeft(2, '0')}';
 }
 
 class RequestsBloc extends Bloc<RequestsEvent, RequestsState> {
@@ -147,6 +168,7 @@ class RequestsBloc extends Bloc<RequestsEvent, RequestsState> {
       balances: state.balances,
       createdNonce: state.createdNonce,
       leave: state.leave,
+      lastMonthCl: state.lastMonthCl,
     ));
     // The ESS half first: its client rotates an expiring kept sign-in, which
     // the Scheduler half then uses.
@@ -166,6 +188,20 @@ class RequestsBloc extends Bloc<RequestsEvent, RequestsState> {
       essFailure = f;
     }
     final leave = await _leave.overviewSafe();
+    // CL covers are worked out when a month closes, so the quota card also
+    // explains last month's. A failure here only leaves that line out.
+    final lastMonth = previousMonth(leave.data?.month);
+    ({String month, LeaveBalanceType cl})? lastMonthCl;
+    if (lastMonth != null) {
+      final before = await _leave.overviewSafe(month: lastMonth);
+      for (final b in before.data?.balances ?? const <LeaveBalanceType>[]) {
+        // Only the month asked for: a server that answers another month
+        // must not put this month's row under last month's name.
+        if (b.type == 'leave_cl' && before.data!.month == lastMonth) {
+          lastMonthCl = (month: lastMonth, cl: b);
+        }
+      }
+    }
 
     if (essFailure != null && leave.failure != null) {
       emit(RequestsState(
@@ -185,6 +221,7 @@ class RequestsBloc extends Bloc<RequestsEvent, RequestsState> {
       leave: overview,
       leaveFailure: leave.failure,
       essFailure: essFailure,
+      lastMonthCl: lastMonthCl,
     ));
   }
 
