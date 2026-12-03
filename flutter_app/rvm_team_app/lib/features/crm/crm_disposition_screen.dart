@@ -172,6 +172,7 @@ class _CrmDispositionScreenState extends State<CrmDispositionScreen> {
       child: _CrmDispositionForm(
         setup: _setup!,
         lead: _lead!,
+        callId: widget.callId,
         courseNames: _courseNames,
         origin: widget.origin,
         autoDial: widget.autoDial,
@@ -184,6 +185,7 @@ class _CrmDispositionForm extends StatefulWidget {
   const _CrmDispositionForm({
     required this.setup,
     required this.lead,
+    required this.callId,
     required this.courseNames,
     required this.origin,
     required this.autoDial,
@@ -191,6 +193,7 @@ class _CrmDispositionForm extends StatefulWidget {
 
   final CrmSetup setup;
   final CrmLeadDetail lead;
+  final int callId;
   final List<String> courseNames;
   final String origin;
   final bool autoDial;
@@ -210,10 +213,12 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
   bool _educationOther = false;
   bool _experienceOther = false;
   bool _courseOther = false;
+  CrmCallContext? _context;
 
   @override
   void initState() {
     super.initState();
+    _context = CrmCallContextStore.take(widget.callId);
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() => _open += const Duration(seconds: 1));
     });
@@ -253,7 +258,9 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
         return Scaffold(
           backgroundColor: p.bg,
           appBar: AppBar(
-            title: const Text('Call form'),
+            // Pack 01 team.crm_disposition: "Dispose · [lead]" with the form
+            // time in a dark pill at the end.
+            title: Text('Dispose · ${widget.lead.summary.name}'),
             actions: [
               // #158: the Sales Knowledge Base while this call is open.
               IconButton(
@@ -264,23 +271,31 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
               Padding(
                 padding: const EdgeInsets.only(right: RvmSpacing.md),
                 child: Center(
-                  // The bar is 56 high and its actions take their width
-                  // before the title: the timer grows with the text size up
-                  // to 1.5 times, like the compact bar's title.
-                  child: MediaQuery.withClampedTextScaling(
-                    maxScaleFactor: 1.5,
-                    child: Text(
-                      'Form ${_mmss(_open)}',
-                      // On the app bar, so on the shell: the shell's muted
-                      // and, after ten minutes, its danger colour (kit
-                      // README "On dark use danger-on-shell"), bolder then
-                      // so the change does not rest on colour alone. The
-                      // kit's caption, in figures of one width so the
-                      // ticking clock does not shift.
-                      style: RvmType.caption.copyWith(
-                        color: late ? p.dangerOnShell : p.shellMuted,
-                        fontWeight: late ? FontWeight.w800 : null,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: p.shellSurface2,
+                      borderRadius: BorderRadius.circular(RvmRadius.full),
+                    ),
+                    // The bar is 56 high and its actions take their width
+                    // before the title: the timer grows with the text size up
+                    // to 1.5 times, like the compact bar's title.
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.5,
+                      child: Text(
+                        'Form ${_mmss(_open)}',
+                        // On the app bar, so on the shell: the shell's muted
+                        // and, after ten minutes, its danger colour (kit
+                        // README "On dark use danger-on-shell"), bolder then
+                        // so the change does not rest on colour alone. The
+                        // kit's caption, in figures of one width so the
+                        // ticking clock does not shift.
+                        style: RvmType.caption.copyWith(
+                          color: late ? p.dangerOnShell : p.shellMuted,
+                          fontWeight: late ? FontWeight.w800 : null,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                   ),
@@ -307,6 +322,12 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
                 statusLabel:
                     connected == null ? null : _statusFor(connected, stage),
               ),
+              if (_context?.lastCall != null) ...[
+                const SizedBox(height: RvmSpacing.md),
+                const TeamSectionHeader(title: 'Last call'),
+                const SizedBox(height: RvmSpacing.sm),
+                _LastCallCard(call: _context!.lastCall!),
+              ],
               const SizedBox(height: RvmSpacing.md),
               TeamFitText('Did the call connect?', style: muted),
               const SizedBox(height: RvmSpacing.md),
@@ -764,6 +785,16 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
     try {
       final next = await crmRepository().next();
       if (!context.mounted) return;
+      if (next.reason == 'disposition_pending') {
+        final opened = await finishOpenCrmCall(context);
+        if (opened) return;
+        if (context.mounted) {
+          messenger.showSnackBar(const SnackBar(
+              content: Text("Finish the open call's form first.")));
+        }
+        router.go('/crm');
+        return;
+      }
       if (next.lead == null) {
         messenger.showSnackBar(const SnackBar(
             content: Text('Saved. No lead is waiting for you.')));
@@ -800,4 +831,55 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
   static String _mmss(Duration value) =>
       '${value.inMinutes.toString().padLeft(2, '0')}:'
       '${(value.inSeconds % 60).toString().padLeft(2, '0')}';
+}
+
+
+/// Pack 01 calling: the last saved call's context (who, outcome, remark and
+/// the script answers), carried by the start-call reply.
+class _LastCallCard extends StatelessWidget {
+  const _LastCallCard({required this.call});
+
+  final CrmPreviousCall call;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final script = [
+      if ((call.script['education'] ?? '').toString().isNotEmpty)
+        ('Education', call.script['education'].toString()),
+      if ((call.script['work_experience'] ?? '').toString().isNotEmpty)
+        ('Work experience', call.script['work_experience'].toString()),
+      if ((call.script['course_package'] ?? '').toString().isNotEmpty)
+        ('Course package', call.script['course_package'].toString()),
+    ];
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TeamInfoRow(
+            label: 'When',
+            value: call.at == null ? 'Earlier' : crmWhen(call.at!),
+          ),
+          if (call.byName != null && call.byName!.isNotEmpty)
+            TeamInfoRow(label: 'By', value: call.byName!),
+          TeamInfoRow(
+            label: 'Outcome',
+            value: call.connected ? 'Connected' : 'Not connected',
+          ),
+          if (call.reason != null && call.reason!.isNotEmpty)
+            TeamInfoRow(label: 'Reason', value: call.reason!),
+          if (call.remark != null && call.remark!.isNotEmpty) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            Text(call.remark!,
+                style: RvmType.body.copyWith(color: p.text)),
+          ],
+          if (script.isNotEmpty) ...[
+            const SizedBox(height: RvmSpacing.sm),
+            for (final row in script)
+              TeamInfoRow(label: row.$1, value: row.$2),
+          ],
+        ],
+      ),
+    );
+  }
 }

@@ -33,6 +33,27 @@ void main() {
     });
   });
 
+  group('AppRole.contentTeam (RVM App Plan 7.2)', () {
+    test('parses the social media login role', () {
+      expect(parseAppRole('content_team'), AppRole.contentTeam);
+      expect(parseAppRole(' Content_Team '), AppRole.contentTeam);
+    });
+
+    test('has a human label and the wire string back', () {
+      expect(appRoleLabel(AppRole.contentTeam), 'Marketing / Content');
+      expect(appRoleLabelFromWire('content_team'), 'Marketing / Content');
+      expect(appRoleWire(AppRole.contentTeam), 'content_team');
+    });
+
+    test('is admitted to Team RVM', () {
+      final id = StaffIdentity.fromLoginUser(
+          {'userId': 'u-social', 'role': 'content_team'});
+      expect(id.role, AppRole.contentTeam);
+      expect(id.isTeamMember, isTrue);
+      expect(id.isStaff, isFalse);
+    });
+  });
+
   group('StaffIdentity for a sales sign-in', () {
     test('is admitted to Team RVM but stays out of staff_app', () {
       final id = StaffIdentity.fromLoginUser(

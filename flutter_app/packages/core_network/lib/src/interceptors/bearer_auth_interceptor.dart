@@ -91,7 +91,11 @@ class BearerAuthInterceptor extends Interceptor {
       now: _now(),
     );
     if (verdict == SessionVerdict.keep) {
-      handler.next(err);
+      // A controller's own 401 (a missing location, a wrong password) is the
+      // screen's answer, not a session error. Hand it back as a value: the
+      // data source turns it into a typed Failure, and a debug build does not
+      // stop on a DioException the app already handles.
+      _resolve(handler, err);
       return;
     }
 
@@ -141,6 +145,17 @@ class BearerAuthInterceptor extends Interceptor {
               SessionRotator.accessEndedMessage(err.response?.data) ?? refusal);
     }
     handler.next(err);
+  }
+
+  /// Hands a 401 back as a response value, or falls back to the error when the
+  /// adapter gave no response at all.
+  static void _resolve(ErrorInterceptorHandler handler, DioException err) {
+    final response = err.response;
+    if (response == null) {
+      handler.next(err);
+    } else {
+      handler.resolve(response);
+    }
   }
 
   Future<void> _endSession({String? message}) async {

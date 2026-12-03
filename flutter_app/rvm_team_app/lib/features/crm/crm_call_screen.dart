@@ -8,11 +8,11 @@ import 'crm_shared.dart';
 /// as an urgent push. One tap opens the dialer with the number fetched once,
 /// then the form (team_app #51, item 14). A stale hand-off never opens it.
 ///
-/// rvm-ds@1 template pass (team_app #156, plan step 18; kit team.crm_call,
-/// which has no controls): the app bar "Call" over the kit's loading blocks
-/// while the number is fetched and the dialer opens; then the form replaces
-/// it. The kit's centred "Call" block is sample copy for a screen without
-/// controls, not drawn.
+/// rvm-ds@1 template pass (team_app #156, plan step 18; pack 01 team.crm_call):
+/// the dark app bar "Calling" over the kit's loading blocks while the number
+/// is fetched and the dialer opens; then the form replaces it. A call the app
+/// itself starts carries the last-call context and script to the form; this
+/// push hand-off only has the call and lead ids, so it fetches the number.
 class CrmCallScreen extends StatefulWidget {
   const CrmCallScreen({super.key, required this.callId, required this.leadId});
 
@@ -41,7 +41,7 @@ class _CrmCallScreenState extends State<CrmCallScreen> {
     final p = context.palette;
     return Scaffold(
       backgroundColor: p.bg,
-      appBar: AppBar(title: const Text('Call')),
+      appBar: AppBar(title: const Text('Calling')),
       body: const AppLoading(label: 'Opening the dialer…'),
     );
   }

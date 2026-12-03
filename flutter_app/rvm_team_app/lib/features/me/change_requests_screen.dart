@@ -263,7 +263,8 @@ class _NewChangeDialogState extends State<_NewChangeDialog> {
   Future<void> _pickDob() async {
     final now = DateTime.now();
     final initial = isValidIsoDate(_new.text.trim())
-        ? DateTime.parse(_new.text.trim())
+        ? (DateTime.tryParse(_new.text.trim()) ??
+            DateTime(now.year - 25, now.month, now.day))
         : DateTime(now.year - 25, now.month, now.day);
     final picked = await showRvmDatePicker(
       context: context,

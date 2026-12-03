@@ -102,7 +102,7 @@ class TeamStage2RemoteDataSource with DioExecutor {
         ];
       });
 
-  Future<List<Map<String, dynamic>>> deviceRequests() => guard(() async {
+  Future<List<TeamDeviceRequest>> deviceRequests() => guard(() async {
         final res = await _dio.get<Object?>(
             '/hr/attendance-admin/device-requests',
             options: _opts(null));
@@ -111,7 +111,7 @@ class TeamStage2RemoteDataSource with DioExecutor {
         return [
           if (rows is List)
             for (final r in rows)
-              if (r is Map) r.cast<String, dynamic>(),
+              if (TeamDeviceRequest.tryParse(r) case final request?) request,
         ];
       });
 
@@ -151,6 +151,18 @@ class TeamStage2RemoteDataSource with DioExecutor {
         ];
       });
 
+  /// Pack 04 item 11: the full number for one absent student, through the
+  /// same reveal trail as fees.
+  Future<String> revealAbsent(String studentId, {String? key}) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+            '/team/absent-streaks/$studentId/reveal',
+            options: _opts(TeamModule.desk, key: key));
+        final phone = _map(bodyOf(res))['phone'];
+        if (phone is! String || phone.isEmpty) throw const ParseFailure();
+        return phone;
+      });
+
   Future<BranchHealth> branchHealth({String? from, String? to}) =>
       guard(() async {
         final res = await _dio.get<Object?>('/team/branch-health',
@@ -173,6 +185,141 @@ class TeamStage2RemoteDataSource with DioExecutor {
         return BranchHealthMoney.fromJson(_map(bodyOf(res)));
       });
 
+  // ── operations, Pack 04 (#784 items 9, 10, 12, 16, 18, 19) ──────────────
+
+  Future<OpsJoining> opsJoining({
+    String? date,
+    String? phase,
+    String? courseId,
+    int? branchId,
+  }) =>
+      guard(() async {
+        final res = await _dio.get<Object?>('/team/ops/joining',
+            queryParameters: {
+              if (date != null) 'date': date,
+              if (phase != null) 'phase': phase,
+              if (courseId != null) 'course_id': courseId,
+              if (branchId != null) 'branch_id': branchId,
+            },
+            options: _opts(TeamModule.scorecards));
+        return OpsJoining.fromJson(_map(bodyOf(res)));
+      });
+
+  Future<OpsJoiningCourses> opsJoiningCourses({
+    String? date,
+    int? branchId,
+  }) =>
+      guard(() async {
+        final res = await _dio.get<Object?>('/team/ops/joining/courses',
+            queryParameters: {
+              if (date != null) 'date': date,
+              if (branchId != null) 'branch_id': branchId,
+            },
+            options: _opts(TeamModule.scorecards));
+        return OpsJoiningCourses.fromJson(_map(bodyOf(res)));
+      });
+
+  Future<void> setJoiningReason(String admissionId,
+          {required String reason, String? note, String? key}) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+            '/team/ops/joining/$admissionId/reason',
+            data: {
+              'reason': reason,
+              if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+            },
+            options: _opts(TeamModule.scorecards, key: key));
+        bodyOf(res);
+      });
+
+  Future<OpsBatchList> opsBatches(String admissionId) => guard(() async {
+        final res = await _dio.get<Object?>('/team/ops/batches',
+            queryParameters: {'admission_id': admissionId},
+            options: _opts(TeamModule.scorecards));
+        return OpsBatchList.fromJson(_map(bodyOf(res)));
+      });
+
+  Future<void> allotBatch(String admissionId, String batchId,
+          {String? key}) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+            '/team/ops/batch-allotment/$admissionId/allot',
+            data: {'batch_id': batchId},
+            options: _opts(TeamModule.scorecards, key: key));
+        bodyOf(res);
+      });
+
+  Future<void> markBatchJoined(String admissionId, {String? key}) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+            '/team/ops/batch-allotment/$admissionId/joined',
+            options: _opts(TeamModule.scorecards, key: key));
+        bodyOf(res);
+      });
+
+  Future<OpsDropoutList> opsDropouts({String? status}) => guard(() async {
+        final res = await _dio.get<Object?>('/team/ops/dropouts',
+            queryParameters: {if (status != null) 'status': status},
+            options: _opts(TeamModule.desk));
+        return OpsDropoutList.fromJson(_map(bodyOf(res)));
+      });
+
+  Future<void> recommendDropout(String admissionId,
+          {required String reason, String? note, String? key}) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+            '/team/ops/dropouts/$admissionId/recommend',
+            data: {
+              'reason': reason,
+              if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+            },
+            options: _opts(TeamModule.desk, key: key));
+        bodyOf(res);
+      });
+
+  Future<void> decideDropout(String id,
+          {required String decision, String? note, String? key}) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+            '/team/ops/dropouts/$id/decide',
+            data: {
+              'decision': decision,
+              if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+            },
+            options: _opts(TeamModule.desk, key: key));
+        bodyOf(res);
+      });
+
+  Future<List<FeePlanPending>> feePlans() => guard(() async {
+        final res = await _dio.get<Object?>('/team/ops/fee-plans',
+            options: _opts(TeamModule.desk));
+        final body = _map(bodyOf(res));
+        return [
+          for (final a in (body['admissions'] as List? ?? const []))
+            if (FeePlanPending.tryParse(a) case final row?) row,
+        ];
+      });
+
+  Future<OpsAlerts> opsAlerts({String? date}) => guard(() async {
+        final res = await _dio.get<Object?>('/team/ops/alerts',
+            queryParameters: {if (date != null) 'date': date},
+            options: _opts(TeamModule.scorecards));
+        return OpsAlerts.fromJson(_map(bodyOf(res)));
+      });
+
+  Future<OpsBranchOverview> opsBranchOverview(int locationId) =>
+      guard(() async {
+        final res = await _dio.get<Object?>('/team/ops/branches/$locationId',
+            options: _opts(TeamModule.scorecards));
+        return OpsBranchOverview.fromJson(_map(bodyOf(res)));
+      });
+
+  Future<TotalFeesReport> totalFees() => guard(() async {
+        final res = await _dio.get<Object?>('/team/ops/total-fees',
+            options: _opts(TeamModule.scorecards));
+        return TotalFeesReport.fromJson(_map(bodyOf(res)));
+      });
+
   // ── fees follow-up (#53) ────────────────────────────────────────────────
 
   Future<FeeList> fees({String tab = 'today', String source = 'current'}) =>
@@ -181,6 +328,14 @@ class TeamStage2RemoteDataSource with DioExecutor {
             queryParameters: {'tab': tab, 'source': source},
             options: _opts(TeamModule.fees));
         return FeeList.fromJson(_map(bodyOf(res)));
+      });
+
+  /// Pack 04 item 8: the next student for "Start fee calls", Today first.
+  Future<FeeNext> feesNext({String source = 'current'}) => guard(() async {
+        final res = await _dio.get<Object?>('/team/fees-followups/next',
+            queryParameters: {'source': source},
+            options: _opts(TeamModule.fees));
+        return FeeNext.fromJson(_map(bodyOf(res)));
       });
 
   Future<List<FeeHistoryRow>> feeHistory(String admissionId) => guard(() async {
@@ -265,6 +420,49 @@ class TeamStage2RemoteDataSource with DioExecutor {
         return TargetsView.fromJson(_map(bodyOf(res)));
       });
 
+  /// Pack 04 item 13: set (or clear with a null value) one target.
+  Future<void> saveTarget({
+    required String metricKey,
+    required int locationId,
+    String period = 'week',
+    String? startsOn,
+    required num? value,
+    String? better,
+    String? key,
+  }) =>
+      guard(() async {
+        final res = await _dio.put<Object?>('/team/targets',
+            data: {
+              'metric_key': metricKey,
+              'location_id': locationId,
+              'period': period,
+              if (startsOn != null) 'starts_on': startsOn,
+              'value': value,
+              if (better != null) 'better': better,
+            },
+            options: _opts(TeamModule.scorecards, key: key));
+        bodyOf(res);
+      });
+
+  Future<SettingsView> settings() => guard(() async {
+        final res = await _dio.get<Object?>('/team/settings',
+            options: _opts(TeamModule.scorecards));
+        return SettingsView.fromJson(_map(bodyOf(res)));
+      });
+
+  Future<void> saveSetting({
+    required String module,
+    required String settingKey,
+    required Object? value,
+    String? idempotencyKey,
+  }) =>
+      guard(() async {
+        final res = await _dio.put<Object?>('/team/settings',
+            data: {'module': module, 'key': settingKey, 'value': value},
+            options: _opts(TeamModule.scorecards, key: idempotencyKey));
+        bodyOf(res);
+      });
+
   // ── My Tasks and social (#54) ───────────────────────────────────────────
 
   Future<SocialMe> socialMe() => guard(() async {
@@ -283,10 +481,81 @@ class TeamStage2RemoteDataSource with DioExecutor {
         ];
       });
 
+  /// The marketing members to call about a shoot (Pack 05 item 30). The same
+  /// reply as [myShoots] carries them under `marketing_contacts`.
+  Future<List<SocialPerson>> marketingContacts() => guard(() async {
+        final res = await _dio.get<Object?>('/social/me/shoots',
+            options: _opts(TeamModule.tasks));
+        final body = _map(bodyOf(res));
+        return [
+          for (final c in (body['marketing_contacts'] as List? ?? const []))
+            if (SocialPerson.tryParse(c) case final person?) person,
+        ];
+      });
+
   Future<SocialHome> socialHome() => guard(() async {
         final res = await _dio.get<Object?>('/social/home',
             options: _opts(TeamModule.social));
         return SocialHome.fromJson(_map(bodyOf(res)));
+      });
+
+  Future<List<SocialCard>> socialKitty() => guard(() async {
+        final res = await _dio.get<Object?>('/social/kitty',
+            options: _opts(TeamModule.social));
+        final body = _map(bodyOf(res));
+        return [
+          for (final c in (body['cards'] as List? ?? const []))
+            if (SocialCard.tryParse(c) case final card?) card,
+        ];
+      });
+
+  Future<List<SocialCard>> socialStuck() => guard(() async {
+        final res = await _dio.get<Object?>('/social/stuck',
+            options: _opts(TeamModule.social));
+        final body = _map(bodyOf(res));
+        return [
+          for (final c in (body['cards'] as List? ?? const []))
+            if (SocialCard.tryParse(c) case final card?) card,
+        ];
+      });
+
+  Future<List<SocialCard>> socialSearch(String query) => guard(() async {
+        final res = await _dio.get<Object?>('/social/search',
+            queryParameters: {'q': query},
+            options: _opts(TeamModule.social));
+        final body = _map(bodyOf(res));
+        return [
+          for (final c in (body['cards'] as List? ?? const []))
+            if (SocialCard.tryParse(c) case final card?) card,
+        ];
+      });
+
+  Future<({List<SocialCard> cards, List<SocialShoot> shoots})> socialCalendar({
+    required String from,
+    required String to,
+    String? account,
+    String? editor,
+  }) =>
+      guard(() async {
+        final res = await _dio.get<Object?>('/social/calendar',
+            queryParameters: {
+              'from': from,
+              'to': to,
+              if (account != null && account.isNotEmpty) 'account': account,
+              if (editor != null && editor.isNotEmpty) 'editor': editor,
+            },
+            options: _opts(TeamModule.social));
+        final body = _map(bodyOf(res));
+        return (
+          cards: [
+            for (final c in (body['cards'] as List? ?? const []))
+              if (SocialCard.tryParse(c) case final card?) card,
+          ],
+          shoots: [
+            for (final s in (body['shoots'] as List? ?? const []))
+              if (SocialShoot.tryParse(s) case final shoot?) shoot,
+          ],
+        );
       });
 
   Future<List<SocialCard>> socialCards(
@@ -318,6 +587,21 @@ class TeamStage2RemoteDataSource with DioExecutor {
         final res = await _dio.post<Object?>('/social/cards/$id/done',
             options: _opts(TeamModule.social, key: key));
         bodyOf(res);
+      });
+
+  /// Pack 02 editor N04: the five-second Undo after Mark done.
+  Future<void> undoCardDone(String id, {String? key}) => guard(() async {
+        final res = await _dio.post<Object?>('/social/cards/$id/undo-done',
+            options: _opts(TeamModule.social, key: key));
+        bodyOf(res);
+      });
+
+  /// Pack 02 accounts N07: the provider URL that reconnects a page or channel.
+  Future<String> socialReconnect(String accountId) => guard(() async {
+        final res = await _dio.get<Object?>('/social/oauth/connect/$accountId',
+            options: _opts(TeamModule.social));
+        final body = _map(bodyOf(res));
+        return (body['url'] ?? '').toString();
       });
 
   Future<void> moveCard(String id, Map<String, dynamic> patch, {String? key}) =>
@@ -355,6 +639,13 @@ class TeamStage2RemoteDataSource with DioExecutor {
       guard(() async {
         final res = await _dio.patch<Object?>('/social/accounts/$id',
             data: patch, options: _opts(TeamModule.social, key: key));
+        bodyOf(res);
+      });
+
+  Future<void> createAccount(Map<String, dynamic> body, {String? key}) =>
+      guard(() async {
+        final res = await _dio.post<Object?>('/social/accounts',
+            data: body, options: _opts(TeamModule.social, key: key));
         bodyOf(res);
       });
 
@@ -458,17 +749,37 @@ class TeamStage2RemoteDataSource with DioExecutor {
         final res = await _dio.get<Object?>('/student-desk/counts',
             options: _opts(TeamModule.desk));
         final body = _map(bodyOf(res));
+        final detail = _map(body['detail']);
+        DeskQueueDetail? detailFor(String key) => switch (key) {
+              'complaints_open' ||
+              'complaints_reply_overdue' ||
+              'complaints_resolve_overdue' ||
+              'complaints_escalated' =>
+                DeskQueueDetail.tryParse(detail['complaints']),
+              'phone_change_requests' || 'phone_changes' ||
+              'phone_changes_open' =>
+                DeskQueueDetail.tryParse(detail['phone_changes']),
+              'extra_view_requests' || 'view_requests' ||
+              'view_requests_open' =>
+                DeskQueueDetail.tryParse(detail['view_requests']),
+              'paid_number_not_linked' || 'unlinked_paid' =>
+                DeskQueueDetail.tryParse(detail['unlinked_paid']),
+              _ => null,
+            };
         final out = <DeskQueue>[];
         for (final entry in body.entries) {
+          if (entry.key == 'detail' || entry.key == 'location_id') continue;
           if (entry.value is Map) {
             out.add(DeskQueue.fromJson(
                 (entry.value as Map).cast<String, dynamic>(),
-                key: entry.key));
+                key: entry.key,
+                detail: detailFor(entry.key)));
           } else if (entry.value is num) {
             out.add(DeskQueue(
                 key: entry.key,
                 count: (entry.value as num).toInt(),
-                available: true));
+                available: true,
+                detail: detailFor(entry.key)));
           }
         }
         return out;
@@ -526,10 +837,10 @@ class TeamStage2RemoteDataSource with DioExecutor {
           String admissionId, List<Map<String, dynamic>> installments,
           {String? key}) =>
       guard(() async {
-        final res = await _dio.put<Object?>(
-            '/admissions/$admissionId/installment-plan',
+        final res = await _dio.post<Object?>(
+            '/team/ops/fee-plans/$admissionId',
             data: {'installments': installments},
-            options: _opts(null, key: key));
+            options: _opts(TeamModule.desk, key: key));
         bodyOf(res);
       });
 
@@ -545,13 +856,19 @@ class TeamStage2RemoteDataSource with DioExecutor {
       });
 
   Future<void> decidePhoneChange(String id,
-          {required bool approve, required String reason, String? key}) =>
+          {required bool approve,
+          required String reason,
+          String? note,
+          bool? idChecked,
+          String? key}) =>
       guard(() async {
         final res = await _dio.post<Object?>(
             '/student-desk/phone-change-requests/$id/decide',
             data: {
               'decision': approve ? 'approve' : 'reject',
-              'reason': reason
+              'reason': reason,
+              if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+              if (idChecked != null) 'id_checked': idChecked,
             },
             options: _opts(TeamModule.desk, key: key));
         bodyOf(res);
@@ -568,7 +885,11 @@ class TeamStage2RemoteDataSource with DioExecutor {
       });
 
   Future<void> decideViewRequest(String id,
-          {required bool grant, int views = 1, String? note, String? key}) =>
+          {required bool grant,
+          int views = 1,
+          String? note,
+          String? reason,
+          String? key}) =>
       guard(() async {
         final res =
             await _dio.post<Object?>('/student-desk/view-requests/$id/decide',
@@ -576,6 +897,8 @@ class TeamStage2RemoteDataSource with DioExecutor {
                   'decision': grant ? 'grant' : 'reject',
                   if (grant) 'views': views,
                   if (note != null) 'note': note,
+                  if (reason != null && reason.trim().isNotEmpty)
+                    'reason': reason.trim(),
                 },
                 options: _opts(TeamModule.desk, key: key));
         bodyOf(res);
@@ -699,6 +1022,12 @@ class TeamStage2RemoteDataSource with DioExecutor {
           for (final c in (body['complaints'] as List? ?? const []))
             if (ComplaintRow.tryParse(c) case final row?) row,
         ];
+      });
+
+  Future<ComplaintCounts> complaintCounts() => guard(() async {
+        final res = await _dio.get<Object?>('/student-desk/complaints/counts',
+            options: _opts(TeamModule.complaints));
+        return ComplaintCounts.fromJson(_map(bodyOf(res)));
       });
 
   Future<ComplaintThread> complaint(String id) => guard(() async {

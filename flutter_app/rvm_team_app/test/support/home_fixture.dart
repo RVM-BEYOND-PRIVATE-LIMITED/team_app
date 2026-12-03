@@ -5,8 +5,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rvm_team_app/bloc/connectivity_bloc.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
 import 'package:rvm_team_app/bloc/team_modules_bloc.dart';
+import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/domain/attendance_models.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/domain/models.dart';
@@ -36,6 +38,53 @@ class _FixedTeamModulesBloc extends TeamModulesBloc {
   @override
   TeamModulesState get state =>
       TeamModulesState(status: TeamModulesStatus.ready, modules: modules);
+}
+
+/// `/crm/module`'s answer, ready without a round trip, for the same reason:
+/// the CRM tab and Home card are strict (hidden until the answer) and the
+/// fixture signs in from `setUp`.
+class _FixedCrmModuleBloc extends CrmModuleBloc {
+  _FixedCrmModuleBloc({required bool enabled})
+      : super(() async => const CrmModule(
+              enabled: false,
+              level: null,
+              winbackVisible: false,
+              winbackCanManage: false,
+              tabs: [],
+              defaultTab: null)) {
+    _state = CrmModuleState(
+      status: CrmModuleStatus.ready,
+      off: !enabled,
+      module: CrmModule(
+        enabled: enabled,
+        level: enabled ? 'counsellor' : null,
+        winbackVisible: false,
+        winbackCanManage: false,
+        tabs: const [],
+        defaultTab: null,
+      ),
+    );
+  }
+
+  late CrmModuleState _state;
+
+  @override
+  CrmModuleState get state => _state;
+
+  void setEnabled(bool enabled) {
+    _state = CrmModuleState(
+      status: CrmModuleStatus.ready,
+      off: !enabled,
+      module: CrmModule(
+        enabled: enabled,
+        level: enabled ? 'counsellor' : null,
+        winbackVisible: false,
+        winbackCanManage: false,
+        tabs: const [],
+        defaultTab: null,
+      ),
+    );
+  }
 }
 
 const _caps = EssCapabilities(
@@ -148,6 +197,11 @@ class HomeFixture {
     final moduleBloc = _FixedTeamModulesBloc()..modules = modules;
     getIt.registerSingleton<TeamModulesBloc>(moduleBloc,
         dispose: (bloc) => bloc.close());
+    if (getIt.isRegistered<CrmModuleBloc>()) {
+      getIt.unregister<CrmModuleBloc>();
+    }
+    final crmBloc = _FixedCrmModuleBloc(enabled: crmOpen);
+    getIt.registerSingleton<CrmModuleBloc>(crmBloc, dispose: (bloc) => bloc.close());
     when(() => auth.state).thenReturn(TeamAuthState(
       status: TeamAuthStatus.authenticated,
       identity: StaffIdentity(

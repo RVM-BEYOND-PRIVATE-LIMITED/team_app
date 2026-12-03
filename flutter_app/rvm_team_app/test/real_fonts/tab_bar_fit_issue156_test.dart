@@ -20,7 +20,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_team_app/auth/team_permissions.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
+import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
+import 'package:rvm_team_app/injection.dart';
 import 'package:rvm_team_app/features/shell/tab_registry.dart';
 import 'package:rvm_team_app/router/module_routes.dart';
 import 'package:rvm_team_app/widgets/team_tab_bar.dart';
@@ -44,6 +47,32 @@ const _caps = EssCapabilities(
   pushEnabled: true,
   integrityRequired: false,
 );
+
+/// `/crm/module` open, ready without a round trip: the tab sets are built
+/// before any test body runs.
+class _FixedCrmBloc extends CrmModuleBloc {
+  _FixedCrmBloc()
+      : super(() async => const CrmModule(
+              enabled: false,
+              level: null,
+              winbackVisible: false,
+              winbackCanManage: false,
+              tabs: [],
+              defaultTab: null));
+
+  @override
+  CrmModuleState get state => const CrmModuleState(
+        status: CrmModuleStatus.ready,
+        module: CrmModule(
+          enabled: true,
+          level: 'counsellor',
+          winbackVisible: false,
+          winbackCanManage: false,
+          tabs: [],
+          defaultTab: null,
+        ),
+      );
+}
 
 /// The tabs [role] sees, as the shell builds them.
 List<TeamTabItem> _tabsOf(AppRole role, {Set<TeamModule> modules = const {}}) =>
@@ -75,6 +104,7 @@ List<String> _lines(WidgetTester tester, String label) {
 }
 
 void main() {
+  getIt.registerSingleton<CrmModuleBloc>(_FixedCrmBloc());
   final sets = {
     // The Scheduler lists the CRM for these sign-ins (#161).
     'CEO': _tabsOf(AppRole.ceo, modules: {TeamModule.crm}),
@@ -93,7 +123,6 @@ void main() {
       'Home',
       'CRM',
       'Tasks',
-      'Social',
       'Wall',
       'My Team',
       'Me',

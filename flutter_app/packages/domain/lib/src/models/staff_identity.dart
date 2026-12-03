@@ -44,6 +44,9 @@ class StaffIdentity {
       role == AppRole.hrExecutive ||
       role == AppRole.hodPlacement ||
       role == AppRole.salesExecutive ||
+      // The social media login (Marketing and editors). The Scheduler admits
+      // it and opens the social module to it; the app must not turn it away.
+      role == AppRole.contentTeam ||
       attendance;
 
   /// Location-scope bypass — backend SEES_ALL_LOCATIONS (ceo, super_admin,

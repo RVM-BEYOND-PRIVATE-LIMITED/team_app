@@ -1,26 +1,13 @@
-// team_app #156, build plan step 30 (third group): the scorecards and the
-// targets as template passes (kits team.scorecard, team.branch_scorecards,
-// team.ceo_scorecard, team.targets).
+// Pack 04: my scorecard, the Admin Manager scorecards, the CEO scorecard and
+// the read-only targets.
 //
-// What these pin, with the real data and handlers:
-// - Scorecard: the shell app bar "Scorecard" with the Branch and CEO
-//   shortcuts it already had (Targets left it for the body), the kit's
-//   "This week / This month" sliding tabs (the same two periods the
-//   SegmentedButton offered, and a tab asks the server for its period),
-//   "Targets" as the kit's outline pill, then the real numbers in their
-//   rows: label, the value, the trend icon and its target, in the order the
-//   server sends them. No count-up, ring or bar from #157 and no fade.
-// - Branch scorecards: the same fact table it already had ("Number", one
-//   column per branch), the empty and error states.
-// - CEO scorecard: the same body as the own card, the empty and error
-//   states.
-// - Targets: "Period: [period]" in the muted line, each target as a kit
-//   row of one card with its real value or "no target" at the end.
-// - The own card and the targets at 320 x 568 at text x3, dark, keyboard
-//   up: nothing overflows while scrolled through.
+// These pin the pack's metric rows: label + target under it, the value and an
+// on-target (yellow good mark) or below-target (crimson) pill, the dark
+// summary block with how many numbers are on target, the branch blocks sorted
+// best first, the CEO's ranked branches and late tasks, and the read-only
+// target list.
 
 import 'package:bloc_test/bloc_test.dart';
-import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:domain/domain.dart';
 import 'package:flutter/material.dart';
@@ -31,9 +18,8 @@ import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
 import 'package:rvm_team_app/data/repositories/team_stage2_repository.dart';
 import 'package:rvm_team_app/domain/team_stage2_models.dart';
 import 'package:rvm_team_app/features/scorecards/scorecard_screens.dart';
+import 'package:rvm_team_app/features/stage2/stage2_pack.dart';
 import 'package:rvm_team_app/injection.dart';
-import 'package:rvm_team_app/widgets/states.dart';
-import 'package:rvm_team_app/widgets/team_kit.dart';
 
 class _MockStage2 extends Mock implements TeamStage2Repository {}
 
@@ -56,21 +42,22 @@ ScoreNumber _number(String key,
       'detail': <String, dynamic>{},
     })!;
 
-Scorecard _card({
-  String periodKind = 'week',
-  String startsOn = '2026-11-18',
-  String endsOn = '2026-11-24',
-}) =>
-    Scorecard(
+Scorecard _card({bool targets = true}) => Scorecard(
       audience: 'hoo',
-      periodKind: periodKind,
-      startsOn: startsOn,
-      endsOn: endsOn,
+      periodKind: 'week',
+      startsOn: '2026-11-24',
+      endsOn: '2026-11-30',
       branches: [
         ScoreBranch(locationId: 1, name: 'Branch One', numbers: [
           _number('attendance_pct',
-              value: 91.3, unit: 'percent', target: 90, state: 'green'),
-          _number('dropouts', value: 1, target: 0, state: 'red'),
+              value: 91.3,
+              unit: 'percent',
+              target: targets ? 90 : null,
+              state: targets ? 'green' : 'none'),
+          _number('dropouts',
+              value: 1,
+              target: targets ? 0 : null,
+              state: targets ? 'red' : 'none'),
         ]),
       ],
       dropoutsAvailable: true,
@@ -98,29 +85,74 @@ Scorecard _card({
 Scorecard _branchesCard() => Scorecard(
       audience: 'hoo',
       periodKind: 'week',
-      startsOn: '2026-11-18',
-      endsOn: '2026-11-24',
+      startsOn: '2026-11-24',
+      endsOn: '2026-11-30',
       branches: [
         ScoreBranch(locationId: 1, name: 'Branch One', numbers: [
-          _number('attendance_pct', value: 91.3, unit: 'percent', target: 90),
-          _number('dropouts', value: 1, target: 0),
+          _number('attendance_pct',
+              value: 84, unit: 'percent', target: 90, state: 'red'),
+          _number('dropouts', value: 3, target: 4, state: 'green'),
         ]),
         ScoreBranch(locationId: 2, name: 'Branch Two', numbers: [
-          _number('attendance_pct', value: 84, unit: 'percent', target: 90),
+          _number('attendance_pct',
+              value: 91, unit: 'percent', target: 90, state: 'green'),
+          _number('dropouts', value: 1, target: 4, state: 'green'),
         ]),
+      ],
+    );
+
+Scorecard _ceoCard() => Scorecard(
+      audience: 'ceo',
+      periodKind: 'week',
+      startsOn: '2026-11-24',
+      endsOn: '2026-11-30',
+      branches: [
+        ScoreBranch(locationId: 1, name: 'Pune', numbers: [
+          _number('collections_pct',
+              value: 97, unit: 'percent', target: 90, state: 'green'),
+          _number('joining_rate',
+              value: 94, unit: 'percent', target: 90, state: 'green'),
+          _number('dropout_rate',
+              value: 4.1, unit: 'percent', target: 5, state: 'green'),
+          _number('overdue_over_60_paise',
+              value: 230000, unit: 'paise', target: 0, state: 'red'),
+        ]),
+        ScoreBranch(locationId: 2, name: 'Faridabad', numbers: [
+          _number('collections_pct',
+              value: 85, unit: 'percent', target: 90, state: 'red'),
+          _number('joining_rate',
+              value: 89, unit: 'percent', target: 90, state: 'red'),
+          _number('dropout_rate',
+              value: 4.1, unit: 'percent', target: 5, state: 'green'),
+          _number('overdue_over_60_paise',
+              value: 100000, unit: 'paise', target: 0, state: 'red'),
+        ]),
+      ],
+      overdueTasksAvailable: true,
+      overdueTasks: [
+        OverdueTask.tryParse({
+          'task_id': 't1',
+          'title': 'Lucknow joining under 70%',
+          'status': 'open',
+          'due_date': '2026-11-29',
+          'days_overdue': 2,
+          'assignee_name': 'Manoj',
+        })!,
       ],
     );
 
 final _targets = TargetsView.fromJson({
   'period': 'week',
   'can_set': 'ceo',
-  'keys': const [],
+  'keys': [
+    {'metric_key': 'attendance_pct', 'label': 'Attendance'}
+  ],
   'targets': [
     {
       'metric_key': 'attendance_pct',
       'location_id': 1,
       'period': 'week',
-      'starts_on': '2026-11-18',
+      'starts_on': '2026-11-24',
       'value': 90,
       'better': 'higher',
     },
@@ -128,7 +160,7 @@ final _targets = TargetsView.fromJson({
       'metric_key': 'dropouts',
       'location_id': 2,
       'period': 'week',
-      'starts_on': '2026-11-18',
+      'starts_on': '2026-11-24',
       'value': null,
       'better': 'lower',
     },
@@ -144,22 +176,18 @@ void main() {
     auth = _MockTeamAuthBloc();
     when(() => auth.state).thenReturn(const TeamAuthState(
       status: TeamAuthStatus.authenticated,
-      identity: StaffIdentity(userId: 'u1', role: AppRole.ceo),
+      identity: StaffIdentity(
+          userId: 'u1',
+          role: AppRole.ceo,
+          username: 'Ritika',
+          locationName: 'Faridabad'),
     ));
     when(() => repo.myScorecard(period: any(named: 'period')))
-        .thenAnswer((i) async => _card(
-              periodKind: i.namedArguments[#period] as String,
-              startsOn: i.namedArguments[#period] == 'month'
-                  ? '2026-11-01'
-                  : '2026-11-18',
-              endsOn: i.namedArguments[#period] == 'month'
-                  ? '2026-11-30'
-                  : '2026-11-24',
-            ));
+        .thenAnswer((_) async => _card());
     when(() => repo.branchScorecards(period: any(named: 'period')))
         .thenAnswer((_) async => _branchesCard());
     when(() => repo.ceoScorecard(period: any(named: 'period')))
-        .thenAnswer((_) async => _card());
+        .thenAnswer((_) async => _ceoCard());
     when(() => repo.targets(period: any(named: 'period')))
         .thenAnswer((_) async => _targets);
     getIt.registerSingleton<TeamStage2Repository>(repo);
@@ -173,24 +201,21 @@ void main() {
   Future<void> pump(
     WidgetTester tester,
     Widget screen, {
-    bool auth = false,
     bool dark = false,
     Size size = const Size(390, 1400),
     double text = 1,
-    double keyboard = 0,
     bool settle = true,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
-    tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+    tester.view.viewInsets = FakeViewPadding.zero;
     tester.platformDispatcher.textScaleFactorTestValue = text;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final app = MaterialApp(
+    await tester.pumpWidget(withAuth(MaterialApp(
       theme: dark ? RvmTheme.dark() : RvmTheme.light(),
       home: screen,
-    );
-    await tester.pumpWidget(auth ? withAuth(app) : app);
+    )));
     if (settle) await tester.pumpAndSettle();
   }
 
@@ -203,204 +228,83 @@ void main() {
     }
   }
 
-  double top(WidgetTester tester, Finder f) => tester.getTopLeft(f).dy;
-
-  group('Scorecard', () {
-    testWidgets('the kit order: tabs, Targets, the real numbers; no fade',
+  group('My scorecard', () {
+    testWidgets('the dark summary, the metric rows and their state pills',
         (tester) async {
-      await pump(tester, const ScorecardScreen(), auth: true);
+      await pump(tester, const ScorecardScreen());
       expect(tester.takeException(), isNull);
-      expect(find.text('Scorecard'), findsOneWidget);
-      expect(find.byType(TeamFadeButton), findsNothing);
-
-      final tabs = tester.widget<TeamSegmentedTabs>(
-          find.byType(TeamSegmentedTabs));
-      expect(tabs.labels, const ['This week', 'This month']);
-      expect(tabs.selectedIndex, 0);
-
-      // The Branch and CEO shortcuts stay; Targets left the app bar.
-      expect(find.byTooltip('Every branch'), findsOneWidget);
-      expect(find.byTooltip('CEO scorecard'), findsOneWidget);
-      expect(find.byTooltip('Targets'), findsNothing);
-      final targets = find.widgetWithText(TeamOutlineButton, 'Targets');
-      expect(targets, findsOneWidget);
-      expect(top(tester, find.byType(TeamSegmentedTabs)),
-          lessThan(top(tester, targets)));
-
-      expect(find.text('2026-11-18 to 2026-11-24'), findsOneWidget);
-      expect(find.text('Branch One'), findsOneWidget);
-      expect(find.text('Attendance'), findsOneWidget);
-      expect(find.text('91.3%'), findsOneWidget);
-      expect(find.text('target 90'), findsOneWidget);
-      expect(find.byIcon(Icons.trending_up), findsOneWidget);
-      expect(find.text('Dropouts'), findsOneWidget);
-      expect(find.text('1'), findsOneWidget);
-      expect(find.byIcon(Icons.trending_down), findsOneWidget);
-
-      expect(find.text('Dropouts this week'), findsOneWidget);
-      expect(find.text('2026-11-23 · Fees · admission ADM12345'),
-          findsOneWidget);
-      expect(find.text("HoO's overdue tasks"), findsOneWidget);
-      expect(find.text('Follow up · Asha · 4d overdue'), findsOneWidget);
-      expect(top(tester, find.text('Branch One')),
-          lessThan(top(tester, find.text('Dropouts this week'))));
+      expect(find.byType(PackHero), findsOneWidget);
+      expect(find.text('Ritika'), findsOneWidget);
+      expect(find.text('On target'), findsWidgets);
+      expect(find.text('Below'), findsOneWidget);
+      expect(find.text('Target 90%'), findsOneWidget);
+      expect(find.text('Target 0'), findsOneWidget);
+      expect(find.text('Admin Manager scorecards'), findsOneWidget);
+      expect(find.byTooltip('Targets'), findsOneWidget);
     });
 
-    testWidgets('This month asks for the month; This week asks for the week',
+    testWidgets('no targets shows the pack notice and no colour',
         (tester) async {
-      await pump(tester, const ScorecardScreen(), auth: true);
-
-      await tester.tap(find.text('This month'));
-      await tester.pumpAndSettle();
-      expect(
-          tester.widget<TeamSegmentedTabs>(
-              find.byType(TeamSegmentedTabs)).selectedIndex,
-          1);
-      expect(find.text('2026-11-01 to 2026-11-30'), findsOneWidget);
-
-      await tester.tap(find.text('This week'));
-      await tester.pumpAndSettle();
-      expect(
-          tester.widget<TeamSegmentedTabs>(
-              find.byType(TeamSegmentedTabs)).selectedIndex,
-          0);
-      expect(find.text('2026-11-18 to 2026-11-24'), findsOneWidget);
-      verify(() => repo.myScorecard(period: 'week')).called(2);
-      verify(() => repo.myScorecard(period: 'month')).called(1);
-    });
-
-    testWidgets('Targets opens the read-only target list', (tester) async {
-      await pump(tester, const ScorecardScreen(), auth: true);
-      await tester.tap(find.widgetWithText(TeamOutlineButton, 'Targets'),
-          warnIfMissed: false);
-      await tester.pumpAndSettle();
-      expect(find.text('Period: week'), findsOneWidget);
-      verify(() => repo.targets(period: 'week')).called(1);
-    });
-
-    testWidgets('an Admin Manager is shown the numbers the server sent',
-        (tester) async {
-      when(() => auth.state).thenReturn(const TeamAuthState(
-        status: TeamAuthStatus.authenticated,
-        identity: StaffIdentity(userId: 'u1', role: AppRole.adminManager),
-      ));
-      await pump(tester, const ScorecardScreen(), auth: true);
-      expect(find.byTooltip('Every branch'), findsNothing);
-      expect(find.byTooltip('CEO scorecard'), findsNothing);
-      expect(find.widgetWithText(TeamOutlineButton, 'Targets'), findsNothing);
-      expect(find.text('Branch One'), findsOneWidget);
-    });
-
-    testWidgets('grey blocks, the error with Retry, the empty state',
-        (tester) async {
-      var fail = true;
       when(() => repo.myScorecard(period: any(named: 'period')))
-          .thenAnswer((_) async {
-        if (fail) throw const ServerFailure('Cards are down.');
-        return const Scorecard(
-          audience: 'hoo',
-          periodKind: 'week',
-          startsOn: '2026-11-18',
-          endsOn: '2026-11-24',
-          branches: [],
-        );
-      });
-      await pump(tester, const ScorecardScreen(), auth: true, settle: false);
-      expect(find.byType(AppLoading), findsOneWidget);
-      await tester.pumpAndSettle();
-      expect(find.text('Cards are down.'), findsOneWidget);
-
-      fail = false;
-      await tester.tap(find.text('Retry'));
-      await tester.pumpAndSettle();
-      expect(find.text('No scorecard yet.'), findsOneWidget);
+          .thenAnswer((_) async => _card(targets: false));
+      await pump(tester, const ScorecardScreen());
+      expect(find.text('No targets'), findsWidgets);
+      expect(find.textContaining('The numbers show without colour'),
+          findsOneWidget);
+      expect(find.text('Below'), findsNothing);
     });
   });
 
-  testWidgets('Branch scorecards keeps its fact table',
-      (tester) async {
+  testWidgets('Branch scorecards sort the best block first', (tester) async {
     await pump(tester, const BranchScorecardsScreen());
-    expect(tester.takeException(), isNull);
-    expect(find.byType(DataTable), findsOneWidget);
-    expect(find.text('Number'), findsOneWidget);
-    expect(find.text('Branch One'), findsOneWidget);
     expect(find.text('Branch Two'), findsOneWidget);
-    expect(find.text('attendance pct'), findsOneWidget);
-    expect(find.text('dropouts'), findsOneWidget);
-    expect(find.text('91.3%'), findsOneWidget);
-    // A number a branch does not send reads as the same dash it always did.
-    expect(find.text('—'), findsOneWidget);
-  });
-
-  testWidgets('Branch scorecards: no branch card', (tester) async {
-    when(() => repo.branchScorecards(period: any(named: 'period')))
-        .thenAnswer((_) async => const Scorecard(
-              audience: 'hoo',
-              periodKind: 'week',
-              startsOn: '2026-11-18',
-              endsOn: '2026-11-24',
-              branches: [],
-            ));
-    await pump(tester, const BranchScorecardsScreen());
-    expect(find.text('No branch card.'), findsOneWidget);
-  });
-
-  testWidgets('Branch scorecards: the error with Retry', (tester) async {
-    when(() => repo.branchScorecards(period: any(named: 'period')))
-        .thenAnswer((_) async => throw const ServerFailure('Branches are down.'));
-    await pump(tester, const BranchScorecardsScreen());
-    expect(find.text('Branches are down.'), findsOneWidget);
-    expect(find.text('Retry'), findsOneWidget);
-  });
-
-  testWidgets('CEO scorecard shows the same body', (tester) async {
-    await pump(tester, const CeoScorecardScreen());
-    expect(find.text('CEO scorecard'), findsOneWidget);
-    expect(find.text('2026-11-18 to 2026-11-24'), findsOneWidget);
     expect(find.text('Branch One'), findsOneWidget);
-    expect(find.widgetWithText(TeamOutlineButton, 'Targets'), findsNothing);
-    expect(find.byType(TeamFadeButton), findsNothing);
+    expect(tester.getTopLeft(find.text('Branch Two')).dy,
+        lessThan(tester.getTopLeft(find.text('Branch One')).dy));
+    expect(find.text('2/2'), findsWidgets);
+    expect(find.text('1/2'), findsWidgets);
   });
 
-  group('Targets', () {
-    testWidgets('Period and each target as a kit row', (tester) async {
-      await pump(tester, const TargetsScreen());
-      expect(tester.takeException(), isNull);
-      expect(find.text('Targets'), findsOneWidget);
-      expect(find.text('Period: week'), findsOneWidget);
-      expect(find.byType(TeamListCard), findsOneWidget);
-      expect(find.text('attendance pct · branch 1'), findsOneWidget);
-      expect(find.text('90'), findsOneWidget);
-      expect(find.text('dropouts · branch 2'), findsOneWidget);
-      expect(find.text('no target'), findsOneWidget);
-    });
-
-    testWidgets('the error with Retry', (tester) async {
-      when(() => repo.targets(period: any(named: 'period')))
-          .thenAnswer((_) async => throw const ServerFailure('Targets are down.'));
-      await pump(tester, const TargetsScreen());
-      expect(find.text('Targets are down.'), findsOneWidget);
-      expect(find.text('Retry'), findsOneWidget);
-    });
-  });
-
-  testWidgets('Scorecard at 320 x 568 at text x3, dark, keyboard: no overflow',
+  testWidgets('CEO scorecard: the summary, ranked branches and late tasks',
       (tester) async {
-    await pump(tester, const ScorecardScreen(),
-        auth: true,
-        size: const Size(320, 568),
-        text: 3,
-        dark: true,
-        keyboard: 300);
-    expect(tester.takeException(), isNull);
-    await scrollThrough(tester);
+    await pump(tester, const CeoScorecardScreen());
+    expect(find.byType(PackHero), findsOneWidget);
+    expect(find.text('Collected'), findsOneWidget);
+    expect(find.text('Joining'), findsOneWidget);
+    expect(find.text('Dropouts'), findsOneWidget);
+    expect(find.text('Branches ranked'), findsOneWidget);
+    expect(find.text('Pune'), findsOneWidget);
+    expect(find.text('Faridabad'), findsOneWidget);
+    expect(find.text('Lucknow joining under 70%'), findsOneWidget);
+    expect(find.text('Manoj · due 2026-11-29'), findsOneWidget);
+    expect(find.textContaining('60 days'), findsOneWidget);
   });
 
-  testWidgets('Targets at 320 x 568 at text x3, dark, keyboard: no overflow',
-      (tester) async {
-    await pump(tester, const TargetsScreen(),
-        size: const Size(320, 568), text: 3, dark: true, keyboard: 300);
-    expect(tester.takeException(), isNull);
-    await scrollThrough(tester);
+  testWidgets('targets are read only on the phone', (tester) async {
+    await pump(tester, const TargetsScreen());
+    expect(
+        find.textContaining('Editing targets and saving them'), findsOneWidget);
+    expect(find.text('Attendance · branch 1'), findsOneWidget);
+    expect(find.text('90%'), findsOneWidget);
+    expect(find.text('dropouts · branch 2'), findsOneWidget);
+    expect(find.text('Not set'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+  });
+
+  group('320 x 568 at text x3, dark', () {
+    final screens = <String, Widget Function()>{
+      'scorecard': () => const ScorecardScreen(),
+      'branch_scorecards': () => const BranchScorecardsScreen(),
+      'ceo_scorecard': () => const CeoScorecardScreen(),
+      'targets': () => const TargetsScreen(),
+    };
+    for (final MapEntry(key: name, value: screen) in screens.entries) {
+      testWidgets(name, (tester) async {
+        await pump(tester, screen(),
+            dark: true, size: const Size(320, 568), text: 3);
+        expect(tester.takeException(), isNull);
+        await scrollThrough(tester);
+      });
+    }
   });
 }

@@ -28,10 +28,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rvm_team_app/bloc/connectivity_bloc.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
 import 'package:rvm_team_app/bloc/team_modules_bloc.dart';
 import 'package:rvm_team_app/data/repositories/ess_repository.dart';
 import 'package:rvm_team_app/domain/attendance_models.dart';
+import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/domain/models.dart';
 import 'package:rvm_team_app/domain/team_modules.dart';
@@ -260,10 +262,29 @@ void main() {
   /// The Scheduler's module switch for [role]: the CRM for the sales
   /// sign-ins, the CEO and a Super Admin (#161).
   Future<void> openModules(AppRole role) async {
-    if (getIt.isRegistered<TeamModulesBloc>()) return;
     final crmOpen = role == AppRole.salesExecutive ||
         role == AppRole.ceo ||
         role == AppRole.superAdmin;
+    // /crm/module's answer, in the test's zone; the CRM entries are strict.
+    if (getIt.isRegistered<CrmModuleBloc>()) {
+      getIt.unregister<CrmModuleBloc>();
+    }
+    final crmBloc = CrmModuleBloc(
+      () async => CrmModule(
+        enabled: crmOpen,
+        level: crmOpen ? 'counsellor' : null,
+        winbackVisible: false,
+        winbackCanManage: false,
+        tabs: const [],
+        defaultTab: null,
+      ),
+    );
+    addTearDown(crmBloc.close);
+    getIt.registerSingleton<CrmModuleBloc>(crmBloc);
+    crmBloc.add(const CrmModuleLoadRequested());
+    await crmBloc.stream
+        .firstWhere((state) => state.status == CrmModuleStatus.ready);
+    if (getIt.isRegistered<TeamModulesBloc>()) return;
     final modules = TeamModulesBloc(() async =>
         crmOpen ? TeamModules({TeamModule.crm: false}) : TeamModules.none);
     getIt.registerSingleton<TeamModulesBloc>(modules,

@@ -114,22 +114,31 @@ class TeamPermissions {
 //   Placement team (team_scopes row)   placement, tasks, from the server list
 //   Marketing and editors              social, tasks (attendance-only too)
 //   Appointed community moderator      moderation, plus their own role's modules
-//   CEO, Super Admin                   everything except moderation (unless
-//                                      appointed a moderator)
+//   CEO, Super Admin                   everything except moderation and social
+//                                      (unless appointed a moderator)
+//
+// Social is only the content team's (RVM App Plan 7.2: Marketing and editors;
+// 6.1 gives the CEO scorecards, targets and settings, not social). A CEO or
+// super admin is not on the social team, so showing them the tab only led to
+// the server's 403 MODULE_DENIED.
 //
 // The Sales CRM is the one exception (#161): the server's own CRM switch and
 // level decide, so every role that the Scheduler opens `crm` for gets it (the
 // Team Lead, Branch Manager and Sales Head are not all AppRole.salesExecutive).
 
-const Set<TeamModule> _everythingButModeration = {
+const Set<TeamModule> _everythingButModerationAndSocial = {
   TeamModule.fees,
   TeamModule.ops,
   TeamModule.desk,
   TeamModule.placement,
   TeamModule.scorecards,
   TeamModule.tasks,
-  TeamModule.social,
   TeamModule.complaints,
+};
+
+const Set<TeamModule> _contentTeamModules = {
+  TeamModule.social,
+  TeamModule.tasks,
 };
 
 const Set<TeamModule> _adminManagerModules = {
@@ -166,13 +175,26 @@ const Set<TeamModule> _attendanceModules = {
   TeamModule.tasks,
 };
 
+/// The Sales CRM is for the sales executive login and for the CEO and Super
+/// Admin, whose row is "everything except Moderation" (issue 1's table). The
+/// Scheduler's own `config/teamModules.js` names the same three roles. No other
+/// role gets the CRM, even if a stale `team_scopes`/`crm_scopes` row or the
+/// server's feature list names it.
+bool canUseCrmForRole(AppRole role) => switch (role) {
+      AppRole.salesExecutive || AppRole.ceo || AppRole.superAdmin => true,
+      _ => false,
+    };
+
 /// The modules issue 1 gives [role], or null when the table does not name it
 /// (a teaching role, a plain admin, an unknown login). Those keep whatever the
 /// Scheduler's own switches open, as before.
 Set<TeamModule>? prescribedTeamModules(AppRole role) => switch (role) {
-      AppRole.ceo || AppRole.superAdmin => _everythingButModeration,
+      AppRole.ceo || AppRole.superAdmin => _everythingButModerationAndSocial,
       AppRole.adminManager || AppRole.hoo => _adminManagerModules,
       AppRole.salesExecutive => _salesModules,
+      // The social media login: Marketing (full access) and the editors. The
+      // `social_role` split (marketing vs editor) is read from `/social/me`.
+      AppRole.contentTeam => _contentTeamModules,
       AppRole.hr => _hrModules,
       AppRole.hrExecutive => _hrExecutiveModules,
       // The placement team is `hod_placement`, or any login with a
@@ -185,9 +207,10 @@ Set<TeamModule>? prescribedTeamModules(AppRole role) => switch (role) {
 
 /// The modules [role] may use. [granted] is the Scheduler's own list
 /// (`GET /api/me/features`); a role the table names ignores it except for
-/// Moderation (only an appointed moderator has it) and the CRM (#161: the
-/// server's switch and level decide, whatever the app role). A sign-in the
-/// table does not name (a teaching role, say) keeps its server-granted modules.
+/// Moderation (only an appointed moderator has it) and the CRM (the server's
+/// switch **and** a CRM role, [canUseCrmForRole]). A sign-in the table does not
+/// name (a teaching role, say) keeps its server-granted modules, but never the
+/// CRM without the role rule.
 ///
 /// An attendance-only sign-in has no portal role and the Scheduler refuses its
 /// punch token on the modules route, so it is treated as Marketing/Editors:
@@ -208,11 +231,18 @@ Set<TeamModule> accessibleTeamModules({
     // Moderation is never part of a role's own modules: only a person the
     // server appoints as a moderator gets it, in addition to their role's.
     if (granted.contains(TeamModule.moderation)) TeamModule.moderation,
-    // The CRM is the server's decision (#161). A named role's table does not
-    // open it by itself, and no app role may close it once the Scheduler's
-    // switch lists it for the person.
-    if (!attendance && granted.contains(TeamModule.crm)) TeamModule.crm,
+    // The CRM needs both: a CRM role (sales executive, CEO or Super Admin,
+    // issue 1's table and the Scheduler's `config/teamModules.js`) and the
+    // Scheduler's own switch (`granted`). The server's list alone must never
+    // open it for faculty or any other role.
+    if (!attendance &&
+        canUseCrmForRole(role) &&
+        granted.contains(TeamModule.crm))
+      TeamModule.crm,
   };
+  // An unnamed role's base is the Scheduler's list, which may carry a stale CRM
+  // grant (an old team_scopes or crm_scopes row). The role rule wins.
+  if (!canUseCrmForRole(role)) modules.remove(TeamModule.crm);
   return modules;
 }
 
@@ -265,13 +295,24 @@ bool roleBlockedLocation(String location, AppRole role) {
   if (location == '/work/batches' ||
       location == '/work/my-day' ||
       location == '/work/indicators' ||
+      location == '/work/week' ||
+      location == '/work/tickets' ||
+      location == '/work/raise-ticket' ||
+      location.startsWith('/work/ticket/') ||
+      location.startsWith('/work/shoot/') ||
       location.startsWith('/work/batch/')) {
     return !perms.canSeeFacultyWork;
+  }
+  // The whole Sales CRM, including a deep link or a notification: only the
+  // roles the CEO's table gives it, never a server grant alone.
+  if (location == '/crm' || location.startsWith('/crm/')) {
+    return !canUseCrmForRole(role);
   }
   return switch (location) {
     '/scorecards/branches' => !canSeeBranchScorecards(role),
     '/scorecards/ceo' => !canSeeCeoScorecard(role),
     '/scorecards/targets' => !canSeeTargets(role),
+    '/ops/fees-report' => !canSeeFeeFigures(role),
     '/security/phones' => !canApprovePhones(role),
     '/security/alerts' => !canSeeSecurityAlerts(role),
     // Faculty Development: FD_ROLES in config/facultyDevPolicy.js.

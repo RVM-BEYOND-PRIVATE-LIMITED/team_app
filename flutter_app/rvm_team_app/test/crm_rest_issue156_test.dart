@@ -14,7 +14,7 @@
 //   that waits; the loading blocks before the answer; the error. (The pair
 //   "Find by number" / "Refresh" side by side at the kit's 390 px is in
 //   real_fonts/crm_leads_fit_issue156_test: the test font is too wide.)
-// - Add a lead: the labels above the 56 px boxes; "Add and call" as the one
+// - Add a lead: the labels above the 56 px boxes; "Add and dispose" as the one
 //   fade; the checks before sending; the lead created and its form opened;
 //   "Saving…"; a number on file in the sheet, its three rows pressed (Log
 //   my call to the dialer and the form, Transfer to me and its refusal,
@@ -48,6 +48,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
 import 'package:rvm_team_app/data/repositories/crm_repository.dart';
 import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/features/crm/crm_add_lead_screen.dart';
@@ -253,6 +254,32 @@ void main() {
     when(() => crm.followups(from: any(named: 'from'), to: any(named: 'to')))
         .thenAnswer((_) async => _followups());
     getIt.registerSingleton<CrmRepository>(crm);
+    // A Team Leader caller, so the on-file sheet's "Transfer to me" is the
+    // control a team lead sees; strict UI keeps it hidden until /crm/me.
+    final crmBloc = CrmModuleBloc(
+      () async => const CrmModule(
+        enabled: true,
+        level: 'team_leader',
+        winbackVisible: false,
+        winbackCanManage: false,
+        tabs: ['leads'],
+        defaultTab: 'leads',
+      ),
+      loadMe: () async => const CrmMe(
+        userId: 'me-1',
+        name: 'Caller',
+        level: 'team_leader',
+        capabilities: {'self_transfer', 'reallot'},
+        allCampaigns: false,
+        onBreak: false,
+        openCallId: null,
+      ),
+    );
+    addTearDown(crmBloc.close);
+    getIt.registerSingleton<CrmModuleBloc>(crmBloc);
+    crmBloc.add(const CrmModuleLoadRequested());
+    await crmBloc.stream
+        .firstWhere((state) => state.status == CrmModuleStatus.ready);
   });
 
   tearDown(() => getIt.reset());
@@ -336,23 +363,27 @@ void main() {
       final p = dark ? RvmPalette.dark : RvmPalette.light;
       final name = dark ? 'dark' : 'light';
 
-      testWidgets('$name: the kit order, no fade, nothing on the app bar',
+      testWidgets('$name: the pack order, no fade, the app bar actions',
           (tester) async {
         await pump(tester, const CrmLeadsScreen(), dark: dark);
         expect(tester.takeException(), isNull);
-        expect(find.text('My Leads'), findsOneWidget);
-        // C01 and C02 left the app bar.
-        expect(
-            find.descendant(
-                of: find.byType(AppBar), matching: find.byType(IconButton)),
-            findsNothing);
+        expect(find.text('My leads'), findsOneWidget);
+        // C01, N01 and C02: Find by number, Filters and Refresh.
+        for (final tooltip in ['Find by number', 'Filters', 'Refresh']) {
+          expect(
+              find.descendant(
+                  of: find.byType(AppBar),
+                  matching: find.byTooltip(tooltip)),
+              findsOneWidget,
+              reason: tooltip);
+        }
         // C03: the five buckets with their counts, as chips.
         for (final label in [
-          'All (3)',
-          'Not called (0)',
-          'In progress (0)',
-          'Follow-ups (1)',
-          'Not connected (0)',
+          'All 3',
+          'Uncontacted 0',
+          'In progress 0',
+          'Follow-up 1',
+          'Not connected 0',
         ]) {
           expect(find.widgetWithText(ChoiceChip, label), findsOneWidget,
               reason: label);
@@ -365,24 +396,14 @@ void main() {
           expect(tester.getSize(find.byWidget(chip)).height,
               greaterThanOrEqualTo(48));
         }
-        // C04, C05 (the rows in one card), C01, C02, in the kit's order.
-        expect(find.widgetWithText(TeamOutlineButton, 'Start calling · All'),
+        // C04: the dark pill; C05: the lead cards.
+        expect(find.widgetWithText(TeamDarkButton, 'Start calling · All'),
             findsOneWidget);
-        expect(find.byType(TeamListCard), findsOneWidget);
-        expect(
-            find.descendant(
-                of: find.byType(TeamListCard),
-                matching: find.byType(CrmLeadTile)),
-            findsNWidgets(3));
-        expect(find.widgetWithText(TeamOutlineButton, 'Find by number'),
-            findsOneWidget);
-        expect(
-            find.widgetWithText(TeamOutlineButton, 'Refresh'), findsOneWidget);
+        expect(find.byType(CrmLeadTile), findsNWidgets(3));
         double top(String text) => tester.getTopLeft(find.text(text)).dy;
-        expect(top('All (3)'), lessThan(top('Start calling · All')));
+        expect(top('All 3'), lessThan(top('Start calling · All')));
         expect(top('Start calling · All'), lessThan(top('Lead One')));
-        expect(top('Lead Three'), lessThan(top('Find by number')));
-        expect(top('Find by number'), lessThanOrEqualTo(top('Refresh')));
+        expect(find.text('3 leads · All'), findsOneWidget);
         // No orange fade on this screen.
         expect(find.byType(TeamFadeButton), findsNothing);
       });
@@ -390,11 +411,11 @@ void main() {
       testWidgets('$name: the follow-ups, overdue in crimson; masked only',
           (tester) async {
         await pump(tester, const CrmLeadsScreen(), dark: dark);
-        final overdue = find.text('Follow-up 20/11 11:30 AM');
+        final overdue = find.text('Overdue · 20/11 11:30 AM');
         expect(drawnColor(tester, overdue), p.danger);
         expect(tester.widget<Text>(overdue).style!.fontWeight, FontWeight.w700);
         expect(drawnColor(tester, find.text('Follow-up 5/1 10:00 AM')),
-            p.textMuted);
+            p.text);
         // The masked number and stage read in the full text colour now, so the
         // number is not lost in the muted follow-up line.
         expect(drawnColor(tester, find.text('98XXXXXX41 · In progress')),
@@ -402,29 +423,28 @@ void main() {
         expect(drawnColor(tester, find.text('Lead One')), p.text);
         // No real number anywhere.
         expect(find.textContaining(RegExp(r'\d{10}')), findsNothing);
-        // Call is drawn in the text colour, never the orange.
-        expect(
-            drawnColor(tester, find.byIcon(Icons.call_outlined).first), p.text);
+        // The big orange Call button is its own button.
+        expect(find.byType(CrmCallCircleButton), findsNWidgets(3));
       });
     }
 
     testWidgets('a bucket chip shows its leads and names Start calling',
         (tester) async {
       await pump(tester, const CrmLeadsScreen());
-      await tester.tap(find.text('Follow-ups (1)'));
+      await tester.tap(find.text('Follow-up 1'));
       await tester.pumpAndSettle();
-      expect(find.text('Start calling · Follow-ups'), findsOneWidget);
+      expect(find.text('Start calling · Follow-up'), findsOneWidget);
       expect(find.text('Lead One'), findsOneWidget);
       expect(find.text('Lead Two'), findsNothing);
 
       // An empty bucket: its message where the list was; the chips and the
-      // buttons stay.
-      await tester.tap(find.text('Not called (0)'));
+      // app bar actions stay.
+      await tester.tap(find.text('Uncontacted 0'));
       await tester.pumpAndSettle();
-      expect(find.text('No leads in not called.'), findsOneWidget);
+      expect(find.text('No leads in uncontacted.'), findsOneWidget);
       expect(find.byType(ChoiceChip), findsNWidgets(5));
-      expect(find.text('Find by number'), findsOneWidget);
-      expect(find.text('Refresh'), findsOneWidget);
+      expect(find.byTooltip('Find by number'), findsOneWidget);
+      expect(find.byTooltip('Refresh'), findsOneWidget);
     });
 
     testWidgets('Start calling asks for the bucket\'s next lead',
@@ -501,7 +521,7 @@ void main() {
           path: '/crm/leads',
           screen: (_) => const CrmLeadsScreen());
 
-      await tester.tap(find.text('Find by number'));
+      await tester.tap(find.byTooltip('Find by number'));
       await tester.pumpAndSettle();
       expect(find.text('Find by exact number'), findsOneWidget);
       // The kit field: its label above the box, the hint inside.
@@ -521,7 +541,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('Find by exact number'), findsNothing);
 
-      await tester.tap(find.text('Find by number'));
+      await tester.tap(find.byTooltip('Find by number'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '12345');
       await tester.tap(find.text('Find'));
@@ -553,10 +573,8 @@ void main() {
           final at = 'x$text, keyboard $keyboard';
           await pump(tester, const CrmLeadsScreen(),
               size: const Size(320, 568), text: text, keyboard: keyboard);
-          await tester.scrollUntilVisible(find.text('Find by number'), 100,
-              scrollable: find.byType(Scrollable).first);
           await tester.pumpAndSettle();
-          await tester.tap(find.text('Find by number'));
+          await tester.tap(find.byTooltip('Find by number'));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: at);
           expect(find.text('Find by exact number'), findsOneWidget, reason: at);
@@ -593,10 +611,8 @@ void main() {
           size: const Size(320, 568),
           text: 3,
           keyboard: 300);
-      await tester.scrollUntilVisible(find.text('Find by number'), 100,
-          scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Find by number'));
+      await tester.tap(find.byTooltip('Find by number'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '0000000000');
       await tester.pumpAndSettle();
@@ -612,7 +628,7 @@ void main() {
     testWidgets('Refresh reloads; a pull waits for the leads', (tester) async {
       await pump(tester, const CrmLeadsScreen());
       verify(() => crm.myLeads(any())).called(5);
-      await tester.tap(find.text('Refresh'));
+      await tester.tap(find.byTooltip('Refresh'));
       await tester.pumpAndSettle();
       verify(() => crm.myLeads(any())).called(5);
 
@@ -637,7 +653,7 @@ void main() {
       expect(find.textContaining('No leads'), findsNothing);
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.byType(AppLoading), findsOneWidget);
-      expect(find.text('My Leads'), findsOneWidget);
+      expect(find.text('My leads'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       reply.complete(_page(CrmBucket.all));
       await tester.pumpAndSettle();
@@ -648,7 +664,7 @@ void main() {
       when(() => crm.myLeads(any()))
           .thenThrow(const ServerFailure('The leads could not be loaded.'));
       await pump(tester, const CrmLeadsScreen());
-      expect(find.text('My Leads'), findsOneWidget);
+      expect(find.text('My leads'), findsOneWidget);
       expect(find.byType(AppError), findsOneWidget);
     });
 
@@ -664,7 +680,7 @@ void main() {
           ));
       await pump(tester, const CrmLeadsScreen());
       expect(tester.takeException(), isNull);
-      expect(find.text('My Leads'), findsOneWidget);
+      expect(find.text('My leads'), findsOneWidget);
       expect(find.text('This phone is not approved'), findsOneWidget);
       expect(find.textContaining('ask HR to approve this one'), findsOneWidget);
       expect(find.byType(AppError), findsNothing);
@@ -678,7 +694,7 @@ void main() {
             dark: dark, size: const Size(320, 568), text: 3, keyboard: 300);
         expect(tester.takeException(), isNull);
         await scrollThrough(tester);
-        expect(find.text('Refresh'), findsOneWidget);
+        expect(find.byTooltip('Refresh'), findsOneWidget);
       });
     }
   });
@@ -738,9 +754,9 @@ void main() {
         expect(find.text('Walk-in'), findsOneWidget);
         expect(find.text('Enquiries'), findsOneWidget);
         expect(find.byType(TeamFadeButton), findsOneWidget);
-        expect(find.widgetWithText(TeamFadeButton, 'Add and call'),
+        expect(find.widgetWithText(TeamFadeButton, 'Add and dispose'),
             findsOneWidget);
-        expect(find.textContaining('One lead per number.'), findsOneWidget);
+        expect(find.textContaining('One phone number is always one lead.'), findsOneWidget);
       });
     }
 
@@ -756,7 +772,7 @@ void main() {
 
     testWidgets('the checks before sending', (tester) async {
       await pump(tester, const CrmAddLeadScreen());
-      await tester.tap(find.text('Add and call'));
+      await tester.tap(find.text('Add and dispose'));
       await tester.pump();
       expect(find.text('Enter a name.'), findsOneWidget);
       // Messages queue: let the first one in, its four seconds pass, and
@@ -776,7 +792,7 @@ void main() {
               of: find.widgetWithText(TeamField, 'Phone number'),
               matching: find.byType(TextField)),
           '12345');
-      await tester.tap(find.text('Add and call'));
+      await tester.tap(find.text('Add and dispose'));
       await tester.pump();
       expect(find.text('Enter the full ten-digit number.'), findsOneWidget);
       verifyNever(() => crm.addLead(
@@ -819,7 +835,7 @@ void main() {
       await tester.tap(find.text('Walk-ins').last);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Add and call'));
+      await tester.tap(find.text('Add and dispose'));
       await tester.pump();
       // While it saves: "Saving…", and the button is off.
       expect(find.text('Saving…'), findsOneWidget);
@@ -869,7 +885,7 @@ void main() {
           matching: find.byType(TextField));
       await tester.enterText(box('Name'), 'Test Person');
       await tester.enterText(box('Phone number'), '0000000000');
-      await tester.tap(find.text('Add and call'));
+      await tester.tap(find.text('Add and dispose'));
       await tester.pumpAndSettle();
 
       expect(find.widgetWithText(TeamSheetHeader, 'Test Lead'), findsOneWidget);
@@ -913,10 +929,10 @@ void main() {
           matching: find.byType(TextField));
       await tester.enterText(box('Name'), 'Test Person');
       await tester.enterText(box('Phone number'), '0000000000');
-      await tester.scrollUntilVisible(find.text('Add and call'), 100,
+      await tester.scrollUntilVisible(find.text('Add and dispose'), 100,
           scrollable: find.byType(Scrollable).first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add and call'));
+      await tester.tap(find.text('Add and dispose'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('Already on file · Owner One'), findsOneWidget);
@@ -970,7 +986,7 @@ void main() {
       await tester.tap(find.text('Transfer to me'));
       await tester.pumpAndSettle();
       expect(find.text('This lead is not yours to take.'), findsOneWidget);
-      expect(find.text('Add and call'), findsOneWidget);
+      expect(find.text('Add and dispose'), findsOneWidget);
     });
 
     testWidgets(
@@ -1047,7 +1063,7 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsNothing);
       reply.complete(_setup);
       await tester.pumpAndSettle();
-      expect(find.text('Add and call'), findsOneWidget);
+      expect(find.text('Add and dispose'), findsOneWidget);
     });
 
     for (final dark in [false, true]) {
@@ -1058,7 +1074,7 @@ void main() {
             dark: dark, size: const Size(320, 568), text: 3, keyboard: 300);
         expect(tester.takeException(), isNull);
         await scrollThrough(tester);
-        expect(find.textContaining('One lead per number.'), findsOneWidget);
+        expect(find.textContaining('One phone number is always one lead.'), findsOneWidget);
       });
     }
   });
@@ -1069,70 +1085,53 @@ void main() {
     for (final dark in [false, true]) {
       final p = dark ? RvmPalette.dark : RvmPalette.light;
       testWidgets(
-          '${dark ? 'dark' : 'light'}: the tabs, each day over its rows, '
-          'overdue in crimson, Refresh after them', (tester) async {
+          '${dark ? 'dark' : 'light'}: the Day / Week tabs, the week strip, '
+          'Missed first and Later today', (tester) async {
         await pump(tester, const CrmCalendarScreen(), dark: dark);
         expect(tester.takeException(), isNull);
         expect(find.text('Follow-ups'), findsOneWidget);
+        // C01: Refresh on the app bar.
         expect(
             find.descendant(
-                of: find.byType(AppBar), matching: find.byType(IconButton)),
-            findsNothing);
+                of: find.byType(AppBar),
+                matching: find.byTooltip('Refresh')),
+            findsOneWidget);
         final tabs =
             tester.widget<TeamSegmentedTabs>(find.byType(TeamSegmentedTabs));
-        expect(tabs.labels, ['Day', 'Upcoming']);
-        expect(tabs.selectedIndex, 1);
-
-        final today = _today(0);
-        final tomorrow = today.add(const Duration(days: 1));
-        // Each day: the h3 with its count pill.
-        String count(DateTime day) => tester
-            .widget<TeamPill>(find.descendant(
-                of: find
-                    .ancestor(
-                        of: find.text(_dayTitle(day)),
-                        matching: find.byType(Row))
-                    .first,
-                matching: find.byType(TeamPill)))
-            .label;
-        expect(count(today), '2');
-        expect(count(tomorrow), '1');
-        final heading = tester.widget<Text>(find.text(_dayTitle(today)));
-        expect(heading.style!.fontFamily, RvmType.h3.fontFamily);
-        expect(heading.style!.fontSize, RvmType.h3.fontSize);
-        expect(find.byType(TeamListCard), findsNWidgets(2));
-
-        // The overdue one: crimson words and the alert icon; the others in
-        // the full text colour, with the clock in the text colour too.
-        final late = find.text('9:00 AM · 98XXXXXX41 · In progress');
+        expect(tabs.labels, ['Day', 'Week']);
+        expect(tabs.selectedIndex, 0);
+        // The selected day's missed and later follow-ups.
+        expect(find.text('Missed'), findsOneWidget);
+        expect(find.text('Later today'), findsOneWidget);
+        expect(find.text('Lead One'), findsOneWidget);
+        expect(find.text('Lead Two'), findsOneWidget);
+        expect(find.text('Lead Three'), findsNothing);
+        // The overdue one is crimson, with the danger colour on its time.
+        final late = find.text('9:00 AM');
         expect(drawnColor(tester, late), p.danger);
-        expect(drawnColor(tester, find.byIcon(Icons.error_outline)), p.danger);
-        expect(drawnColor(tester, find.text('6:00 PM · 98XXXXXX42 · New')),
-            p.text);
-        expect(drawnColor(tester, find.byIcon(Icons.schedule).first), p.text);
-
-        // C01 after the list.
-        expect(
-            find.widgetWithText(TeamOutlineButton, 'Refresh'), findsOneWidget);
-        expect(tester.getTopLeft(find.text('Refresh')).dy,
-            greaterThan(tester.getTopLeft(find.text('Lead Three')).dy));
+        expect(drawnColor(tester, find.text('6:00 PM')), p.text);
         expect(find.byType(TeamFadeButton), findsNothing);
       });
     }
 
-    testWidgets('Day shows today only; a row opens its lead', (tester) async {
+    testWidgets('Week groups every loaded day by day', (tester) async {
+      await pump(tester, const CrmCalendarScreen());
+      await tester.tap(find.text('Week'));
+      await tester.pumpAndSettle();
+      expect(find.text('Lead One'), findsOneWidget);
+      expect(find.text('Lead Two'), findsOneWidget);
+      expect(find.text('Lead Three'), findsOneWidget);
+      // A day heading with its count.
+      expect(find.text(_dayTitle(_today(0))), findsOneWidget);
+      expect(find.text(_dayTitle(_today(10).add(const Duration(days: 1)))),
+          findsOneWidget);
+    });
+
+    testWidgets('a row opens its lead', (tester) async {
       await pumpRouted(tester,
           initial: '/crm/calendar',
           path: '/crm/calendar',
           screen: (_) => const CrmCalendarScreen());
-      await tester.tap(find.text('Day'));
-      await tester.pumpAndSettle();
-      expect(find.text('Lead One'), findsOneWidget);
-      expect(find.text('Lead Three'), findsNothing);
-      await tester.tap(find.text('Upcoming'));
-      await tester.pumpAndSettle();
-      expect(find.text('Lead Three'), findsOneWidget);
-
       await tester.tap(find.text('Lead Two'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('/crm/lead/2')), findsOneWidget);
@@ -1144,7 +1143,7 @@ void main() {
           .thenAnswer((_) async => const []);
       await pump(tester, const CrmCalendarScreen());
       expect(find.text('No follow-ups coming up.'), findsOneWidget);
-      await tester.tap(find.text('Refresh'));
+      await tester.tap(find.byTooltip('Refresh'));
       await tester.pumpAndSettle();
       verify(() =>
               crm.followups(from: any(named: 'from'), to: any(named: 'to')))
@@ -1199,12 +1198,8 @@ void main() {
         await pump(tester, const CrmCalendarScreen(),
             dark: dark, size: const Size(320, 568), text: 3, keyboard: 300);
         expect(tester.takeException(), isNull);
-        // The day and date wrap between words, never cut to one line.
-        final heading = tester.widget<Text>(find.text(_dayTitle(_today(0))));
-        expect(heading.maxLines, isNull);
-        expect(heading.overflow, isNot(TextOverflow.ellipsis));
         await scrollThrough(tester);
-        expect(find.text('Refresh'), findsOneWidget);
+        expect(find.byTooltip('Refresh'), findsOneWidget);
       });
     }
   });
@@ -1228,7 +1223,7 @@ void main() {
           settle: false);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('Call'), findsOneWidget);
+      expect(find.text('Calling'), findsOneWidget);
       expect(find.byType(AppLoading), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       verify(() => crm.dial(9001)).called(1);
@@ -1279,7 +1274,9 @@ void main() {
         await open(tester, dark: dark);
         expect(tester.takeException(), isNull);
         final bar = find.byType(AppBar);
-        expect(find.descendant(of: bar, matching: find.text('Call form')),
+        expect(
+            find.descendant(
+                of: bar, matching: find.text('Dispose · Test Lead')),
             findsOneWidget);
         final timer =
             find.descendant(of: bar, matching: find.textContaining('Form 00:'));

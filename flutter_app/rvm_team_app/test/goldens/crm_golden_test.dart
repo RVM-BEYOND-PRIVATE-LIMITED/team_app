@@ -121,6 +121,33 @@ void main() {
 
   for (final dark in [false, true]) {
     testWidgets('crm_lead, ${dark ? 'dark' : 'light'}', (tester) async {
+      // A Team Leader caller: the lead's controls (Transfer to me, Edit
+      // remark) are the ones the crew sees, and they stay hidden until
+      // `/crm/me` names the caller.
+      final bloc = CrmModuleBloc(
+        () async => const CrmModule(
+          enabled: true,
+          level: 'team_leader',
+          winbackVisible: false,
+          winbackCanManage: false,
+          tabs: ['leads'],
+          defaultTab: 'leads',
+        ),
+        loadMe: () async => const CrmMe(
+          userId: 'me-1',
+          name: '[Caller]',
+          level: 'team_leader',
+          capabilities: {'self_transfer', 'reallot'},
+          allCampaigns: false,
+          onBreak: false,
+          openCallId: null,
+        ),
+      );
+      addTearDown(bloc.close);
+      getIt.registerSingleton<CrmModuleBloc>(bloc);
+      bloc.add(const CrmModuleLoadRequested());
+      await bloc.stream
+          .firstWhere((state) => state.status == CrmModuleStatus.ready);
       await expectScreenGolden(
         tester,
         'crm_lead',

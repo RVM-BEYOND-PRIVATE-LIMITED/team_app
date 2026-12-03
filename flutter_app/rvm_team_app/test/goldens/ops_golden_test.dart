@@ -28,6 +28,8 @@ import 'screen_golden.dart';
 
 class _MockStage2 extends Mock implements TeamStage2Repository {}
 
+DateTime _fixedNow() => DateTime(2026, 11, 30, 10, 30);
+
 class _MockTeamAuthBloc extends MockBloc<TeamAuthEvent, TeamAuthState>
     implements TeamAuthBloc {}
 
@@ -121,7 +123,7 @@ void main() {
   }
 
   final screens = <String, Widget Function()>{
-    'ops_home': () => const OpsHomeScreen(),
+    'ops_home': () => OpsHomeScreen(clock: _fixedNow),
     'fees_list': () => const FeesListScreen(),
     'fee_detail': () => const FeeDetailScreen(admissionId: 'a1'),
   };

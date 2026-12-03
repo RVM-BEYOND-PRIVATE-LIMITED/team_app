@@ -39,6 +39,8 @@ import 'screen_golden.dart';
 
 class _MockCrmRepository extends Mock implements CrmRepository {}
 
+DateTime _fixedNow() => DateTime(2026, 11, 30, 10, 30);
+
 CrmLeadSummary _lead(int id, String name,
         {String? followup, String stage = 'In progress'}) =>
     CrmLeadSummary.tryParse({
@@ -175,7 +177,7 @@ void main() {
       await expectScreenGolden(tester, 'crm_calendar',
           dark: dark,
           size: const Size(320, 760),
-          screen: const CrmCalendarScreen());
+          screen: CrmCalendarScreen(clock: _fixedNow));
     });
 
     testWidgets('crm_disposition, $theme', (tester) async {

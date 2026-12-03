@@ -2,6 +2,7 @@ import 'package:core_bloc/core_bloc.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
 import 'package:domain/domain.dart';
 
@@ -300,6 +301,15 @@ class _TaskSheet extends StatelessWidget {
                   const SizedBox(height: RvmSpacing.sm),
                   Text('Progress: ${task.progressNote}',
                       style: RvmType.bodySm.copyWith(color: p.textMuted)),
+                ],
+                if (priorityTaskAppRoute(task) case final route?) ...[
+                  const SizedBox(height: RvmSpacing.md),
+                  TeamOutlineButton(
+                    label: task.linkLabel ?? 'Open the linked record',
+                    icon: Icons.open_in_new,
+                    block: true,
+                    onPressed: () => context.push(route),
+                  ),
                 ],
                 const SizedBox(height: RvmSpacing.lg),
                 TeamButtonPair(

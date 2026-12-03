@@ -1,72 +1,36 @@
-import 'package:core_bloc/core_bloc.dart';
+import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../domain/models.dart';
-import '../../domain/team_stage2_models.dart';
-import '../../injection.dart';
+import '../../domain/team_faculty_models.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
-import '../stage2/stage2_shared.dart';
+import 'faculty_shared.dart';
 
-/// The batches the signed-in faculty/HOD teaches (`GET /api/batches` — the
-/// server already filters to the caller's own batches).
-///
-/// Layout follows `issues_image/design1.png`: light header with the instructor
-/// subtitle, a rounded search bar with a sort control, status pills with
-/// counts, and a compact card per batch showing the skill, batch code, name,
-/// student count, class roll, timings, days, dates, faculty and the logs link.
-/// No floating action button.
-class MyBatchesScreen extends StatelessWidget {
+class MyBatchesScreen extends StatefulWidget {
   const MyBatchesScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => getIt<MyBatchesBloc>()..add(const LoadRequested()),
-      child: const _BatchesView(),
-    );
-  }
+  State<MyBatchesScreen> createState() => _MyBatchesScreenState();
 }
 
-enum _Sort { newest, name, status }
+enum _Sort { startTime, code, attendance }
 
-class _BatchesView extends StatefulWidget {
-  const _BatchesView();
-
-  @override
-  State<_BatchesView> createState() => _BatchesViewState();
-}
-
-class _BatchesViewState extends State<_BatchesView> {
-  static const _statuses = ['all', 'active', 'upcoming', 'completed'];
-  String _status = 'all';
-  _Sort _sort = _Sort.newest;
+class _MyBatchesScreenState extends State<MyBatchesScreen> {
+  static const _statuses = ['active', 'upcoming', 'completed'];
+  String _status = 'active';
+  _Sort _sort = _Sort.startTime;
   final _search = TextEditingController();
-  Map<String, OnlineClass> _online = const {};
+  bool _loading = true;
+  Failure? _failure;
+  FacultyBatchList? _reply;
 
   @override
   void initState() {
     super.initState();
-    _loadOnline();
-  }
-
-  Future<void> _loadOnline() async {
-    final repo = stage2RepositoryOrNull();
-    if (repo == null) return;
-    try {
-      final classes = await repo.onlineClassesToday();
-      if (!mounted) return;
-      setState(() {
-        _online = {for (final c in classes) c.batchId: c};
-      });
-    } catch (_) {
-      // Batches still open; the Join button is simply absent.
-    }
+    _load();
   }
 
   @override
@@ -75,208 +39,167 @@ class _BatchesViewState extends State<_BatchesView> {
     super.dispose();
   }
 
-  Map<String, int> _counts(List<TeamBatch> all) {
-    int of(String s) => s == 'all'
-        ? all.length
-        : all.where((b) => (b.status ?? 'active').toLowerCase() == s).length;
-    return {
-      for (final s in _statuses) s: of(s),
-    };
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _failure = null;
+    });
+    try {
+      final reply = await facultyRepository().batches();
+      if (!mounted) return;
+      setState(() {
+        _reply = reply;
+        _loading = false;
+      });
+    } on Failure catch (f) {
+      if (!mounted) return;
+      setState(() {
+        _failure = f;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _failure = const UnknownFailure(
+            'Could not load your batches. Please try again.');
+        _loading = false;
+      });
+    }
   }
 
-  List<TeamBatch> _filtered(List<TeamBatch> all) {
+  Map<String, int> _counts(FacultyBatchList? reply) => {
+        for (final s in _statuses) s: reply?.counts[s] ?? 0,
+      };
+
+  List<FacultyBatchSummary> _filtered(List<FacultyBatchSummary> all) {
     final q = _search.text.trim().toLowerCase();
     final shown = all.where((b) {
-      if (_status != 'all' && (b.status ?? 'active').toLowerCase() != _status) {
-        return false;
-      }
+      if ((b.status).toLowerCase() != _status) return false;
       if (q.isEmpty) return true;
       return b.name.toLowerCase().contains(q) ||
-          (b.skillName?.toLowerCase().contains(q) ?? false) ||
-          (b.facultyName?.toLowerCase().contains(q) ?? false);
+          b.courseShortCodes.any((c) => c.toLowerCase().contains(q)) ||
+          b.courses.any((c) =>
+              c.name.toLowerCase().contains(q) ||
+              (c.shortName ?? '').toLowerCase().contains(q));
     }).toList();
-
     switch (_sort) {
-      case _Sort.newest:
-        shown.sort((a, b) => (b.startDate ?? '').compareTo(a.startDate ?? ''));
-      case _Sort.name:
-        shown.sort(
-            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-      case _Sort.status:
-        const order = {'active': 0, 'upcoming': 1, 'completed': 2};
-        shown.sort((a, b) => (order[(a.status ?? 'active').toLowerCase()] ?? 3)
-            .compareTo(order[(b.status ?? 'active').toLowerCase()] ?? 3));
+      case _Sort.startTime:
+        shown.sort((a, b) => (a.startTime ?? '').compareTo(b.startTime ?? ''));
+      case _Sort.code:
+        shown.sort((a, b) => a.id.compareTo(b.id));
+      case _Sort.attendance:
+        shown.sort((a, b) {
+          final av = a.attendancePct;
+          final bv = b.attendancePct;
+          if (av == null && bv == null) return 0;
+          if (av == null) return 1;
+          if (bv == null) return -1;
+          return av.compareTo(bv);
+        });
     }
     return shown;
   }
 
   @override
   Widget build(BuildContext context) {
-    void refresh() => context.read<MyBatchesBloc>().add(const LoadRefreshed());
     return TeamScaffold(
       header: TeamPageHeader(
         title: 'My batches',
-        subtitle: const Text('Instructor portal & schedules'),
         actions: [
           TeamHeaderAction(
             icon: Icons.refresh_rounded,
             tooltip: 'Refresh',
-            onPressed: refresh,
+            onPressed: _load,
           ),
         ],
       ),
-      body: BlocBuilder<MyBatchesBloc, LoadState<List<TeamBatch>>>(
-        builder: (context, state) {
-          final data = state.data;
-          if (state.status == LoadStatus.initial ||
-              (state.status == LoadStatus.loading && data == null)) {
-            return const AppLoading(label: 'Loading your batches');
-          }
-          if (state.status == LoadStatus.failure && data == null) {
-            return AppError(
-              message: state.failure?.message ?? 'Could not load your batches.',
-              onRetry: refresh,
-            );
-          }
-          final batches = data ?? const <TeamBatch>[];
-          final counts = _counts(batches);
-          final shown = _filtered(batches);
-          return RefreshIndicator(
-            onRefresh: () async => refresh(),
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(
-                  RvmSpacing.md, RvmSpacing.sm, RvmSpacing.md, RvmSpacing.lg),
-              children: [
-                _SearchField(
-                  controller: _search,
-                  sort: _sort,
-                  onQuery: () => setState(() {}),
-                  onSort: (s) => setState(() => _sort = s),
-                ),
-                const SizedBox(height: RvmSpacing.s3),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final s in _statuses)
-                        Padding(
-                          padding: const EdgeInsets.only(right: RvmSpacing.sm),
-                          child: _StatusPill(
-                            label: _statusLabel(s),
-                            count: counts[s] ?? 0,
-                            selected: _status == s,
-                            onTap: () => setState(() => _status = s),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: RvmSpacing.sm),
-                if (shown.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(RvmSpacing.s3),
-                    child: AppEmpty(
-                      message: 'No batches match this filter.',
-                      icon: Icons.filter_list_off_outlined,
-                    ),
-                  )
-                else
-                  for (final b in shown) ...[
-                    _BatchCard(batch: b, online: _online[b.id]),
-                    const SizedBox(height: RvmSpacing.s3),
-                  ],
-              ],
-            ),
-          );
-        },
-      ),
+      body: _body(),
     );
   }
 
-  static String _statusLabel(String s) => switch (s) {
-        'all' => 'All',
-        'active' => 'Active',
-        'upcoming' => 'Upcoming',
-        _ => 'Completed',
-      };
-}
-
-class _SearchField extends StatelessWidget {
-  const _SearchField({
-    required this.controller,
-    required this.sort,
-    required this.onQuery,
-    required this.onSort,
-  });
-  final TextEditingController controller;
-  final _Sort sort;
-  final VoidCallback onQuery;
-  final ValueChanged<_Sort> onSort;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return Container(
-      decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(RvmRadius.lg),
-        border: Border.all(color: p.border),
-      ),
-      child: Row(
+  Widget _body() {
+    if (_loading) return const AppLoading(label: 'Loading your batches');
+    if (_failure != null) {
+      return AppError(message: _failure!.message, onRetry: _load);
+    }
+    final reply = _reply;
+    final batches = reply?.batches ?? const <FacultyBatchSummary>[];
+    final counts = _counts(reply);
+    final shown = _filtered(batches);
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(
+            RvmSpacing.s5, RvmSpacing.s3, RvmSpacing.s5, RvmSpacing.lg),
         children: [
-          Padding(
-            padding: EdgeInsets.only(left: 12),
-            child: Icon(Icons.search_rounded,
-                size: RvmSize.iconSm, color: p.textMuted),
-          ),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              onChanged: (_) => onQuery(),
-              style: RvmType.body.copyWith(color: p.text),
-              decoration: InputDecoration(
-                hintText: 'Search batch, skill or faculty',
-                hintStyle: RvmType.bodySm.copyWith(color: p.textMuted),
-                // The app theme draws an OutlineInputBorder for every field;
-                // this one is already inside the rounded white container, so
-                // all three must be cleared or a second box shows inside.
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                isDense: true,
-                contentPadding:
-                    EdgeInsets.symmetric(horizontal: 8, vertical: 13),
-              ),
+          FacultySearchField(
+            controller: _search,
+            hint: 'Search batch or course',
+            onChanged: () => setState(() {}),
+            trailing: PopupMenuButton<_Sort>(
+              tooltip: 'Sort',
+              icon: Icon(Icons.tune_rounded,
+                  size: RvmSize.iconSm, color: context.palette.text),
+              onSelected: (s) => setState(() => _sort = s),
+              itemBuilder: (_) => [
+                _sortItem(context, _Sort.startTime, 'Start time'),
+                _sortItem(context, _Sort.code, 'Batch code'),
+                _sortItem(
+                    context, _Sort.attendance, 'Attendance (lowest first)'),
+              ],
             ),
           ),
-          PopupMenuButton<_Sort>(
-            tooltip: 'Sort',
-            icon: Icon(Icons.tune_rounded, size: RvmSize.iconSm, color: p.text),
-            onSelected: onSort,
-            itemBuilder: (_) => [
-              _sortItem(context, _Sort.newest, 'Newest first', sort),
-              _sortItem(context, _Sort.name, 'Name (A–Z)', sort),
-              _sortItem(context, _Sort.status, 'Status', sort),
-            ],
+          const SizedBox(height: RvmSpacing.s3),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final s in _statuses)
+                  Padding(
+                    padding: const EdgeInsets.only(right: RvmSpacing.sm),
+                    child: _StatusChip(
+                      label: _statusLabel(s),
+                      count: counts[s] ?? 0,
+                      selected: _status == s,
+                      onTap: () => setState(() => _status = s),
+                    ),
+                  ),
+              ],
+            ),
           ),
+          const SizedBox(height: RvmSpacing.sm),
+          if (shown.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(RvmSpacing.s3),
+              child: AppEmpty(
+                message:
+                    'No batch matches.\nYou see only your own batches and the ones you cover.',
+                icon: Icons.filter_list_off_outlined,
+              ),
+            )
+          else
+            for (final b in shown) ...[
+              _BatchCard(batch: b),
+              const SizedBox(height: RvmSpacing.s3),
+            ],
         ],
       ),
     );
   }
 
   PopupMenuItem<_Sort> _sortItem(
-          BuildContext context, _Sort value, String label, _Sort current) =>
+          BuildContext context, _Sort value, String label) =>
       PopupMenuItem(
         value: value,
         child: Row(
           children: [
             Icon(
-              current == value
+              _sort == value
                   ? Icons.radio_button_checked
                   : Icons.radio_button_off,
               size: 16,
-              color: current == value
+              color: _sort == value
                   ? context.palette.text
                   : context.palette.textMuted,
             ),
@@ -286,10 +209,16 @@ class _SearchField extends StatelessWidget {
           ],
         ),
       );
+
+  static String _statusLabel(String s) => switch (s) {
+        'active' => 'Active',
+        'upcoming' => 'Upcoming',
+        _ => 'Completed',
+      };
 }
 
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({
     required this.label,
     required this.count,
     required this.selected,
@@ -309,7 +238,7 @@ class _StatusPill extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: selected ? p.shell : p.surface,
+          color: selected ? p.shell : p.bg,
           borderRadius: BorderRadius.circular(RvmRadius.full),
           border: Border.all(color: selected ? p.shell : p.border),
         ),
@@ -320,14 +249,22 @@ class _StatusPill extends StatelessWidget {
               label,
               style: RvmType.caption.copyWith(
                 color: selected ? p.onShell : p.text,
+                fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(width: 5),
-            Text(
-              '$count',
-              style: RvmType.caption.copyWith(
-                fontWeight: FontWeight.w700,
-                color: selected ? p.shellMuted : p.textMuted,
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: selected ? p.shellSurface2 : p.surface2,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                '$count',
+                style: RvmType.caption.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: selected ? p.shellMuted : p.textMuted,
+                ),
               ),
             ),
           ],
@@ -338,56 +275,30 @@ class _StatusPill extends StatelessWidget {
 }
 
 class _BatchCard extends StatelessWidget {
-  const _BatchCard({required this.batch, this.online});
-  final TeamBatch batch;
-  final OnlineClass? online;
+  const _BatchCard({required this.batch});
+  final FacultyBatchSummary batch;
 
-  /// `HH:MM:SS` → `HH:MM`; anything else passes through untouched.
-  static String _hhmm(String? t) {
-    if (t == null || t.isEmpty) return '';
-    final m = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(t.trim());
-    return m == null ? t : '${m[1]!.padLeft(2, '0')}:${m[2]}';
-  }
-
-  static String _shortDays(List<String> days) => days
-      .map((d) => d.trim())
-      .where((d) => d.isNotEmpty)
-      .map((d) => d.length <= 3 ? d : d.substring(0, 3))
-      .join(', ');
-
-  /// `2026-05-18` → `2026-05-18`; a timestamp is cut to its day.
-  static String _day(String? value) {
-    if (value == null || value.isEmpty) return '';
-    return value.length >= 10 ? value.substring(0, 10) : value;
-  }
-
-  /// `batches` has no code column, so the card shows a short form of its id.
   String get _code {
     final hex = batch.id.replaceAll('-', '');
     if (hex.isEmpty) return '';
-    return '#BATCH-${hex.substring(0, hex.length < 4 ? hex.length : 4).toUpperCase()}';
+    return 'F-${hex.substring(0, hex.length < 4 ? hex.length : 4).toUpperCase()}';
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final text = Theme.of(context).textTheme;
-    final status = (batch.status ?? 'active').toLowerCase();
-    final time = [_hhmm(batch.startTime), _hhmm(batch.endTime)]
-        .where((t) => t.isNotEmpty)
-        .join(' – ');
-    final days = _shortDays(batch.daysOfWeek);
-    final from = _day(batch.startDate);
-    final to = _day(batch.endDate);
-    final dates = [from, to].where((d) => d.isNotEmpty).join(' → ');
-    final roll =
-        batch.scheduleDays.isEmpty ? const <int>[] : batch.scheduleDays;
-    final meetLink = (online?.meetLink ?? batch.meetLink) ?? '';
-    final canJoin = meetLink.isNotEmpty && (online == null || online!.joinOpen);
-
+    final status = batch.status.toLowerCase();
+    final upcoming = facultyIsUpcoming(status);
+    final days = batch.daysOfWeek.isEmpty
+        ? ''
+        : batch.daysOfWeek
+            .map((d) => d.length <= 3 ? d : d.substring(0, 3))
+            .join(', ');
+    final time = facultyTimeRange(batch.startTime, batch.endTime);
+    final shorts = batch.courseShortCodes.where((s) => s.isNotEmpty).toList();
+    final progress = _progress();
     return TeamCard(
-      onTap: () =>
-          context.push('/work/batch/${batch.id}/mark', extra: batch.name),
+      onTap: () => context.push('/work/batch/${batch.id}', extra: batch.name),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -396,143 +307,181 @@ class _BatchCard extends StatelessWidget {
             children: [
               Icon(Icons.star_rounded, size: 13, color: p.text),
               const SizedBox(width: 4),
-              Flexible(
+              Expanded(
                 child: Text(
-                  (batch.skillName ?? 'Batch').toUpperCase(),
+                  (shorts.isNotEmpty ? shorts.join(' · ') : batch.name)
+                      .toUpperCase(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: text.labelSmall?.copyWith(
-                    fontSize: 10.5,
+                  style: RvmType.caption.copyWith(
                     letterSpacing: 0.5,
                     fontWeight: FontWeight.w800,
                     color: p.text,
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              if (_code.isNotEmpty)
-                Text(_code,
-                    style: text.labelSmall
-                        ?.copyWith(fontSize: 9.5, color: p.subtle)),
-              const Spacer(),
+              const SizedBox(width: 6),
               _StatusBadge(status: status),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(_code,
+                  style: RvmType.caption
+                      .copyWith(fontSize: 9.5, color: p.textMuted)),
+              if (batch.covered)
+                const TeamPill(
+                    label: 'Covering',
+                    tone: TeamPillTone.orange,
+                    dense: true),
+              if (batch.feeHoldCount > 0)
+                TeamPill(
+                    label: '${batch.feeHoldCount} fee hold',
+                    tone: TeamPillTone.warning,
+                    dense: true),
             ],
           ),
           const SizedBox(height: 7),
           Text(
-            batch.name,
+            batch.name.replaceAll('_', ' '),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: text.titleSmall?.copyWith(
-                fontSize: 14.5, height: 1.25, fontWeight: FontWeight.w700),
+            style: RvmType.h3.copyWith(fontSize: 16, color: p.text),
           ),
+          const SizedBox(height: 6),
+          Text(
+            upcoming
+                ? 'Starts ${_day(batch.startDate)}'
+                : [
+                    if (days.isNotEmpty) days,
+                    if (time.isNotEmpty) time,
+                    '${batch.students} students',
+                  ].join(' · '),
+            style: RvmType.bodySm.copyWith(color: p.textMuted),
+          ),
+          if ((batch.room ?? '').isNotEmpty ||
+              (batch.locationName ?? '').isNotEmpty) ...[
+            const SizedBox(height: 3),
+            Text(
+              [
+                if ((batch.room ?? '').isNotEmpty) batch.room!,
+                if ((batch.locationName ?? '').isNotEmpty)
+                  batch.locationName!,
+              ].join(' · '),
+              style: RvmType.bodySm.copyWith(color: p.textMuted),
+            ),
+          ],
           const SizedBox(height: 8),
-          // Wrap, not Row: on a 320px phone the student count plus six
-          // roll chips is wider than the card.
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.groups_2_outlined, size: 13, color: p.muted),
-                  const SizedBox(width: 4),
-                  Text('${batch.joinedCount}/${batch.students} students',
-                      style:
-                          text.bodySmall?.copyWith(fontSize: 11, color: p.ink)),
-                ],
-              ),
-              if (roll.isNotEmpty)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Class roll:',
-                        style: text.bodySmall
-                            ?.copyWith(fontSize: 10, color: p.muted)),
-                    const SizedBox(width: 5),
-                    for (final n in roll.take(6)) _RollChip(number: n),
-                  ],
-                ),
-            ],
-          ),
-          const SizedBox(height: 7),
-          Row(
-            children: [
-              Icon(Icons.schedule_rounded, size: 13, color: p.muted),
-              const SizedBox(width: 4),
-              Text(time.isEmpty ? '—' : time,
-                  style: text.bodySmall?.copyWith(fontSize: 11, color: p.ink)),
-              if (days.isNotEmpty) ...[
-                const SizedBox(width: 10),
+          if (upcoming)
+            Row(
+              children: [
                 Expanded(
-                  child: Text(days,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.bodySmall
-                          ?.copyWith(fontSize: 11, color: p.muted)),
-                ),
-              ] else
-                const Spacer(),
-            ],
-          ),
-          const SizedBox(height: 5),
-          Row(
-            children: [
-              Icon(Icons.calendar_month_outlined, size: 13, color: p.muted),
-              const SizedBox(width: 4),
-              Text(dates.isEmpty ? 'Dates not set' : dates,
-                  style: text.bodySmall?.copyWith(fontSize: 11, color: p.ink)),
-            ],
-          ),
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Divider(height: 1, color: p.border),
-          ),
-          Row(
-            children: [
-              Flexible(
-                child: Text(
-                  'Faculty: ${batch.facultyName ?? '—'}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall?.copyWith(fontSize: 11, color: p.muted),
-                ),
-              ),
-              if (canJoin)
-                TextButton(
-                  onPressed: () => launchUrl(Uri.parse(meetLink),
-                      mode: LaunchMode.externalApplication),
-                  child: const Text('Join'),
-                ),
-              const Spacer(),
-              InkWell(
-                onTap: () => context.push('/work/batch/${batch.id}/mark',
-                    extra: batch.name),
-                borderRadius: BorderRadius.circular(6),
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('View logs',
-                          style: text.labelSmall?.copyWith(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: p.text)),
-                      Icon(Icons.chevron_right_rounded,
-                          size: 15, color: p.text),
-                    ],
+                  child: Text(
+                    '${batch.students} of ${batch.rosterCount} joined',
+                    style: RvmType.bodySm.copyWith(color: p.text),
                   ),
                 ),
+                _TextLink(
+                  label: 'Open batch',
+                  onTap: () => context
+                      .push('/work/batch/${batch.id}', extra: batch.name),
+                ),
+              ],
+            )
+          else
+            Wrap(
+              spacing: RvmSpacing.md,
+              runSpacing: RvmSpacing.xs,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Wrap(
+                  spacing: 5,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      batch.attendancePct == null
+                          ? '—'
+                          : '${batch.attendancePct!.round()}%',
+                      style: RvmType.h3.copyWith(
+                        fontSize: 20,
+                        color: batch.attendancePct == null
+                            ? p.textMuted
+                            : (batch.attendancePct! >= 80
+                                ? p.text
+                                : (batch.attendancePct! >= 65
+                                    ? p.text
+                                    : p.danger)),
+                      ),
+                    ),
+                    Text('Attendance',
+                        style: RvmType.caption.copyWith(color: p.textMuted)),
+                  ],
+                ),
+                Text(
+                  progress,
+                  style: RvmType.caption.copyWith(color: p.textMuted),
+                ),
+              ],
+            ),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Divider(height: 1, color: p.border),
+          ),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.xs,
+            children: [
+              _TextLink(
+                label: 'Attendance log',
+                onTap: () => context.push(
+                    '/work/batch/${batch.id}?tab=log',
+                    extra: batch.name),
+              ),
+              _TextLink(
+                label: 'Modules',
+                onTap: () => context.push(
+                    '/work/batch/${batch.id}?tab=tests',
+                    extra: batch.name),
               ),
             ],
           ),
         ],
       ),
     );
+  }
+
+  String _progress() {
+    final courses = batch.courses;
+    if (courses.isEmpty) return 'Module progress not in reply';
+    final total = courses.fold<int>(0, (n, c) => n + c.modulesTotal);
+    final tested = courses.fold<int>(0, (n, c) => n + c.modulesTested);
+    if (total == 0) return 'Modules not set';
+    final next = courses
+        .map((c) => c.nextTestModule)
+        .firstWhere((n) => (n ?? '').isNotEmpty, orElse: () => null);
+    final pct = ((tested / total) * 100).round();
+    return [
+      '$tested of $total modules tested · $pct%',
+      if ((next ?? '').isNotEmpty) 'next $next',
+    ].join(' · ');
+  }
+
+  static String _day(String? value) {
+    if (value == null || value.isEmpty) return '—';
+    final text = value.length >= 10 ? value.substring(0, 10) : value;
+    final parts = text.split('-');
+    if (parts.length != 3) return text;
+    final y = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    final d = int.tryParse(parts[2]);
+    if (y == null || m == null || d == null) return text;
+    return facultyDayMonth(DateTime(y, m, d));
   }
 }
 
@@ -544,9 +493,9 @@ class _StatusBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.palette;
     final (label, fg, bg) = switch (status) {
-      'completed' => ('COMPLETED', p.text, p.cardElevated),
-      'upcoming' => ('UPCOMING', p.info, p.infoSoft),
-      _ => ('ACTIVE', p.success, p.successSoft),
+      'completed' => ('COMPLETED', p.textMuted, p.surface2),
+      'upcoming' => ('UPCOMING', p.text, p.primaryTint),
+      _ => ('ACTIVE', p.text, p.surface2),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -555,7 +504,7 @@ class _StatusBadge extends StatelessWidget {
         borderRadius: BorderRadius.circular(RvmRadius.full),
       ),
       child: Text(label,
-          style: TextStyle(
+          style: RvmType.caption.copyWith(
               fontSize: 8.5,
               letterSpacing: 0.4,
               fontWeight: FontWeight.w800,
@@ -564,26 +513,28 @@ class _StatusBadge extends StatelessWidget {
   }
 }
 
-class _RollChip extends StatelessWidget {
-  const _RollChip({required this.number});
-  final int number;
+class _TextLink extends StatelessWidget {
+  const _TextLink({required this.label, required this.onTap});
+  final String label;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return Container(
-      width: 18,
-      height: 18,
-      margin: const EdgeInsets.only(right: 3),
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: p.surface2,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: p.border),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        child: Text(
+          label,
+          softWrap: true,
+          style: RvmType.label.copyWith(
+            color: p.text,
+            decoration: TextDecoration.underline,
+          ),
+        ),
       ),
-      child: Text('$number',
-          style: TextStyle(
-              fontSize: 9, fontWeight: FontWeight.w600, color: p.ink)),
     );
   }
 }

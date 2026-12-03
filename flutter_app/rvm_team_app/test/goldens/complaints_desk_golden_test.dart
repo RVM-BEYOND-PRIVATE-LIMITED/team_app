@@ -16,9 +16,13 @@
 //
 // 320 wide, light and dark. [brackets] stand for data, as in the kit.
 
+import 'package:bloc_test/bloc_test.dart';
+import 'package:domain/domain.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
 import 'package:rvm_team_app/data/repositories/team_stage2_repository.dart';
 import 'package:rvm_team_app/domain/team_stage2_models.dart';
 import 'package:rvm_team_app/features/complaints/complaints_screens.dart';
@@ -28,6 +32,18 @@ import 'package:rvm_team_app/injection.dart';
 import 'screen_golden.dart';
 
 class _MockStage2 extends Mock implements TeamStage2Repository {}
+
+class _MockTeamAuthBloc extends MockBloc<TeamAuthEvent, TeamAuthState>
+    implements TeamAuthBloc {}
+
+Widget _withAuth(Widget app) {
+  final auth = _MockTeamAuthBloc();
+  when(() => auth.state).thenReturn(const TeamAuthState(
+    status: TeamAuthStatus.authenticated,
+    identity: StaffIdentity(userId: 'u1', role: AppRole.hoo),
+  ));
+  return BlocProvider<TeamAuthBloc>.value(value: auth, child: app);
+}
 
 ComplaintRow _complaint(String id, String category,
         {bool overdueReply = false,
@@ -114,7 +130,10 @@ void main() {
     for (final dark in [false, true]) {
       testWidgets('$name ${dark ? 'dark' : 'light'}', (tester) async {
         await expectScreenGolden(tester, name,
-            size: const Size(320, 760), screen: screen(), dark: dark);
+            size: const Size(320, 760),
+            screen: screen(),
+            dark: dark,
+            wrap: _withAuth);
       });
     }
   }

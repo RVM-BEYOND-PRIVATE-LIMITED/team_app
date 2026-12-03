@@ -8,12 +8,48 @@ import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
 import 'package:rvm_team_app/data/repositories/crm_repository.dart';
 import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/features/crm/crm_lead_screen.dart';
 import 'package:rvm_team_app/injection.dart';
 
 class _MockCrmRepository extends Mock implements CrmRepository {}
+
+/// `/crm/module` and `/crm/me` open to a Team Leader, ready without a round
+/// trip: the lead's actions are strict until /crm/me names the caller.
+class _FixedCrmBloc extends CrmModuleBloc {
+  _FixedCrmBloc()
+      : super(() async => const CrmModule(
+              enabled: false,
+              level: null,
+              winbackVisible: false,
+              winbackCanManage: false,
+              tabs: [],
+              defaultTab: null));
+
+  @override
+  CrmModuleState get state => const CrmModuleState(
+        status: CrmModuleStatus.ready,
+        module: CrmModule(
+          enabled: true,
+          level: 'team_leader',
+          winbackVisible: false,
+          winbackCanManage: false,
+          tabs: [],
+          defaultTab: null,
+        ),
+        me: CrmMe(
+          userId: 'me-1',
+          name: 'Caller',
+          level: 'team_leader',
+          capabilities: {'self_transfer', 'reallot'},
+          allCampaigns: false,
+          onBreak: false,
+          openCallId: null,
+        ),
+      );
+}
 
 void main() {
   setUp(() async {
@@ -42,6 +78,7 @@ void main() {
               preview: null),
         ]);
     getIt.registerSingleton<CrmRepository>(crm);
+    getIt.registerSingleton<CrmModuleBloc>(_FixedCrmBloc());
   });
 
   tearDown(() => getIt.reset());

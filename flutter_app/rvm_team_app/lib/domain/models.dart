@@ -152,6 +152,11 @@ class PriorityTask extends Equatable {
     this.read = false,
     this.isToday = false,
     this.overdue = false,
+    this.entityType,
+    this.entityId,
+    this.link,
+    this.linkType,
+    this.linkLabel,
   });
 
   final String id;
@@ -169,6 +174,11 @@ class PriorityTask extends Equatable {
   final bool read;
   final bool isToday;
   final bool overdue;
+
+  /// Pack 06 item 43: the exact record this task opens (a placement proof or
+  /// company) and how. All optional; an older server sends none and the row
+  /// simply has no link.
+  final String? entityType, entityId, link, linkType, linkLabel;
 
   bool get isDone => status == 'done';
 
@@ -188,6 +198,11 @@ class PriorityTask extends Equatable {
         read: _bool(json['read']),
         isToday: _bool(json['is_today']),
         overdue: _bool(json['overdue']),
+        entityType: _str(json['entity_type']),
+        entityId: _str(json['entity_id']),
+        link: _str(json['link']),
+        linkType: _str(json['link_type']),
+        linkLabel: _str(json['link_label']),
       );
 
   @override
@@ -203,7 +218,12 @@ class PriorityTask extends Equatable {
         assignedByName,
         read,
         isToday,
-        overdue
+        overdue,
+        entityType,
+        entityId,
+        link,
+        linkType,
+        linkLabel,
       ];
 }
 
@@ -545,8 +565,7 @@ class HodOverview extends Equatable {
             .map((e) => HodAction.fromJson(e.cast<String, dynamic>()))
             .toList(),
         kpis: {
-          for (final entry
-              in ((json['kpis'] as Map?) ?? const {}).entries)
+          for (final entry in ((json['kpis'] as Map?) ?? const {}).entries)
             if (HodKpi.tryParse('${entry.key}', entry.value) case final kpi?)
               entry.key.toString(): kpi,
         },
@@ -758,4 +777,32 @@ class AttendanceCodeSent {
             : 10,
         sandbox: json['sandbox'] == true,
       );
+}
+
+/// Where a priority task's link opens in the Team app (Pack 06 item 43). It
+/// prefers the entity the server names and falls back to an in-app path; a
+/// web or external link is not opened by this app.
+String? priorityTaskAppRoute(PriorityTask task) {
+  final id = task.entityId ?? '';
+  final type = (task.entityType ?? '').toLowerCase();
+  if (id.isNotEmpty) {
+    final isProof = type.contains('proof') ||
+        type.contains('verification') ||
+        type.contains('placement_task') ||
+        type.contains('mark');
+    if (isProof) return '/placement/verify/$id';
+    if (type.contains('company')) return '/placement/company/$id';
+  }
+  final link = task.link;
+  if (task.linkType == 'in_app' && link != null && link.isNotEmpty) {
+    if (link.startsWith('/placement/verifications/')) {
+      return link.replaceFirst(
+          '/placement/verifications/', '/placement/verify/');
+    }
+    if (link.startsWith('/placement/verify/') ||
+        link.startsWith('/placement/company/')) {
+      return link;
+    }
+  }
+  return null;
 }

@@ -109,6 +109,20 @@ void main() {
     }
   });
 
+  test('a controller 401 is a value, not a thrown error', () async {
+    final tokens = _FakeTokens(_live);
+    final adapter = _Adapter(
+        401, '{"error":"Authentication required with location."}', 'application/json');
+    final dio = Dio(BaseOptions(baseUrl: 'http://test.local/api'))
+      ..httpClientAdapter = adapter
+      ..interceptors.add(BearerAuthInterceptor(tokens, clock: () => _now));
+
+    final response = await dio.get<dynamic>('/x');
+
+    expect(response.statusCode, 401);
+    expect(tokens.unauthorizedCalls, 0);
+  });
+
   test('a 401 after the token is gone is a value, not an unhandled error',
       () async {
     // The sign-out cleared the token while a background read was in flight.

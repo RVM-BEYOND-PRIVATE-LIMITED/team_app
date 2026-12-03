@@ -10,18 +10,29 @@ import '../../widgets/team_kit.dart';
 import 'bloc/crm_blocs.dart';
 import 'crm_shared.dart';
 
-/// `/crm/leads` — the five buckets with counts, each with View and Start
-/// calling (team_app #51, item 5). A search sends the exact number in a
-/// request body, never in a URL.
+/// The pack's bucket wording (Pack 01 team.crm_leads C03). The enum keeps the
+/// server's own labels for the other screens; here the five buckets read as
+/// the pack draws them.
+String crmBucketLabel(CrmBucket bucket) => switch (bucket) {
+      CrmBucket.all => 'All',
+      CrmBucket.uncontacted => 'Uncontacted',
+      CrmBucket.inProgress => 'In progress',
+      CrmBucket.followUp => 'Follow-up',
+      CrmBucket.notConnected => 'Not connected',
+    };
+
+/// `/crm/leads` — the caller's own leads in five buckets (Pack 01
+/// team.crm_leads).
 ///
-/// rvm-ds@1 template pass (team_app #156, plan step 18; kit team.crm_leads):
-/// the app bar "My Leads", then the work area in the kit's order: the
-/// bucket chips (C03), "Start calling · [bucket]" as the outline button
-/// (C04), the bucket's leads as rows in one card (C05, [CrmLeadTile]), then
-/// "Find by number" (C01) and "Refresh" (C02) as outline buttons. The kit
-/// moves those two from the app bar into the work area, after the list. The
-/// whole work area scrolls, and a pull reloads it and waits for the leads.
-/// The screen has no orange fade: none of its actions is drawn as one.
+/// The app bar carries Find by number (C01), Filters (N01) and Refresh (C02).
+/// The work area: the bucket chips with their counts (C03), "Start calling ·
+/// [bucket]" as the dark pill (C04), the "N leads · …" caption, and the leads
+/// as grey cards (C05) with the name, masked number, stage, tag, follow-up and
+/// attempts, the latest remark and the big orange circular Call button (N02).
+/// The bucket chips filter this list; the Filters action opens the full
+/// filter screen (status, stage, tag, follow-up, campaign, source, dates,
+/// attempts, owner and saved filters), which uses the server's filter
+/// grammar and shows its matching leads.
 class CrmLeadsScreen extends StatelessWidget {
   const CrmLeadsScreen({super.key, this.initialBucket = CrmBucket.all});
 
@@ -64,7 +75,28 @@ class _CrmLeadsView extends StatelessWidget {
         }
         return Scaffold(
           backgroundColor: p.bg,
-          appBar: AppBar(title: const Text('My Leads')),
+          appBar: AppBar(
+            title: const Text('My leads'),
+            actions: [
+              IconButton(
+                tooltip: 'Find by number',
+                onPressed: () => findCrmLeadByNumber(context),
+                icon: const Icon(Icons.search_rounded),
+              ),
+              IconButton(
+                tooltip: 'Filters',
+                onPressed: () => context.push('/crm/filters'),
+                icon: const Icon(Icons.filter_alt_outlined),
+              ),
+              IconButton(
+                tooltip: 'Refresh',
+                onPressed: () => context
+                    .read<CrmLeadsBloc>()
+                    .add(const CrmLeadsRefreshed()),
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+            ],
+          ),
           body: body,
         );
       },
@@ -85,9 +117,9 @@ class _CrmLeadsView extends StatelessWidget {
           // is the dark chip).
           Wrap(
             spacing: RvmSpacing.sm,
-            // Rows of 48 px tap targets that touch: the pills
-            // sit 12 apart (the kit draws 8, which 48 px targets
-            // around 36 px chips cannot keep).
+            // Rows of 48 px tap targets that touch: the pills sit 12 apart
+            // (the kit draws 8, which 48 px targets around 36 px chips cannot
+            // keep).
             runSpacing: 0,
             children: [
               for (final bucket in CrmBucket.values)
@@ -96,51 +128,46 @@ class _CrmLeadsView extends StatelessWidget {
                   onSelected: (_) => context
                       .read<CrmLeadsBloc>()
                       .add(CrmLeadsBucketSelected(bucket)),
-                  label: TeamFitText('${bucket.label} (${state.count(bucket)})',
+                  label: TeamFitText(
+                      '${crmBucketLabel(bucket)} ${state.count(bucket)}',
                       oneLine: true),
                 ),
             ],
           ),
+          // The full filter screen (campaign, follow-up, stage, tag, source,
+          // dates, attempts, owner and saved filters) is one tap away from the
+          // Filters action in the app bar.
           const SizedBox(height: RvmSpacing.md),
-          // C04: outline-lg, full width.
-          TeamOutlineButton(
-            label: 'Start calling · ${state.bucket.label}',
+          // C04: the dark pill, full width.
+          TeamDarkButton(
+            label: 'Start calling · ${crmBucketLabel(state.bucket)}',
             icon: Icons.play_arrow_rounded,
             block: true,
             onPressed: () => _startBucket(context, state.bucket),
           ),
-          const SizedBox(height: RvmSpacing.md),
-          // C05: the leads as rows in one card.
+          const SizedBox(height: RvmSpacing.sm),
+          Text(
+            '${leads.length} ${leads.length == 1 ? 'lead' : 'leads'} · '
+            '${crmBucketLabel(state.bucket)}',
+            style: RvmType.caption.copyWith(color: context.palette.textMuted),
+          ),
+          const SizedBox(height: RvmSpacing.s3),
+          // C05: each lead as its own grey card.
           if (leads.isEmpty)
             AppEmpty(
-                message: 'No leads in ${state.bucket.label.toLowerCase()}.',
+                message: 'No leads in '
+                    '${crmBucketLabel(state.bucket).toLowerCase()}.',
                 icon: Icons.people_outline)
           else
-            TeamListCard(rows: [
-              for (final lead in leads)
-                CrmLeadTile(
-                  lead: lead,
-                  onTap: () => context.push('/crm/lead/${lead.id}'),
-                  onCall: () =>
-                      startCrmCall(context, leadId: lead.id, lead: lead),
-                ),
-            ]),
-          const SizedBox(height: RvmSpacing.md),
-          // C01 and C02 (`.hstack`): side by side, or stacked when a label
-          // would not fit its half on one line.
-          _ButtonPair(buttons: [
-            (
-              label: 'Find by number',
-              icon: Icons.search_rounded,
-              onPressed: () => _lookup(context),
-            ),
-            (
-              label: 'Refresh',
-              icon: Icons.refresh_rounded,
-              onPressed: () =>
-                  context.read<CrmLeadsBloc>().add(const CrmLeadsRefreshed()),
-            ),
-          ]),
+            for (var i = 0; i < leads.length; i++) ...[
+              if (i > 0) const SizedBox(height: RvmSpacing.s3),
+              CrmLeadTile(
+                lead: leads[i],
+                onTap: () => context.push('/crm/lead/${leads[i].id}'),
+                onCall: () => startCrmCall(context,
+                    leadId: leads[i].id, lead: leads[i]),
+              ),
+            ],
         ],
       ),
     );
@@ -160,10 +187,18 @@ class _CrmLeadsView extends StatelessWidget {
     try {
       final next = await crmRepository().next(bucket: bucket);
       if (!context.mounted) return;
+      if (next.reason == 'disposition_pending') {
+        final opened = await finishOpenCrmCall(context);
+        if (!opened && context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text("Finish the open call's form first.")));
+        }
+        return;
+      }
       final lead = next.lead;
       if (lead == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('No lead is waiting in ${bucket.label}.')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('No lead is waiting in ${crmBucketLabel(bucket)}.')));
         return;
       }
       await startCrmCall(context,
@@ -179,146 +214,4 @@ class _CrmLeadsView extends StatelessWidget {
     }
   }
 
-  Future<void> _lookup(BuildContext context) async {
-    final phone = await showTeamDialog<String>(
-      context: context,
-      builder: (_) => const _LookupDialog(),
-    );
-    if (phone == null || !context.mounted) return;
-    try {
-      final result = await crmRepository().lookup(phone,
-          idempotencyKey: 'lookup-${DateTime.now().microsecondsSinceEpoch}');
-      if (!context.mounted) return;
-      final lead = result.lead;
-      if (lead == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('No lead has that number.')));
-        return;
-      }
-      if (result.ownerName != null) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text('That lead belongs to ${result.ownerName}.')));
-      }
-      context.push('/crm/lead/${lead.id}');
-    } on Failure catch (failure) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(failure.message)));
-    }
-  }
-}
-
-/// One button of a [_ButtonPair].
-typedef _PairButton = ({
-  String label,
-  IconData icon,
-  VoidCallback onPressed,
-});
-
-/// Two outline buttons (kit `.hstack`): side by side in equal halves 8
-/// apart with the kit's 8 px sides (`.hstack>.btn{flex:1 1 0;min-width:0;
-/// padding:0 var(--space-2)}`, [teamButtonPairedPadding]) when each label
-/// fits its half on one line, as on the kit's 390 px phone; otherwise one
-/// under the other, 12 apart (`.stack`), full-width pills with the standard
-/// sides, so a label is never broken into lines inside its pill (a 320 px
-/// phone, large text).
-class _ButtonPair extends StatelessWidget {
-  const _ButtonPair({required this.buttons});
-
-  final List<_PairButton> buttons;
-
-  Widget _button(_PairButton b, {double? horizontalPadding}) =>
-      TeamOutlineButton(
-        label: b.label,
-        icon: b.icon,
-        block: true,
-        horizontalPadding: horizontalPadding,
-        onPressed: b.onPressed,
-      );
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, box) {
-      final half = (box.maxWidth - RvmSpacing.sm) / 2;
-      final sideBySide = buttons.every((b) =>
-          teamButtonOneLineWidth(context, b.label,
-              icon: b.icon, horizontalPadding: teamButtonPairedPadding) <=
-          half);
-      if (!sideBySide) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var i = 0; i < buttons.length; i++) ...[
-              if (i > 0) const SizedBox(height: RvmSpacing.s3),
-              _button(buttons[i]),
-            ],
-          ],
-        );
-      }
-      return Row(
-        children: [
-          for (var i = 0; i < buttons.length; i++) ...[
-            if (i > 0) const SizedBox(width: RvmSpacing.sm),
-            Expanded(
-              child: _button(buttons[i],
-                  horizontalPadding: teamButtonPairedPadding),
-            ),
-          ],
-        ],
-      );
-    });
-  }
-}
-
-/// "Find by exact number": the number, given back trimmed on Find (nothing
-/// on Cancel, nor while it is shorter than ten). The dialog owns its
-/// field's controller and lets it go only once the dialog is gone, after
-/// its closing fade.
-///
-/// The title and the field scroll between the pinned actions
-/// (`scrollable`): the field takes the focus as the dialog opens, so the
-/// keyboard is up, and on a 320 x 568 phone the dialog overflowed by 23 px
-/// at text x1.5 and by 252 px at x3 (#156 review).
-class _LookupDialog extends StatefulWidget {
-  const _LookupDialog();
-
-  @override
-  State<_LookupDialog> createState() => _LookupDialogState();
-}
-
-class _LookupDialogState extends State<_LookupDialog> {
-  final _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-        scrollable: true,
-        title: const Text('Find by exact number'),
-        content: TeamField(
-          label: 'Full phone number',
-          child: TextField(
-            controller: _controller,
-            autofocus: true,
-            keyboardType: TextInputType.phone,
-            maxLength: 16,
-            buildCounter: TeamField.limitCounter,
-            decoration: const InputDecoration(hintText: '10 digits'),
-          ),
-        ),
-        actions: [
-          TeamDialogActions(
-            confirmLabel: 'Find',
-            onConfirm: () {
-              final value = _controller.text.trim();
-              if (value.length < 10) return;
-              Navigator.of(context).pop(value);
-            },
-          ),
-        ],
-      );
 }

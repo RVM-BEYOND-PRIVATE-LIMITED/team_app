@@ -1,36 +1,48 @@
 import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
+import 'package:domain/domain.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../bloc/team_auth_bloc.dart';
 import '../../domain/team_stage2_models.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
 import '../stage2/stage2_kit.dart';
 import '../stage2/stage2_shared.dart';
 
-/// `/complaints` — the Admin Manager's queue and the HoO's escalated list (#58).
-///
-/// rvm-ds@1 template pass (team_app #156, plan step 28; kit
-/// team.complaints): the app bar "Complaints", then the work area in the
-/// kit's order: the filter chips (C02; the selected one dark), the
-/// complaints as rows in one card (C03: the category, the student line, the
-/// reply and resolve times, crimson when the reply is overdue, Reopened and
-/// Past 48h as pills under the words), then "Refresh" as the outline pill
-/// (C01; the kit moves it out of the app bar). No fade: the screen has no
-/// single main action. A pull reloads and waits for the answer; the rows
-/// stay while a reload runs, and a new filter shows the grey blocks.
+AppRole _role(BuildContext context) =>
+    context.read<TeamAuthBloc>().state.identity?.role ?? AppRole.unknown;
+
+String complaintAge(DateTime? createdAt, {DateTime? now}) {
+  if (createdAt == null) return '';
+  final hours = (now ?? DateTime.now()).difference(createdAt.toLocal()).inHours;
+  if (hours < 1) return 'now';
+  if (hours < 48) return '$hours h';
+  return '${(hours / 24).floor()} d';
+}
+
+/// `/complaints` — the Admin Manager's queue and the Head of Operations'
+/// escalated list (Pack 04, team.complaints).
 class ComplaintsScreen extends StatefulWidget {
-  const ComplaintsScreen({super.key});
+  const ComplaintsScreen({super.key, this.initialFilter = 'open'});
+  final String initialFilter;
   @override
   State<ComplaintsScreen> createState() => _ComplaintsScreenState();
 }
 
 class _ComplaintsScreenState extends State<ComplaintsScreen> {
-  static const _filters = ['open', 'overdue', 'resolved', 'all'];
+  static const _filters = ['open', 'overdue', 'reopened', 'resolved'];
+  static const _labels = {
+    'open': 'Open',
+    'overdue': 'Past 48h',
+    'reopened': 'Reopened',
+    'resolved': 'Resolved',
+  };
 
-  String _filter = 'open';
+  late String _filter = widget.initialFilter;
   Future<List<ComplaintRow>>? _future;
+  ComplaintCounts? _serverCounts;
 
   @override
   void initState() {
@@ -40,77 +52,123 @@ class _ComplaintsScreenState extends State<ComplaintsScreen> {
 
   Future<List<ComplaintRow>>? _load() {
     setState(() {
-      _future = stage2Repository().complaints(filter: _filter);
+      _future = stage2Repository().complaints(filter: 'all');
     });
+    _loadServerCounts();
     return _future;
+  }
+
+  Future<void> _loadServerCounts() async {
+    try {
+      final counts = await stage2Repository().complaintCounts();
+      if (mounted) setState(() => _serverCounts = counts);
+    } catch (_) {
+      // The rows still give the counts when the counts route is off.
+    }
+  }
+
+  bool _matches(ComplaintRow c) => switch (_filter) {
+        'open' => c.status.toLowerCase() != 'resolved' &&
+            c.status.toLowerCase() != 'closed',
+        'overdue' => c.overdueResolve &&
+            c.status.toLowerCase() != 'resolved' &&
+            c.status.toLowerCase() != 'closed',
+        'reopened' => c.reopened,
+        'resolved' => c.status.toLowerCase() == 'resolved' ||
+            c.status.toLowerCase() == 'closed',
+        _ => true,
+      };
+
+  int _count(List<ComplaintRow> rows, String filter) {
+    final server = _serverCounts;
+    if (server != null) {
+      return switch (filter) {
+        'open' => server.open,
+        'overdue' => server.overdue,
+        'reopened' => server.reopened,
+        'resolved' => server.resolved,
+        _ => rows.length,
+      };
+    }
+    return rows
+        .where((c) => switch (filter) {
+              'open' => c.status.toLowerCase() != 'resolved' &&
+                  c.status.toLowerCase() != 'closed',
+              'overdue' => c.overdueResolve &&
+                  c.status.toLowerCase() != 'resolved' &&
+                  c.status.toLowerCase() != 'closed',
+              'reopened' => c.reopened,
+              'resolved' => c.status.toLowerCase() == 'resolved' ||
+                  c.status.toLowerCase() == 'closed',
+              _ => true,
+            })
+        .length;
   }
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final hoo = _role(context) == AppRole.hoo;
     return Scaffold(
       backgroundColor: p.bg,
-      appBar: AppBar(title: const Text('Complaints')),
-      // A new filter is a new list: its own FutureBuilder, so the old
-      // filter's rows never show under the new chip. A reload of the same
-      // filter keeps its rows until the answer.
+      appBar: AppBar(
+        title: Text(hoo ? 'Complaints · past 48 hours' : 'Complaints'),
+        actions: [
+          IconButton(
+              tooltip: 'Refresh',
+              onPressed: _load,
+              icon: const Icon(Icons.refresh_rounded)),
+        ],
+      ),
       body: FutureBuilder<List<ComplaintRow>>(
-        key: ValueKey(_filter),
         future: _future,
         builder: (context, snapshot) {
           final loading = snapshot.connectionState == ConnectionState.waiting;
-          final Widget content;
           if (loading && !snapshot.hasData) {
-            content = const AppLoading(label: 'Loading complaints…');
-          } else if (snapshot.hasError) {
-            content = stage2Failure(
+            return const AppLoading(label: 'Loading complaints…');
+          }
+          if (snapshot.hasError) {
+            return stage2Failure(
                 snapshot.error is Failure ? snapshot.error as Failure : null,
                 onRetry: _load);
-          } else {
-            final rows = snapshot.data ?? const <ComplaintRow>[];
-            content = rows.isEmpty
-                ? stage2Empty('No complaints in $_filter.')
-                : TeamListCard(rows: [
-                    for (final c in rows) _ComplaintRow(c, onReturn: _load),
-                  ]);
           }
+          final all = snapshot.data ?? const <ComplaintRow>[];
+          final rows = all.where(_matches).toList();
           return RefreshIndicator(
             onRefresh: () => stage2Pull(_load),
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: stage2BodyPadding,
               children: [
-                // C02: the filters (`.chips`, wrapping, 8 apart; rows of 48
-                // px targets that touch).
                 Wrap(
                   spacing: RvmSpacing.sm,
+                  runSpacing: RvmSpacing.xs,
                   children: [
                     for (final f in _filters)
                       ChoiceChip(
                         selected: _filter == f,
-                        label: TeamFitText(f[0].toUpperCase() + f.substring(1),
-                            oneLine: true),
-                        onSelected: (_) {
-                          if (_filter == f) return;
-                          _filter = f;
-                          _load();
-                        },
+                        label: Text('${_labels[f]} ${_count(all, f)}'),
+                        onSelected: (_) => setState(() => _filter = f),
                       ),
                   ],
                 ),
                 stage2Gap,
-                content,
-                stage2Gap,
-                // C01: Refresh, outline-lg, full width.
-                TeamOutlineButton(
-                  label: 'Refresh',
-                  icon: Icons.refresh_rounded,
-                  block: true,
-                  // Busy while a reload runs over the rows (the grey blocks
-                  // say it on the first load).
-                  busy: loading && snapshot.hasData,
-                  onPressed: _load,
-                ),
+                if (hoo)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: RvmSpacing.md),
+                    child: Text(
+                      'At 48 hours a complaint moves to you. The Admin Manager can still reply; only you or he can resolve it.',
+                      style: RvmType.bodySm.copyWith(color: p.textMuted),
+                    ),
+                  ),
+                if (rows.isEmpty)
+                  stage2Empty(_filter == 'open'
+                      ? 'No open complaints. New complaints from the student app arrive here with a push.'
+                      : 'No complaints in ${_labels[_filter]}.')
+                else
+                  TeamListCard(rows: [
+                    for (final c in rows) _ComplaintRow(c, onReturn: _load),
+                  ]),
               ],
             ),
           );
@@ -120,47 +178,57 @@ class _ComplaintsScreenState extends State<ComplaintsScreen> {
   }
 }
 
-/// One complaint as a kit row (team.complaints C03), opening its thread and
-/// reloading the list on the way back.
 class _ComplaintRow extends StatelessWidget {
   const _ComplaintRow(this.c, {required this.onReturn});
-
   final ComplaintRow c;
   final VoidCallback onReturn;
 
   @override
-  Widget build(BuildContext context) => TeamListRow(
-        title: c.category,
-        onTap: () =>
-            context.push('/complaints/${c.id}').then((_) => onReturn()),
-        subtitleWidget: Stage2RowLines(
-          lines: [
-            '${c.studentName} · ${c.course} · ${c.batch}',
-            '${c.status} · reply ${stage2DateTime(c.replyDue)}'
-                '${c.overdueReply ? ' (overdue)' : ''}'
-                ' · resolve ${stage2DateTime(c.resolveDue)}',
-          ],
-          danger: {if (c.overdueReply) 1},
-          pills: [
-            if (c.reopened) const TeamPill(label: 'Reopened'),
-            if (c.overdueResolve)
-              const TeamPill(label: 'Past 48h', tone: TeamPillTone.danger),
-          ],
-        ),
-      );
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final age = complaintAge(c.createdAt);
+    final resolved = c.status.toLowerCase() == 'resolved';
+    return TeamListRow(
+      title: c.category,
+      onTap: () => Navigator.of(context)
+          .push(MaterialPageRoute(
+              builder: (_) => ComplaintThreadScreen(id: c.id)))
+          .then((_) => onReturn()),
+      subtitleWidget: Stage2RowLines(
+        lines: [
+          '${c.studentName} · ${c.course} · ${c.batch}'
+              '${c.branchName == null ? '' : ' · ${c.branchName}'}',
+          resolved
+              ? 'Resolved${c.resolvedAt == null && c.closedAt == null ? '' : ' · ${stage2DateTime(c.resolvedAt ?? c.closedAt)}'}'
+              : c.overdueResolve
+                  ? 'Past 48 hours · with Head of Operations'
+                  : c.overdueReply
+                      ? 'Reply due now'
+                      : 'Reply due ${stage2DateTime(c.replyDue)}',
+        ],
+        danger: {if (!resolved && (c.overdueReply || c.overdueResolve)) 1},
+        pills: [
+          if (age.isNotEmpty)
+            TeamPill(
+                label: age,
+                tone: c.overdueReply || c.overdueResolve
+                    ? TeamPillTone.danger
+                    : TeamPillTone.neutral),
+          if (!resolved && c.firstSeenAt != null)
+            const TeamPill(label: 'Seen'),
+          if (c.reopened) const TeamPill(label: 'Reopened'),
+          if (c.overdueResolve && !resolved)
+            const TeamPill(label: 'Past 48h', tone: TeamPillTone.danger),
+          if (c.overdueReply && !resolved)
+            const TeamPill(label: 'No reply', tone: TeamPillTone.warning),
+        ],
+      ),
+      trailing: Icon(Icons.chevron_right_rounded, size: 18, color: p.textMuted),
+    );
+  }
 }
 
-/// `/complaints/:id` — the thread, reply and resolve (#58 item 3).
-///
-/// rvm-ds@1 template pass (team_app #156, plan step 28; kit
-/// team.complaint_thread): the app bar "Complaint", then one scrolling work
-/// area in the kit's order: the category as the h2 with Reopened, the
-/// student line, the due times in the caption, the description, the
-/// messages as rows in one card (the author in upper case, the words, the
-/// time), then the reply box (C02, the text area with its hint), the send
-/// button (C03, the kit's 48 px tonal icon button) and "Resolve" as the
-/// outline pill (C01; it was an icon in the app bar). No fade. With the
-/// keyboard up the box scrolls into view instead of squeezing the thread.
+/// `/complaints/:id` — the thread, reply and resolve.
 class ComplaintThreadScreen extends StatefulWidget {
   const ComplaintThreadScreen({super.key, required this.id});
   final String id;
@@ -198,7 +266,16 @@ class _ComplaintThreadScreenState extends State<ComplaintThreadScreen> {
     final p = context.palette;
     return Scaffold(
       backgroundColor: p.bg,
-      appBar: AppBar(title: const Text('Complaint')),
+      appBar: AppBar(
+        title: const Text('Complaint'),
+        actions: [
+          IconButton(
+              tooltip: 'Resolve',
+              disabledColor: p.shellMuted,
+              onPressed: _busy ? null : _resolve,
+              icon: const Icon(Icons.task_alt_rounded)),
+        ],
+      ),
       body: FutureBuilder<ComplaintThread>(
         future: _future,
         builder: (context, snapshot) {
@@ -213,39 +290,110 @@ class _ComplaintThreadScreenState extends State<ComplaintThreadScreen> {
           }
           final thread = snapshot.data!;
           final c = thread.complaint;
+          final resolved = c.status.toLowerCase() == 'resolved';
+          final age = complaintAge(c.createdAt);
           return RefreshIndicator(
             onRefresh: () => stage2Pull(_load),
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: stage2BodyPadding,
               children: [
-                TeamFitText(c.category,
-                    style: Theme.of(context).textTheme.headlineSmall),
-                if (c.reopened) ...[
-                  const SizedBox(height: RvmSpacing.sm),
-                  const Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TeamPill(label: 'Reopened'),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TeamAvatar(name: c.studentName),
+                    const SizedBox(width: RvmSpacing.s3),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TeamFitText(c.category,
+                              style: RvmType.h2.copyWith(color: p.text)),
+                          const SizedBox(height: 2),
+                          Wrap(
+                            spacing: RvmSpacing.xs,
+                            runSpacing: RvmSpacing.xs,
+                            children: [
+                              if (age.isNotEmpty)
+                                TeamPill(
+                                    label: resolved ? 'Resolved' : age,
+                                    tone: resolved
+                                        ? TeamPillTone.success
+                                        : c.overdueReply || c.overdueResolve
+                                            ? TeamPillTone.danger
+                                            : TeamPillTone.neutral),
+                              if (c.reopened) const TeamPill(label: 'Reopened'),
+                              if (!resolved && c.firstSeenAt != null)
+                                const TeamPill(label: 'Seen'),
+                              if (c.overdueResolve && !resolved)
+                                const TeamPill(
+                                    label: 'With Head of Operations',
+                                    tone: TeamPillTone.danger),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          TeamFitText(
+                              '${c.studentName} · ${c.course} · ${c.batch}'
+                                  '${c.branchName == null ? '' : ' · ${c.branchName}'}',
+                              style:
+                                  RvmType.bodySm.copyWith(color: p.textMuted)),
+                          TeamFitText(
+                              resolved
+                                  ? 'Resolved ${stage2DateTime(c.resolvedAt ?? c.closedAt)}'
+                                      '${c.reopenUntil == null ? '' : ' · reopen until ${stage2DateTime(c.reopenUntil)}'}'
+                                  : 'Reply due ${stage2DateTime(c.replyDue)}'
+                                      ' · Resolve due ${stage2DateTime(c.resolveDue)}',
+                              style:
+                                  RvmType.caption.copyWith(color: p.textMuted)),
+                          if (!resolved && c.firstSeenAt != null)
+                            TeamFitText(
+                                'Seen ${stage2DateTime(c.firstSeenAt)}',
+                                style: RvmType.caption
+                                    .copyWith(color: p.textMuted)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                if (thread.description.isNotEmpty) ...[
+                  stage2Gap,
+                  TeamCard(
+                    child: Text(thread.description,
+                        style: RvmType.body.copyWith(color: p.text)),
                   ),
                 ],
-                const SizedBox(height: RvmSpacing.sm),
-                TeamFitText('${c.studentName} · ${c.course} · ${c.batch}',
-                    style: RvmType.body.copyWith(color: p.textMuted)),
-                const SizedBox(height: RvmSpacing.xs),
-                TeamFitText(
-                    'Reply due ${stage2DateTime(c.replyDue)}'
-                    ' · Resolve due ${stage2DateTime(c.resolveDue)}',
-                    style: RvmType.caption.copyWith(color: p.textMuted)),
-                if (thread.description.isNotEmpty) ...[
-                  const SizedBox(height: RvmSpacing.s3),
-                  Text(thread.description,
-                      style: RvmType.body.copyWith(color: p.text)),
+                if (thread.resolutionNote != null &&
+                    thread.resolutionNote!.isNotEmpty) ...[
+                  stage2Gap,
+                  TeamCard(
+                    variant: TeamCardVariant.goodNews,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('What fixed it',
+                            style: RvmType.bodySm
+                                .copyWith(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 2),
+                        Text(thread.resolutionNote!,
+                            style: RvmType.body.copyWith(color: p.text)),
+                      ],
+                    ),
+                  ),
                 ],
                 if (thread.messages.isNotEmpty) ...[
                   stage2Gap,
-                  TeamListCard(rows: [
-                    for (final m in thread.messages) _MessageRow(m),
-                  ]),
+                  for (final m in thread.messages) _MessageBubble(m),
+                ],
+                if (c.overdueReply && !resolved) ...[
+                  stage2Gap,
+                  TeamCard(
+                    variant: TeamCardVariant.highlight,
+                    color: p.dangerTint,
+                    child: Text(
+                        'Reply due now. 24 hours have passed. At 48 hours this moves to the Head of Operations.',
+                        style: RvmType.bodySm.copyWith(
+                            fontWeight: FontWeight.w700, color: p.danger)),
+                  ),
                 ],
                 stage2Gap,
                 if (_error != null) ...[
@@ -253,41 +401,37 @@ class _ComplaintThreadScreenState extends State<ComplaintThreadScreen> {
                       style: RvmType.bodySm.copyWith(color: p.danger)),
                   const SizedBox(height: RvmSpacing.sm),
                 ],
-                // C02: the reply, the kit's text area (its hint as the kit
-                // draws it, no label).
-                TextField(
-                  controller: _reply,
-                  minLines: 3,
-                  maxLines: 5,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration:
-                      const InputDecoration(hintText: 'Reply to the student'),
-                ),
-                const SizedBox(height: RvmSpacing.s3),
-                // C03: send, the kit's tonal icon button (48, soft grey).
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: IconButton(
-                    tooltip: 'Send',
-                    onPressed: _busy ? null : _send,
-                    style: IconButton.styleFrom(
-                      backgroundColor: p.surface,
-                      foregroundColor: p.text,
-                      disabledBackgroundColor: p.surface2,
-                      disabledForegroundColor: p.textMuted,
-                      minimumSize: const Size.square(RvmSize.tapMin),
-                    ),
-                    icon: const Icon(Icons.send_rounded, size: RvmSize.iconMd),
+                if (!resolved) ...[
+                  TextField(
+                    controller: _reply,
+                    minLines: 3,
+                    maxLines: 5,
+                    maxLength: 1000,
+                    buildCounter: TeamField.limitCounter,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration:
+                        const InputDecoration(hintText: 'Reply to the student'),
                   ),
-                ),
-                const SizedBox(height: RvmSpacing.s3),
-                // C01: Resolve, outline-lg, full width.
-                TeamOutlineButton(
-                  label: 'Resolve',
-                  icon: Icons.task_alt_rounded,
-                  block: true,
-                  onPressed: _busy ? null : _resolve,
-                ),
+                  const SizedBox(height: RvmSpacing.s3),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: IconButton(
+                      tooltip: 'Send',
+                      onPressed: _busy ? null : _send,
+                      style: IconButton.styleFrom(
+                        backgroundColor: p.surface,
+                        foregroundColor: p.text,
+                        minimumSize: const Size.square(RvmSize.tapMin),
+                      ),
+                      icon:
+                          const Icon(Icons.send_rounded, size: RvmSize.iconMd),
+                    ),
+                  ),
+                  stage2Gap,
+                  Text(
+                      'The student gets a push with no details. Resolve asks for one line on what fixed it.',
+                      style: RvmType.caption.copyWith(color: p.textMuted)),
+                ],
               ],
             ),
           );
@@ -343,30 +487,42 @@ class _ComplaintThreadScreenState extends State<ComplaintThreadScreen> {
   }
 }
 
-/// One message of the thread as a kit row: the author in upper case (the
-/// caption), the words, the time (the muted caption).
-class _MessageRow extends StatelessWidget {
-  const _MessageRow(this.m);
-
+class _MessageBubble extends StatelessWidget {
+  const _MessageBubble(this.m);
   final ComplaintMessage m;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: TeamListRow.minHeight),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: RvmSpacing.sm),
+    final mine = m.author.toLowerCase() != 'student';
+    return Align(
+      alignment: mine
+          ? AlignmentDirectional.centerEnd
+          : AlignmentDirectional.centerStart,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 320),
+        margin: const EdgeInsets.only(bottom: RvmSpacing.sm),
+        padding: const EdgeInsets.symmetric(
+            horizontal: RvmSpacing.md, vertical: RvmSpacing.s3),
+        decoration: BoxDecoration(
+          color: mine ? p.inverse : p.surface,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(4),
+            topRight: const Radius.circular(16),
+            bottomLeft: const Radius.circular(16),
+            bottomRight: const Radius.circular(16),
+          ),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TeamFitText(m.author.toUpperCase(),
-                style: RvmType.caption.copyWith(color: p.textMuted)),
+            Text(m.body,
+                style: RvmType.bodySm
+                    .copyWith(color: mine ? p.onInverse : p.text)),
             const SizedBox(height: 2),
-            Text(m.body, style: RvmType.body.copyWith(color: p.text)),
-            const SizedBox(height: 2),
-            TeamFitText(stage2DateTime(m.createdAt),
-                style: RvmType.caption.copyWith(color: p.textMuted)),
+            Text('${m.author} · ${stage2DateTime(m.createdAt)}',
+                style: RvmType.caption
+                    .copyWith(color: mine ? p.shellMuted : p.textMuted)),
           ],
         ),
       ),

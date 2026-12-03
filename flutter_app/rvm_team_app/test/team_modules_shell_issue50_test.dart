@@ -12,9 +12,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rvm_team_app/bloc/connectivity_bloc.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
 import 'package:rvm_team_app/bloc/team_modules_bloc.dart';
 import 'package:rvm_team_app/data/repositories/ess_repository.dart';
+import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/domain/models.dart';
 import 'package:rvm_team_app/domain/team_modules.dart';
@@ -83,7 +85,7 @@ TeamAuthState _signedIn({bool attendance = false, AppRole? role}) =>
       status: TeamAuthStatus.authenticated,
       identity: StaffIdentity(
         userId: 'u-test',
-        role: attendance ? AppRole.unknown : (role ?? AppRole.admin),
+        role: attendance ? AppRole.unknown : (role ?? AppRole.salesExecutive),
         username: 'Test Admin',
         locationName: 'Test Branch',
         attendance: attendance,
@@ -477,8 +479,25 @@ void main() {
 
     Future<void> pumpShell(WidgetTester tester,
         {bool attendance = false, AppRole? role}) async {
-      when(() => auth.state)
-          .thenReturn(_signedIn(attendance: attendance, role: role));
+      when(() => auth.state).thenReturn(
+          _signedIn(attendance: attendance, role: role ?? AppRole.admin));
+      // Registered in the test body: the bloc's answer must run in the test's
+      // fake-async zone, as the app's own load does.
+      if (getIt.isRegistered<CrmModuleBloc>()) {
+        getIt.unregister<CrmModuleBloc>();
+      }
+      final crmBloc = CrmModuleBloc(
+        () async => const CrmModule(
+          enabled: true,
+          level: 'counsellor',
+          winbackVisible: false,
+          winbackCanManage: false,
+          tabs: ['leads'],
+          defaultTab: 'leads',
+        ),
+      );
+      addTearDown(crmBloc.close);
+      getIt.registerSingleton<CrmModuleBloc>(crmBloc);
       tester.view.physicalSize = const Size(1080, 6000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -555,11 +574,13 @@ void main() {
 
         expect(tester.takeException(), isNull);
         if (reply.key == 'open modules') {
-          // A plain admin keeps the server's open Tasks and CRM switches.
-          expect(looks(tester), isNot(today));
+          // Tasks is already there for every sign-in; the CRM needs a CRM
+          // role too (issue 1's table), never a server grant alone, so a plain
+          // admin's shell is unchanged.
+          expect(looks(tester), today);
           expect(find.text('Tasks'), findsWidgets);
-          expect(find.text('CRM'), findsWidgets);
-          expect(find.text('Sales CRM'), findsWidgets);
+          expect(find.text('CRM'), findsNothing);
+          expect(find.text('Sales CRM'), findsNothing);
         } else {
           expect(looks(tester), today);
         }

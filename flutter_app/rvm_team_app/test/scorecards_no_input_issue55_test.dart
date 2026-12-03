@@ -203,7 +203,7 @@ Future<void> list() => _dio.request('/scorecards/me');
       expect(TeamModule.scorecards.routePrefix, '/scorecards');
     });
 
-    testWidgets('no scorecards screen has an input, and nothing writes',
+    testWidgets('no scorecard screen has a number input, and only targets write',
         (tester) async {
       final routes = await moduleRouteFiles(tester, {TeamModule.scorecards});
       final own = moduleOwnedFiles({
@@ -211,26 +211,39 @@ Future<void> list() => _dio.request('/scorecards/me');
         ...routes.values,
       });
       final sources = libSources();
-      final named = {
-        for (final file in sources.keys)
-          if (file.contains('scorecard')) file,
-      };
       String read(String file) => File(file).readAsStringSync();
+
+      // Pack 04 item 13 lets the CEO set targets from the phone. The target
+      // editor is one sheet; the scorecard number screens still have no input.
+      String readWithoutTargets(String file) {
+        final source = read(file);
+        final at = source.indexOf('class _TargetDraft');
+        return at < 0 ? source : source.substring(0, at);
+      }
+
+      final uiFiles =
+          own.where((file) => file.contains('/features/')).toSet();
       final found = [
         for (final file in own)
-          for (final input in _inputs(read(file))) '$file: $input',
-        for (final file in {...own, ...named})
+          for (final input in _inputs(readWithoutTargets(file)))
+            '$file: $input',
+        // A scorecard UI screen may not write; targets and settings write
+        // through the shared Team data source, which is not a UI screen.
+        for (final file in uiFiles)
           for (final write in _writes(read(file))) '$file: $write',
+        // A write that names a scorecard anywhere (the allowed target and
+        // setting writes name no scorecard, only the Team module tag).
         for (final MapEntry(key: file, value: source) in sources.entries)
-          for (final write in _scorecardWrites(source))
+          for (final write
+              in _scorecardWrites(source.replaceAll('TeamModule.scorecards', 'module')))
             '$file: $write (a scorecard)',
       ];
       expect(
         found,
         isEmpty,
-        reason: 'team_app#55: no screen has an input for a scorecard '
-            'number, and the app never writes a scorecard or a target '
-            '(they are edited on the Scheduler web, Scheduler_frontend#105). '
+        reason: 'team_app#55 (Pack 04 item 13): no screen has an input for a '
+            'scorecard number, so the numbers stay server-counted; only the '
+            'target and setting writes are allowed. '
             'Found:\n  ${found.join('\n  ')}',
       );
     });

@@ -5,16 +5,20 @@ import 'package:go_router/go_router.dart';
 
 import '../auth/team_permissions.dart';
 import '../bloc/team_auth_bloc.dart';
+import '../date_parse.dart';
 import '../features/attendance/punch_screen.dart';
 import '../features/complaints/complaints_screens.dart';
 import '../features/desk/desk_screens.dart';
 import '../features/marks/marks_screen.dart';
 import '../features/moderation/moderation_screens.dart';
 import '../features/ops/ops_screens.dart';
+import '../features/placement/placement_company_screens.dart';
 import '../features/placement/placement_screens.dart';
+import '../features/placement/placement_shared.dart';
 import '../features/scorecards/scorecard_screens.dart';
 import '../features/security/security_screens.dart';
 import '../features/security/sensitive_gate.dart';
+import '../features/social/social_gate.dart';
 import '../features/social/social_screens.dart';
 import '../features/social/social_write_screens.dart';
 import '../features/tasks/tasks_screen.dart';
@@ -22,6 +26,9 @@ import '../features/crm/crm_add_lead_screen.dart';
 import '../features/crm/crm_call_screen.dart';
 import '../features/crm/crm_calendar_screen.dart';
 import '../features/crm/crm_disposition_screen.dart';
+import '../features/crm/crm_filters_screen.dart';
+import '../features/crm/crm_live_calls_screen.dart';
+import '../features/crm/crm_team_screen.dart';
 import '../features/crm/crm_home_screen.dart';
 import '../features/crm/crm_knowledge_base_screen.dart';
 import '../features/crm/crm_lead_screen.dart';
@@ -34,6 +41,7 @@ import '../features/crm/crm_skill_test_screens.dart';
 import '../features/crm/crm_training_screens.dart';
 import '../features/design_preview/metrics_preview_screen.dart';
 import '../domain/crm_models.dart';
+import '../domain/team_stage2_models.dart';
 import '../features/auth/forgot_password_screen.dart';
 import '../features/auth/login_screen.dart';
 import '../features/auth/splash_screen.dart';
@@ -69,12 +77,18 @@ import '../features/requests/requests_screen.dart';
 import '../features/wall/wall_moderation_screen.dart';
 import '../features/wall/wall_post_screen.dart';
 import '../features/shell/team_shell.dart';
+import '../features/work/batch_detail_screen.dart';
 import '../features/work/faculty_day_screen.dart';
 import '../features/work/faculty_indicators_screen.dart';
+import '../features/work/faculty_ticket_screen.dart';
+import '../features/work/faculty_tickets_screen.dart';
 import '../features/work/interviews_screen.dart';
 import '../features/work/mark_attendance_screen.dart';
 import '../features/work/online_attendance_screen.dart';
 import '../features/work/my_batches_screen.dart';
+import '../features/work/raise_ticket_screen.dart';
+import '../features/work/shoot_detail_screen.dart';
+import '../features/work/faculty_week_screen.dart';
 import '../widgets/secure_scope.dart';
 import 'module_routes.dart';
 import 'sensitive_routes.dart';
@@ -153,15 +167,24 @@ GoRouter createRouter(TeamAuthBloc authBloc,
         case TeamAuthStatus.unauthenticated:
           return authOnly.contains(loc) ? null : '/login';
         case TeamAuthStatus.authenticated:
-          if (authBloc.state.identity?.attendance == true &&
-              attendanceBlockedLocation(loc)) {
+          final identity = authBloc.state.identity;
+          final role = identity?.role ?? AppRole.unknown;
+          if (identity?.attendance == true && attendanceBlockedLocation(loc)) {
             return '/home';
           }
-          if (roleBlockedLocation(
-              loc, authBloc.state.identity?.role ?? AppRole.unknown)) {
+          if (roleBlockedLocation(loc, role)) {
             return '/home';
           }
-          if (moduleBlockedLocation(loc, modules())) {
+          // The same role table the tabs and Home cards read, not the
+          // Scheduler's list alone: a server grant cannot open a module the
+          // CEO's table does not give this role.
+          if (moduleBlockedLocation(
+              loc,
+              accessibleTeamModules(
+                role: role,
+                attendance: identity?.attendance == true,
+                granted: modules(),
+              ))) {
             onModuleBlocked?.call(state.uri.toString());
             return '/home';
           }
@@ -202,14 +225,43 @@ GoRouter createRouter(TeamAuthBloc authBloc,
           builder: (_, state) => _screen(state, const AbsentStreaksScreen(),
               roster: secureRoster)),
       GoRoute(
-          path: '/fees',
+          path: '/ops/joining',
           builder: (_, state) =>
-              _screen(state, const FeesListScreen(), roster: secureRoster)),
+              _screen(state, const OpsJoiningScreen(), roster: secureRoster)),
+      GoRoute(
+          path: '/ops/batch/:id',
+          builder: (_, state) => _screen(
+              state,
+              BatchAllotScreen(
+                  admissionId: state.pathParameters['id'] ?? '',
+                  studentName: state.extra is FeeFollowup
+                      ? (state.extra as FeeFollowup).studentName
+                      : null),
+              roster: secureRoster)),
+      GoRoute(
+          path: '/ops/dropout',
+          builder: (_, state) =>
+              _screen(state, const OpsDropoutScreen(), roster: secureRoster)),
+      GoRoute(
+          path: '/ops/fees-report',
+          builder: (_, state) =>
+              _screen(state, const FeesReportScreen(), roster: secureRoster)),
+      GoRoute(
+          path: '/fees',
+          builder: (_, state) => _screen(
+              state,
+              FeesListScreen(
+                  initialTab: state.uri.queryParameters['tab'] ?? 'today'),
+              roster: secureRoster)),
       GoRoute(
         path: '/fees/:id',
         builder: (_, state) => _screen(
           state,
-          FeeDetailScreen(admissionId: state.pathParameters['id'] ?? ''),
+          FeeDetailScreen(
+            admissionId: state.pathParameters['id'] ?? '',
+            initial:
+                state.extra is FeeFollowup ? state.extra as FeeFollowup : null,
+          ),
           roster: secureRoster,
         ),
       ),
@@ -239,15 +291,24 @@ GoRouter createRouter(TeamAuthBloc authBloc,
               _screen(state, const SocialHomeScreen(), roster: secureRoster)),
       GoRoute(
           path: '/social/new',
-          builder: (_, state) => _screen(state, const SocialCardFormScreen(),
+          builder: (_, state) => _screen(
+              state,
+              const SocialMarketingGate(
+                  title: 'New card', child: SocialCardFormScreen()),
               roster: secureRoster)),
       GoRoute(
           path: '/social/shoot/new',
-          builder: (_, state) =>
-              _screen(state, const ShootBookingScreen(), roster: secureRoster)),
+          builder: (_, state) => _screen(
+              state,
+              const SocialMarketingGate(
+                  title: 'Book a shoot', child: ShootBookingScreen()),
+              roster: secureRoster)),
       GoRoute(
           path: '/social/accounts',
-          builder: (_, state) => _screen(state, const SocialAccountsScreen(),
+          builder: (_, state) => _screen(
+              state,
+              const SocialMarketingGate(
+                  title: 'Social accounts', child: SocialAccountsScreen()),
               roster: secureRoster)),
       GoRoute(
           path: '/social/board',
@@ -255,7 +316,31 @@ GoRouter createRouter(TeamAuthBloc authBloc,
               _screen(state, const SocialBoardScreen(), roster: secureRoster)),
       GoRoute(
           path: '/social/calendar',
-          builder: (_, state) => _screen(state, const SocialCalendarScreen(),
+          builder: (_, state) => _screen(
+              state,
+              const SocialMarketingGate(
+                  title: 'Calendar', child: SocialCalendarScreen()),
+              roster: secureRoster)),
+      GoRoute(
+          path: '/social/kitty',
+          builder: (_, state) => _screen(
+              state,
+              const SocialMarketingGate(
+                  title: 'The kitty', child: SocialKittyScreen()),
+              roster: secureRoster)),
+      GoRoute(
+          path: '/social/stuck',
+          builder: (_, state) => _screen(
+              state,
+              const SocialMarketingGate(
+                  title: 'Pending since long', child: SocialStuckScreen()),
+              roster: secureRoster)),
+      GoRoute(
+          path: '/social/shoots',
+          builder: (_, state) => _screen(
+              state,
+              const SocialMarketingGate(
+                  title: 'Shoots', child: SocialShootsScreen()),
               roster: secureRoster)),
       GoRoute(
         path: '/social/card/:id',
@@ -290,6 +375,66 @@ GoRouter createRouter(TeamAuthBloc authBloc,
           builder: (_, state) => _screen(state, const PlacementHomeScreen(),
               roster: secureRoster)),
       GoRoute(
+        path: '/placement/followups',
+        builder: (_, state) => _screen(
+          state,
+          PlacementFollowupsScreen(
+            initialBucket: state.uri.queryParameters['bucket'] ?? 'overdue',
+            openSearch: state.uri.queryParameters['search'] == '1',
+          ),
+          roster: secureRoster,
+        ),
+      ),
+      GoRoute(
+        path: '/placement/company/:id',
+        builder: (_, state) => _screen(
+          state,
+          PlacementCompanyScreen(
+            id: state.pathParameters['id'] ?? '',
+            initial: state.extra is PlacementFollowup
+                ? state.extra as PlacementFollowup
+                : null,
+          ),
+          roster: secureRoster,
+        ),
+      ),
+      GoRoute(
+        path: '/placement/call/:id',
+        builder: (_, state) => _screen(
+          state,
+          PlacementCallScreen(
+            id: state.pathParameters['id'] ?? '',
+            args: state.extra is PlacementCallArgs
+                ? state.extra as PlacementCallArgs
+                : null,
+          ),
+          roster: secureRoster,
+        ),
+      ),
+      GoRoute(
+        path: '/placement/result/:id',
+        builder: (_, state) => _screen(
+          state,
+          PlacementResultScreen(
+            id: state.pathParameters['id'] ?? '',
+            args: state.extra is PlacementCallArgs
+                ? state.extra as PlacementCallArgs
+                : null,
+          ),
+          roster: secureRoster,
+        ),
+      ),
+      GoRoute(
+        path: '/placement/proofs',
+        builder: (_, state) => _screen(
+          state,
+          PlacementProofsScreen(
+            initialBucket: state.uri.queryParameters['bucket'] ?? 'due',
+          ),
+          roster: secureRoster,
+        ),
+      ),
+      GoRoute(
         path: '/placement/verify/:id',
         builder: (_, state) => _screen(
           state,
@@ -298,9 +443,31 @@ GoRouter createRouter(TeamAuthBloc authBloc,
         ),
       ),
       GoRoute(
+        path: '/placement/verify/:id/call/:kind',
+        builder: (_, state) => _screen(
+          state,
+          PlacementVerifyCallScreen(
+            id: state.pathParameters['id'] ?? '',
+            kind: state.pathParameters['kind'] ?? 'student',
+            args: state.extra is PlacementVerifyCallArgs
+                ? state.extra as PlacementVerifyCallArgs
+                : null,
+          ),
+          roster: secureRoster,
+        ),
+      ),
+      GoRoute(
+        path: '/placement/hop',
+        builder: (_, state) => _screen(state, const PlacementHopHomeScreen(),
+            roster: secureRoster),
+      ),
+      GoRoute(
           path: '/complaints',
-          builder: (_, state) =>
-              _screen(state, const ComplaintsScreen(), roster: secureRoster)),
+          builder: (_, state) => _screen(
+              state,
+              ComplaintsScreen(
+                  initialFilter: state.uri.queryParameters['filter'] ?? 'open'),
+              roster: secureRoster)),
       GoRoute(
         path: '/complaints/:id',
         builder: (_, state) => _screen(
@@ -320,8 +487,8 @@ GoRouter createRouter(TeamAuthBloc authBloc,
               _screen(state, const CrmHomeScreen(), roster: secureRoster)),
       GoRoute(
           path: '/crm/knowledge-base',
-          builder: (_, state) => _screen(
-              state, const CrmKnowledgeBaseScreen(), roster: secureRoster)),
+          builder: (_, state) => _screen(state, const CrmKnowledgeBaseScreen(),
+              roster: secureRoster)),
       GoRoute(
         path: '/crm/leads',
         builder: (_, state) => _screen(
@@ -332,6 +499,19 @@ GoRouter createRouter(TeamAuthBloc authBloc,
           roster: secureRoster,
         ),
       ),
+      GoRoute(
+          path: '/crm/filters',
+          builder: (_, state) =>
+              _screen(state, const CrmFiltersScreen(), roster: secureRoster)),
+      GoRoute(
+          path: '/crm/live-calls',
+          builder: (_, state) => _screen(
+              state, const CrmLiveCallsScreen(),
+              roster: secureRoster)),
+      GoRoute(
+          path: '/crm/team',
+          builder: (_, state) =>
+              _screen(state, const CrmTeamScreen(), roster: secureRoster)),
       GoRoute(
           path: '/crm/calendar',
           builder: (_, state) =>
@@ -394,15 +574,14 @@ GoRouter createRouter(TeamAuthBloc authBloc,
         path: '/crm/performance/people/:id',
         builder: (_, state) => _screen(
           state,
-          CrmPerfPersonScreen(
-              employeeId: state.pathParameters['id'] ?? ''),
+          CrmPerfPersonScreen(employeeId: state.pathParameters['id'] ?? ''),
           roster: secureRoster,
         ),
       ),
       GoRoute(
           path: '/crm/performance/one-on-ones',
-          builder: (_, state) => _screen(
-              state, const CrmOneOnOneWeekScreen(), roster: secureRoster)),
+          builder: (_, state) => _screen(state, const CrmOneOnOneWeekScreen(),
+              roster: secureRoster)),
       GoRoute(
         path: '/crm/performance/one-on-ones/:id',
         builder: (_, state) => _screen(
@@ -414,16 +593,17 @@ GoRouter createRouter(TeamAuthBloc authBloc,
       ),
       GoRoute(
           path: '/crm/performance/training/matrix',
-          builder: (_, state) => _screen(
-              state, const CrmTrainingMatrixScreen(), roster: secureRoster)),
+          builder: (_, state) => _screen(state, const CrmTrainingMatrixScreen(),
+              roster: secureRoster)),
       GoRoute(
           path: '/crm/performance/training/sessions',
           builder: (_, state) => _screen(
-              state, const CrmTrainingSessionsScreen(), roster: secureRoster)),
+              state, const CrmTrainingSessionsScreen(),
+              roster: secureRoster)),
       GoRoute(
           path: '/crm/training',
-          builder: (_, state) =>
-              _screen(state, const CrmMyScheduleScreen(), roster: secureRoster)),
+          builder: (_, state) => _screen(state, const CrmMyScheduleScreen(),
+              roster: secureRoster)),
       GoRoute(
           path: '/crm/skill-tests',
           builder: (_, state) => _screen(state, const CrmSkillTestsScreen(),
@@ -442,6 +622,36 @@ GoRouter createRouter(TeamAuthBloc authBloc,
       GoRoute(
           path: '/work/indicators',
           builder: (_, __) => const FacultyIndicatorsScreen()),
+      GoRoute(
+          path: '/work/week', builder: (_, __) => const FacultyWeekScreen()),
+      GoRoute(
+          path: '/work/tickets',
+          builder: (_, __) => const FacultyTicketsScreen()),
+      GoRoute(
+        path: '/work/ticket/:id',
+        builder: (_, state) =>
+            FacultyTicketScreen(ticketId: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+          path: '/work/raise-ticket',
+          builder: (_, __) => const RaiseTicketScreen()),
+      GoRoute(
+        path: '/work/shoot/:id',
+        builder: (_, state) =>
+            ShootDetailScreen(shootId: state.pathParameters['id'] ?? ''),
+      ),
+      GoRoute(
+        path: '/work/batch/:id',
+        builder: (_, state) => BatchDetailScreen(
+          batchId: state.pathParameters['id'] ?? '',
+          batchName: state.extra is String ? state.extra as String : null,
+          initialTab: state.uri.queryParameters['tab'] == 'log'
+              ? 2
+              : state.uri.queryParameters['tab'] == 'tests'
+                  ? 1
+                  : 0,
+        ),
+      ),
       GoRoute(path: '/work/hod', builder: (_, __) => const HodScreen()),
       GoRoute(
           path: '/work/interviews',
@@ -474,6 +684,7 @@ GoRouter createRouter(TeamAuthBloc authBloc,
           MarkAttendanceScreen(
             batchId: state.pathParameters['id']!,
             batchName: state.extra is String ? state.extra as String : null,
+            date: tryParseCalendarDay(state.uri.queryParameters['date']),
           ),
           roster: secureRoster,
         ),

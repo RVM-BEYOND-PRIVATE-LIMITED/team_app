@@ -44,7 +44,11 @@ import 'support/on_shell.dart';
 
 class _MockCrmRepository extends Mock implements CrmRepository {}
 
-CrmHome _home({CrmOpenCall? openCall, bool onBreak = false, int missed = 3}) =>
+CrmHome _home(
+        {CrmOpenCall? openCall,
+        bool onBreak = false,
+        int missed = 3,
+        List<CrmLeadSummary> queue = const []}) =>
     CrmHome(
       followupsDueToday: 14,
       missed: missed,
@@ -52,6 +56,7 @@ CrmHome _home({CrmOpenCall? openCall, bool onBreak = false, int missed = 3}) =>
       openCall: openCall,
       onBreak: onBreak,
       autoDial: false,
+      queue: queue,
     );
 
 /// The lead the dialer hands out next.
@@ -202,19 +207,24 @@ void main() {
               of: block,
               matching: find.widgetWithText(TeamFadeButton, 'Start calling')),
           findsOneWidget);
-      // The design's "On shift" has no data on the CRM home.
-      expect(find.text('On shift'), findsNothing);
-      // The list card, the break, the note, in the kit's order.
+      // The pack's shift pill is real: a home that loaded is on shift, and
+      // the break is the one shift state the home sends.
+      expect(
+          find.descendant(
+              of: find.byType(AppBar), matching: find.text('On shift')),
+          findsOneWidget);
+      // The list card, and the break inside the summary block, in the pack's
+      // order.
       final order = [
+        'Take a break',
         'Auto-dial',
         'Add a lead',
         'Follow-up calendar',
-        'My Leads',
-        'Go on break',
+        'My leads',
       ].map((t) => tester.getTopLeft(find.text(t)).dy).toList();
       expect(order, [...order]..sort());
       expect(find.textContaining('Numbers stay masked'), findsOneWidget);
-      expect(find.widgetWithText(TeamOutlineButton, 'Go on break'),
+      expect(find.widgetWithText(TeamOutlineButton, 'Take a break'),
           findsOneWidget);
     });
   }
@@ -310,10 +320,35 @@ void main() {
     expect(find.text('dispose 501'), findsOneWidget);
   });
 
+  testWidgets('the queue call button finishes the open call, not another',
+      (tester) async {
+    when(() => crm.homeSafe()).thenAnswer((_) async => (
+          data: _home(
+              openCall: const CrmOpenCall(
+                  callId: 9001,
+                  leadId: 501,
+                  leadName: 'Test Lead',
+                  startedAt: null),
+              queue: [_nextLead.summary]),
+          failure: null,
+        ));
+    final router = await pump(tester);
+    // The open form opens by itself once; go back to the CRM home.
+    expect(find.text('dispose 501'), findsOneWidget);
+    router.pop();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(CrmCallCircleButton).last);
+    await tester.pumpAndSettle();
+    // It goes to the call already open, never starts a second.
+    expect(find.text('dispose 501'), findsOneWidget);
+    verifyNever(() => crm.startCall(any(), origin: any(named: 'origin')));
+  });
+
   testWidgets('the break: its label follows it; Auto-dial switches',
       (tester) async {
     await pump(tester);
-    await tester.tap(find.text('Go on break'));
+    await tester.tap(find.text('Take a break'));
     await tester.pumpAndSettle();
     verify(() => crm.setBreak(true)).called(1);
     expect(find.text('End break'), findsOneWidget);
@@ -468,8 +503,11 @@ void main() {
       await pump(tester, dark: dark);
       final missed = find.descendant(
           of: find.byType(TeamSummaryBlock), matching: find.text('0'));
-      expect(missed, findsOneWidget);
-      expect(drawnColor(tester, missed), p.onShell);
+      // Missed and New leads are both 0 in this fixture.
+      expect(missed, findsNWidgets(2));
+      for (final zero in missed.evaluate()) {
+        expect((zero.widget as Text).style?.color, p.onShell);
+      }
       expect(drawnColor(tester, find.text('14')), p.onShell);
     });
   }

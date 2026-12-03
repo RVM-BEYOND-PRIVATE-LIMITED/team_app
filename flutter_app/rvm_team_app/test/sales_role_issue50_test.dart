@@ -9,10 +9,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rvm_team_app/bloc/connectivity_bloc.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
 import 'package:rvm_team_app/bloc/team_modules_bloc.dart';
 import 'package:rvm_team_app/data/repositories/auth_repository.dart';
 import 'package:rvm_team_app/data/repositories/ess_repository.dart';
+import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/domain/models.dart';
 import 'package:rvm_team_app/domain/team_modules.dart';
@@ -143,6 +145,26 @@ void main() {
     modules.add(const TeamModulesLoadRequested());
     await modules.stream
         .firstWhere((state) => state.status == TeamModulesStatus.ready);
+    // /crm/module's answer: the CRM entries are strict (hidden until it
+    // arrives) and the role rule still decides who sees them.
+    if (getIt.isRegistered<CrmModuleBloc>()) {
+      getIt.unregister<CrmModuleBloc>();
+    }
+    final crmBloc = CrmModuleBloc(
+      () async => CrmModule(
+        enabled: crmOpen,
+        level: crmOpen ? 'counsellor' : null,
+        winbackVisible: false,
+        winbackCanManage: false,
+        tabs: const [],
+        defaultTab: null,
+      ),
+    );
+    addTearDown(crmBloc.close);
+    getIt.registerSingleton<CrmModuleBloc>(crmBloc);
+    crmBloc.add(const CrmModuleLoadRequested());
+    await crmBloc.stream
+        .firstWhere((state) => state.status == CrmModuleStatus.ready);
     tester.view.physicalSize = const Size(1080, 6000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);

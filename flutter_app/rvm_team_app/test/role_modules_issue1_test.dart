@@ -1,6 +1,9 @@
 import 'package:domain/domain.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_team_app/auth/team_permissions.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
+import 'package:rvm_team_app/domain/crm_models.dart';
+import 'package:rvm_team_app/injection.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/features/shell/tab_registry.dart';
 import 'package:rvm_team_app/features/shell/tile_registry.dart';
@@ -27,14 +30,13 @@ const _caps = EssCapabilities(
   integrityRequired: false,
 );
 
-const _everyoneButModeration = {
+const _everyoneButModerationAndSocial = {
   TeamModule.fees,
   TeamModule.ops,
   TeamModule.desk,
   TeamModule.placement,
   TeamModule.scorecards,
   TeamModule.tasks,
-  TeamModule.social,
   TeamModule.complaints,
 };
 
@@ -66,6 +68,29 @@ List<String> workTilesFor(AppRole role,
     ];
 
 void main() {
+  setUp(() async {
+    await getIt.reset();
+    // /crm/module's answer, so the CRM tile is not hidden by its strict
+    // pre-answer state; the role rule still decides which roles keep it.
+    final bloc = CrmModuleBloc(
+      () async => const CrmModule(
+        enabled: true,
+        level: 'team_leader',
+        winbackVisible: false,
+        winbackCanManage: false,
+        tabs: ['leads'],
+        defaultTab: 'leads',
+      ),
+    );
+    addTearDown(bloc.close);
+    getIt.registerSingleton<CrmModuleBloc>(bloc);
+    bloc.add(const CrmModuleLoadRequested());
+    await bloc.stream
+        .firstWhere((state) => state.status == CrmModuleStatus.ready);
+  });
+
+  tearDown(() => getIt.reset());
+
   group('each row of the issue 1 table', () {
     test('Admin Manager and Head of Operations', () {
       for (final role in [AppRole.adminManager, AppRole.hoo]) {
@@ -83,7 +108,8 @@ void main() {
     });
 
     test('Sales executive', () {
-      // The CRM is the server's switch (#161), not the role table.
+      // The CRM needs the server's switch and a CRM role (issue 1: sales
+      // executive, CEO and Super Admin).
       expect(modulesFor(AppRole.salesExecutive), {TeamModule.tasks});
       expect(workTilesFor(AppRole.salesExecutive), ['tasks']);
       expect(modulesFor(AppRole.salesExecutive, granted: {TeamModule.crm}),
@@ -115,6 +141,14 @@ void main() {
     });
 
     test('Marketing and editors, including attendance-only logins', () {
+      // `content_team` is the social media login (RVM App Plan 7.2).
+      expect(modulesFor(AppRole.contentTeam),
+          {TeamModule.social, TeamModule.tasks});
+      expect(workTilesFor(AppRole.contentTeam), ['tasks', 'social']);
+      final contentTabs = teamTabsFor(
+          TeamViewer(role: AppRole.contentTeam, caps: _caps));
+      expect([for (final tab in contentTabs) tab.id],
+          ['home', 'tasks', 'social', 'wall', 'team', 'me']);
       expect(modulesFor(AppRole.unknown, attendance: true),
           {TeamModule.social, TeamModule.tasks});
       final tabs = teamTabsFor(
@@ -130,12 +164,11 @@ void main() {
           ['tasks', 'complaints', 'moderation']);
     });
 
-    test('CEO and Super Admin get everything except Moderation', () {
+    test('CEO and Super Admin get everything except Moderation and Social', () {
       for (final role in [AppRole.ceo, AppRole.superAdmin]) {
-        expect(modulesFor(role), _everyoneButModeration);
+        expect(modulesFor(role), _everyoneButModerationAndSocial);
         expect(workTilesFor(role), [
           'tasks',
-          'social',
           'ops',
           'fees',
           'scorecards',
@@ -144,13 +177,17 @@ void main() {
           'complaints',
         ]);
         expect(modulesFor(role, granted: {TeamModule.crm}),
-            {..._everyoneButModeration, TeamModule.crm});
+            {..._everyoneButModerationAndSocial, TeamModule.crm});
+        // Social is the content team's, never a super user's, even when a
+        // stale feature grant names them (RVM App Plan 6.1 and 7.2).
+        expect(modulesFor(role, granted: {TeamModule.social}),
+            _everyoneButModerationAndSocial);
       }
     });
 
     test('a CEO appointed a moderator gets Moderation too', () {
       expect(modulesFor(AppRole.ceo, granted: {TeamModule.moderation}),
-          {..._everyoneButModeration, TeamModule.moderation});
+          {..._everyoneButModerationAndSocial, TeamModule.moderation});
     });
   });
 
@@ -184,31 +221,48 @@ void main() {
       // The CEO sets tasks; the Scheduler refuses to assign one to the CEO
       // (`TASK_ASSIGNEE_ROLES`), so there is no Inbox to show.
       expect(tabsFor(AppRole.ceo),
-          ['home', 'tasks', 'social', 'wall', 'team', 'me']);
+          ['home', 'tasks', 'wall', 'team', 'me']);
       expect(tabsFor(AppRole.ceo, granted: {TeamModule.crm}),
-          ['home', 'crm', 'tasks', 'social', 'wall', 'team', 'me']);
+          ['home', 'crm', 'tasks', 'wall', 'team', 'me']);
+      // The social media login gets the Social tab.
+      expect(tabsFor(AppRole.contentTeam),
+          ['home', 'tasks', 'social', 'wall', 'team', 'me']);
     });
 
-    test('a role the table does not name keeps its server switches', () {
+    test('a role the table does not name keeps its team-scope modules, never CRM', () {
       final viewer = TeamViewer(
           role: AppRole.faculty,
           caps: _caps,
-          modules: {TeamModule.tasks, TeamModule.crm});
+          modules: {TeamModule.tasks, TeamModule.crm, TeamModule.social});
       expect([for (final tab in teamTabsFor(viewer)) tab.id],
-          ['home', 'crm', 'inbox', 'tasks', 'wall', 'team', 'me']);
-      expect(viewer.canUseModule(TeamModule.crm), isTrue);
+          ['home', 'inbox', 'tasks', 'social', 'wall', 'team', 'me']);
+      expect(viewer.canUseModule(TeamModule.crm), isFalse);
+      expect(viewer.canUseModule(TeamModule.social), isTrue);
     });
 
-    test('CRM follows the server switch for every role, never a bare role', () {
-      // #161: the server's module switch (and /crm/module) decide, so a Team
-      // Lead, Branch Manager or Sales Head whose AppRole is not salesExecutive
-      // still gets the CRM when the Scheduler lists it.
-      for (final role in AppRole.values) {
+    test('CRM needs the server switch AND a CRM role', () {
+      // The Scheduler's config/teamModules.js names sales_executive, CEO and
+      // Super Admin. A server grant alone never opens the CRM for another
+      // role, however the grant got there (a stale scope row, say).
+      for (final role in [
+        AppRole.salesExecutive,
+        AppRole.ceo,
+        AppRole.superAdmin,
+      ]) {
         expect(modulesFor(role, granted: {TeamModule.crm}),
             contains(TeamModule.crm),
-            reason: '$role gets the CRM from the server switch');
+            reason: '$role gets the CRM with the server switch');
         expect(modulesFor(role), isNot(contains(TeamModule.crm)),
             reason: '$role has no CRM without the server switch');
+      }
+      for (final role in AppRole.values.where((role) => ![
+            AppRole.salesExecutive,
+            AppRole.ceo,
+            AppRole.superAdmin,
+          ].contains(role))) {
+        expect(modulesFor(role, granted: {TeamModule.crm}),
+            isNot(contains(TeamModule.crm)),
+            reason: '$role never gets the CRM from the server alone');
       }
       // An attendance-only punch token never gets it, even if a switch says
       // so: the Scheduler refuses it on every CRM route.
@@ -297,6 +351,38 @@ void main() {
       expect(canSeeBranchScorecards(AppRole.ceo), isTrue);
       expect(canSeeCeoScorecard(AppRole.ceo), isTrue);
       expect(canSeeTargets(AppRole.ceo), isTrue);
+    });
+
+    test('the CRM routes refuse every role but sales, the CEO and Super Admin',
+        () {
+      for (final role in [
+        AppRole.salesExecutive,
+        AppRole.ceo,
+        AppRole.superAdmin,
+      ]) {
+        expect(roleBlockedLocation('/crm', role), isFalse, reason: '$role');
+        expect(roleBlockedLocation('/crm/leads/7', role), isFalse,
+            reason: '$role');
+      }
+      for (final role in [
+        AppRole.faculty,
+        AppRole.admin,
+        AppRole.adminManager,
+        AppRole.hoo,
+        AppRole.hr,
+        AppRole.hrExecutive,
+        AppRole.hod,
+        AppRole.accountsAdmin,
+        AppRole.hodPlacement,
+        AppRole.placementHead,
+        AppRole.placementExecutive,
+        AppRole.adminExecutive,
+        AppRole.unknown,
+      ]) {
+        expect(roleBlockedLocation('/crm', role), isTrue, reason: '$role');
+        expect(roleBlockedLocation('/crm/leads/7', role), isTrue,
+            reason: '$role');
+      }
     });
 
     test('the scorecard routes refuse the roles the plan leaves out', () {

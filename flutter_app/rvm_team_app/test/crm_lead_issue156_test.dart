@@ -139,6 +139,37 @@ void main() {
     await bloc.stream.firstWhere((state) => state.status == CrmModuleStatus.ready);
   }
 
+  /// Registers a default CRM caller (a Team Leader) for the tests that do not
+  /// name one. Strict UI: before `/crm/me` the transfer and edit controls stay
+  /// hidden, so a test that expects them must provide the caller.
+  Future<void> ensureCrmUser() async {
+    if (getIt.isRegistered<CrmModuleBloc>()) return;
+    final bloc = CrmModuleBloc(
+      () async => const CrmModule(
+        enabled: true,
+        level: 'team_leader',
+        winbackVisible: false,
+        winbackCanManage: false,
+        tabs: ['leads'],
+        defaultTab: 'leads',
+      ),
+      loadMe: () async => const CrmMe(
+        userId: 'me-1',
+        name: 'Caller',
+        level: 'team_leader',
+        capabilities: {'self_transfer', 'reallot'},
+        allCampaigns: false,
+        onBreak: false,
+        openCallId: null,
+      ),
+    );
+    addTearDown(bloc.close);
+    getIt.registerSingleton<CrmModuleBloc>(bloc);
+    bloc.add(const CrmModuleLoadRequested());
+    await bloc.stream
+        .firstWhere((state) => state.status == CrmModuleStatus.ready);
+  }
+
   Future<void> pump(
     WidgetTester tester, {
     bool dark = false,
@@ -147,6 +178,7 @@ void main() {
     double keyboard = 0,
     bool settle = true,
   }) async {
+    await ensureCrmUser();
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     tester.view.viewInsets = FakeViewPadding(bottom: keyboard);

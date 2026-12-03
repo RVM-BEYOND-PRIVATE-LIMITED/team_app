@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../bloc/team_auth_bloc.dart';
 import '../../domain/team_stage2_models.dart';
 import '../../widgets/states.dart';
+import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
 import '../stage2/stage2_shared.dart';
 
@@ -174,12 +175,15 @@ class _WaitPanel extends StatelessWidget {
 /// HR and Super Admin: the phones waiting for approval (#52 item 5).
 ///
 /// team.phone_approvals as a template pass (kit team.phone_approvals): the
-/// dark app bar, then each phone as a kit card with its name, its real
-/// status as a pill (pending is the yellow outline, approved the yellow
-/// fill, refused the crimson), and Refuse (the outline) beside Approve.
-/// Approve is the dark pill, not a fade: several phones can be waiting and
-/// the fade is the screen's one main action (build plan rule 1, as the
-/// approval cards do). The refusal dialog is not in the kit: "needs design".
+/// dark app bar (with Refresh for the waiting queue), then each phone as a
+/// kit card with the employee's name and code, the request's real details
+/// (the phone label, where it was asked from, when, and whether approving
+/// binds it now or at its first punch), its real status as a pill (pending
+/// is the yellow outline, approved the yellow fill, refused the crimson),
+/// and Refuse (the outline) beside Approve. Approve is the dark pill, not a
+/// fade: several phones can be waiting and the fade is the screen's one main
+/// action (build plan rule 1, as the approval cards do). The refusal dialog
+/// is not in the kit: "needs design".
 class PhoneApprovalsScreen extends StatefulWidget {
   const PhoneApprovalsScreen({super.key});
   @override
@@ -187,7 +191,7 @@ class PhoneApprovalsScreen extends StatefulWidget {
 }
 
 class _PhoneApprovalsScreenState extends State<PhoneApprovalsScreen> {
-  Future<List<Map<String, dynamic>>>? _future;
+  Future<List<TeamDeviceRequest>>? _future;
 
   @override
   void initState() {
@@ -203,7 +207,14 @@ class _PhoneApprovalsScreenState extends State<PhoneApprovalsScreen> {
   Widget build(BuildContext context) {
     return TeamScaffold(
       title: 'Phones waiting',
-      body: FutureBuilder<List<Map<String, dynamic>>>(
+      actions: [
+        TeamHeaderAction(
+          icon: Icons.refresh_rounded,
+          tooltip: 'Refresh',
+          onPressed: _load,
+        ),
+      ],
+      body: FutureBuilder<List<TeamDeviceRequest>>(
         future: _future,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
@@ -214,7 +225,7 @@ class _PhoneApprovalsScreenState extends State<PhoneApprovalsScreen> {
                 snapshot.error is Failure ? snapshot.error as Failure : null,
                 onRetry: _load);
           }
-          final rows = snapshot.data ?? const [];
+          final rows = snapshot.data ?? const <TeamDeviceRequest>[];
           if (rows.isEmpty) {
             return stage2Empty('No phone is waiting for approval.');
           }
@@ -223,7 +234,7 @@ class _PhoneApprovalsScreenState extends State<PhoneApprovalsScreen> {
             itemCount: rows.length,
             separatorBuilder: (_, __) => const SizedBox(height: RvmSpacing.s3),
             itemBuilder: (_, i) => _PhoneCard(
-              row: rows[i],
+              request: rows[i],
               onApprove: () => _decide(rows[i], approve: true),
               onRefuse: () => _decide(rows[i], approve: false),
             ),
@@ -233,9 +244,9 @@ class _PhoneApprovalsScreenState extends State<PhoneApprovalsScreen> {
     );
   }
 
-  Future<void> _decide(Map<String, dynamic> row, {required bool approve}) async {
-    final id = row['id']?.toString();
-    if (id == null) return;
+  Future<void> _decide(TeamDeviceRequest request,
+      {required bool approve}) async {
+    final id = request.id;
     String? note;
     if (!approve) {
       note = await _reason(context);
@@ -269,40 +280,64 @@ class _PhoneApprovalsScreenState extends State<PhoneApprovalsScreen> {
   }
 }
 
-/// One phone waiting for HR. The real name, status and the two decisions.
+/// One phone waiting for HR: who asked, from where, when, which phone the
+/// Scheduler sees, and whether approving binds it now or at its first punch.
 class _PhoneCard extends StatelessWidget {
   const _PhoneCard({
-    required this.row,
+    required this.request,
     required this.onApprove,
     required this.onRefuse,
   });
 
-  final Map<String, dynamic> row;
+  final TeamDeviceRequest request;
   final VoidCallback onApprove;
   final VoidCallback onRefuse;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final name = row['employee_name'] ?? row['full_name'] ?? 'Employee';
-    final status = row['status']?.toString() ?? 'pending';
-    final pending = status.trim().toLowerCase() == 'pending';
+    final pending = request.isPending;
+    final code = request.employeeCode;
+    final phone = request.phone;
+    final source = request.sourceLabel;
+    final binds = request.bindsLabel;
+    final asked = request.requestedAt;
     return TeamCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(name.toString(),
+          TeamFitText(request.employeeName,
               style: RvmType.body
                   .copyWith(fontWeight: FontWeight.w700, color: p.text)),
-          const SizedBox(height: RvmSpacing.xs),
+          if (code != null) ...[
+            const SizedBox(height: 2),
+            Text(code, style: RvmType.bodySm.copyWith(color: p.textMuted)),
+          ],
+          const SizedBox(height: RvmSpacing.sm),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: TeamPill(
-              label: status,
-              tone: _statusTone(status),
+              label: request.statusLabel,
+              tone: _statusTone(request.status),
               dense: true,
             ),
           ),
+          const SizedBox(height: RvmSpacing.s3),
+          _PhoneDetail(
+            icon: Icons.phone_android,
+            text: (phone == null || phone.trim().isEmpty)
+                ? 'A new phone'
+                : phone.trim(),
+          ),
+          if (source != null)
+            _PhoneDetail(icon: Icons.login_rounded, text: source),
+          if (asked != null)
+            _PhoneDetail(
+                icon: Icons.schedule, text: 'Asked ${stage2DateTime(asked)}'),
+          if (binds != null)
+            _PhoneDetail(icon: Icons.lock_outline_rounded, text: binds),
+          if (request.note != null && request.note!.trim().isNotEmpty)
+            _PhoneDetail(icon: Icons.notes_rounded, text: request.note!.trim()),
           const SizedBox(height: RvmSpacing.s3),
           TeamButtonPair(
             labels: const [
@@ -338,11 +373,39 @@ class _PhoneCard extends StatelessWidget {
   /// refused is bad (crimson), pending waits (the yellow outline).
   static TeamPillTone _statusTone(String status) =>
       switch (status.trim().toLowerCase()) {
-        'approved' || 'accepted' => TeamPillTone.success,
+        'approved' || 'accepted' || 'used' => TeamPillTone.success,
         'rejected' || 'refused' || 'denied' => TeamPillTone.danger,
         'pending' => TeamPillTone.warning,
         _ => TeamPillTone.info,
       };
+}
+
+/// One line of a phone request's details: the icon in the muted text colour,
+/// the words wrapping beside it.
+class _PhoneDetail extends StatelessWidget {
+  const _PhoneDetail({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: RvmSpacing.xs),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 16, color: p.textMuted),
+          const SizedBox(width: RvmSpacing.sm),
+          Expanded(
+            child:
+                Text(text, style: RvmType.bodySm.copyWith(color: p.textMuted)),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// "Why refuse this phone?": the reason given back trimmed on Refuse

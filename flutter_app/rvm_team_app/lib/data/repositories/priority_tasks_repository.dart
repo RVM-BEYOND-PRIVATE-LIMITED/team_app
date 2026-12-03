@@ -6,7 +6,9 @@ import '../../domain/models.dart';
 
 /// Priority-task inbox.
 class PriorityTasksRepository with ConnectivityGuard {
-  PriorityTasksRepository({required PriorityTasksRemoteDataSource remote, required this.connectivity})
+  PriorityTasksRepository(
+      {required PriorityTasksRemoteDataSource remote,
+      required this.connectivity})
       : _remote = remote;
 
   final PriorityTasksRemoteDataSource _remote;
@@ -19,9 +21,28 @@ class PriorityTasksRepository with ConnectivityGuard {
     return _remote.inbox();
   }
 
-  Future<PriorityTask> update(String id, {String? status, String? progressNote}) async {
+  Future<PriorityTask> update(String id,
+      {String? status,
+      String? progressNote,
+      String? entityType,
+      String? entityId,
+      String? link,
+      String? linkType,
+      String? linkLabel}) async {
     await ensureOnline();
-    return _remote.update(id, status: status, progressNote: progressNote);
+    return _remote.update(id,
+        status: status,
+        progressNote: progressNote,
+        entityType: entityType,
+        entityId: entityId,
+        link: link,
+        linkType: linkType,
+        linkLabel: linkLabel);
+  }
+
+  Future<PriorityTask> create(Map<String, dynamic> body) async {
+    await ensureOnline();
+    return _remote.create(body);
   }
 
   Future<PriorityTask> cancel(String id, String reason) async {

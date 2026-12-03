@@ -19,8 +19,10 @@ import 'package:rvm_team_app/bloc/connectivity_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
 import 'package:rvm_team_app/data/repositories/crm_repository.dart';
 import 'package:rvm_team_app/data/repositories/ess_repository.dart';
+import 'package:rvm_team_app/data/repositories/team_faculty_repository.dart';
 import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
+import 'package:rvm_team_app/domain/team_faculty_models.dart';
 import 'package:rvm_team_app/domain/models.dart';
 import 'package:rvm_team_app/features/attendance/bloc/punch_bloc.dart';
 import 'package:rvm_team_app/features/crm/crm_disposition_screen.dart';
@@ -28,6 +30,7 @@ import 'package:rvm_team_app/features/home/home_screen.dart';
 import 'package:rvm_team_app/features/me/bank_details_screen.dart';
 import 'package:rvm_team_app/features/me/id_card_screen.dart';
 import 'package:rvm_team_app/features/shell/team_shell.dart';
+import 'package:rvm_team_app/features/work/faculty_shared.dart';
 import 'package:rvm_team_app/features/work/my_batches_screen.dart';
 import 'package:rvm_team_app/injection.dart';
 import 'package:rvm_team_app/widgets/team_kit.dart';
@@ -47,6 +50,8 @@ class _MockConnectivityBloc
 class _MockEssRepository extends Mock implements EssRepository {}
 
 class _MockCrmRepository extends Mock implements CrmRepository {}
+
+class _MockFacultyRepository extends Mock implements TeamFacultyRepository {}
 
 const _caps = EssCapabilities(
   tabs: ['home', 'inbox', 'wall', 'team', 'me'],
@@ -165,6 +170,7 @@ void main() {
   });
 
   tearDown(() async {
+    setFacultyRepositoryForTesting(null);
     await caps.close();
     await getIt.reset();
   });
@@ -284,26 +290,33 @@ void main() {
       });
 
       testWidgets('My batches: the selected status chip', (tester) async {
-        getIt.registerSingleton<MyBatchesBloc>(
-            LoadBloc<List<TeamBatch>>(() async => const [
-                  TeamBatch(
-                    id: 'b1',
-                    name: 'Test_Morning',
-                    skillName: 'Test',
-                    facultyName: 'Test Faculty',
-                    students: 5,
-                    joinedCount: 5,
-                    status: 'Active',
-                  ),
-                ]));
+        final faculty = _MockFacultyRepository();
+        setFacultyRepositoryForTesting(faculty);
+        when(() => faculty.batches(status: any(named: 'status')))
+            .thenAnswer((_) async => FacultyBatchList.fromJson({
+                  'status': null,
+                  'counts': {'active': 1, 'upcoming': 0, 'completed': 0},
+                  'batches': [
+                    {
+                      'id': 'b1',
+                      'name': 'Test_Morning',
+                      'status': 'active',
+                      'students': 5,
+                      'roster_count': 5,
+                      'fee_hold_count': 0,
+                      'course_short_codes': [],
+                      'courses': [],
+                    },
+                  ],
+                }));
         await pump(tester, const MyBatchesScreen());
-        final chip = fillAbove(tester, find.text('All'));
+        final chip = fillAbove(tester, find.text('Active'));
         expect(chip, p.shell);
-        expectReads(tester, find.text('All'),
+        expectReads(tester, find.text('Active'),
             roles: [p.onShell], background: chip, min: 4.5);
         final count = find.descendant(
             of: find
-                .ancestor(of: find.text('All'), matching: find.byType(Row))
+                .ancestor(of: find.text('Active'), matching: find.byType(Row))
                 .first,
             matching: find.text('1'));
         expectReads(tester, count,

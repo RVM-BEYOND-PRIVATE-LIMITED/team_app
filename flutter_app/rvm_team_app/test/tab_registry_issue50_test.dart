@@ -2,9 +2,12 @@ import 'package:domain/domain.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rvm_team_app/auth/team_permissions.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
+import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/features/shell/tab_registry.dart';
 import 'package:rvm_team_app/features/shell/tile_registry.dart';
+import 'package:rvm_team_app/injection.dart';
 import 'package:rvm_team_app/router/module_routes.dart';
 
 /// team_app #50, item 6: the tab, Home-card and Me-tile registries draw
@@ -225,6 +228,29 @@ List<List<Object>> _flat(
     ];
 
 void main() {
+  setUp(() async {
+    await getIt.reset();
+    // Strict CRM: the registry shows the CRM only after /crm/module answers it
+    // is open, and only for a CRM role. These tests give that answer.
+    final bloc = CrmModuleBloc(
+      () async => const CrmModule(
+        enabled: true,
+        level: 'team_leader',
+        winbackVisible: false,
+        winbackCanManage: false,
+        tabs: ['leads'],
+        defaultTab: 'leads',
+      ),
+    );
+    addTearDown(bloc.close);
+    getIt.registerSingleton<CrmModuleBloc>(bloc);
+    bloc.add(const CrmModuleLoadRequested());
+    await bloc.stream
+        .firstWhere((state) => state.status == CrmModuleStatus.ready);
+  });
+
+  tearDown(() => getIt.reset());
+
   // The roles issue 1 does not name keep whatever the server grants; with no
   // grants that is the UI before the module registries.
   final rolesBefore = AppRole.values

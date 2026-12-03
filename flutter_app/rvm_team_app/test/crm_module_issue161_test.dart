@@ -317,7 +317,7 @@ void main() {
 
     List<String> tabs(Set<TeamModule> modules) => [
           for (final tab in teamTabsFor(TeamViewer(
-            role: AppRole.unknown,
+            role: AppRole.salesExecutive,
             caps: _caps,
             modules: modules,
           )))
@@ -346,16 +346,16 @@ void main() {
       expect(tabs(const {}), isNot(contains('crm')));
     });
 
-    test('a Team Lead role gets the tab from the server switch, not a role',
-        () async {
+    test('a non-CRM role never gets the tab, even with the switch', () async {
       await ready(_module(['quiz_me']));
       final viewer = TeamViewer(
-        role: AppRole.unknown,
+        role: AppRole.faculty,
         caps: _caps,
         modules: const {TeamModule.crm},
       );
-      expect(viewer.canUseModule(TeamModule.crm), isTrue);
-      expect(tabs(const {TeamModule.crm}), contains('crm'));
+      expect(viewer.canUseModule(TeamModule.crm), isFalse);
+      expect([for (final tab in teamTabsFor(viewer)) tab.id],
+          isNot(contains('crm')));
     });
   });
 

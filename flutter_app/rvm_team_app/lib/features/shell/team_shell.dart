@@ -117,6 +117,13 @@ class _TeamShellState extends State<TeamShell> {
         auth.identity?.attendance == true) {
       return;
     }
+    // No CRM request, and no stale CRM state, for a role the CEO's table does
+    // not give the Sales CRM: the entries are hidden before this anyway, and
+    // there is nothing useful to ask.
+    if (!canUseCrmForRole(auth.identity?.role ?? AppRole.unknown)) {
+      getIt<CrmModuleBloc>().add(const CrmModuleCleared());
+      return;
+    }
     getIt<CrmModuleBloc>().add(event);
   }
 
@@ -202,13 +209,27 @@ class _TeamShellState extends State<TeamShell> {
   }
 
   Widget _tabs(BuildContext context, EssCapabilities caps) {
-    if (!getIt.isRegistered<TeamModulesBloc>()) {
-      return _tabsBody(context, caps, openTeamModules());
+    Widget withModules() {
+      if (!getIt.isRegistered<TeamModulesBloc>()) {
+        return _tabsBody(context, caps, openTeamModules());
+      }
+      return BlocBuilder<TeamModulesBloc, TeamModulesState>(
+        bloc: getIt<TeamModulesBloc>(),
+        buildWhen: (a, b) => a.modules != b.modules,
+        builder: (context, _) => _tabsBody(context, caps, openTeamModules()),
+      );
     }
-    return BlocBuilder<TeamModulesBloc, TeamModulesState>(
-      bloc: getIt<TeamModulesBloc>(),
-      buildWhen: (a, b) => a.modules != b.modules,
-      builder: (context, _) => _tabsBody(context, caps, openTeamModules()),
+
+    // The CRM tab and every CRM control are gated by `/crm/module` and
+    // `/crm/me`. The tabs read those answers from GetIt, so the shell must
+    // rebuild when the answers arrive or change; otherwise a role that may not
+    // use the CRM could keep a stale tab (or a CRM user would never get it).
+    if (!getIt.isRegistered<CrmModuleBloc>()) return withModules();
+    return BlocBuilder<CrmModuleBloc, CrmModuleState>(
+      bloc: getIt<CrmModuleBloc>(),
+      buildWhen: (a, b) =>
+          a.entriesAllowed != b.entriesAllowed || a.me != b.me,
+      builder: (context, _) => withModules(),
     );
   }
 

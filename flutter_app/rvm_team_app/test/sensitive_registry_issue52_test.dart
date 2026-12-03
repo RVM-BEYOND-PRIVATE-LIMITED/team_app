@@ -10,7 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rvm_team_app/auth/team_permissions.dart';
+import 'package:rvm_team_app/bloc/crm_module_bloc.dart';
 import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
+import 'package:rvm_team_app/domain/crm_models.dart';
 import 'package:rvm_team_app/data/repositories/ess_repository.dart';
 import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/features/shell/tab_registry.dart';
@@ -41,6 +43,32 @@ class _MockAuthBloc extends MockBloc<TeamAuthEvent, TeamAuthState>
     implements TeamAuthBloc {}
 
 class _MockEssRepository extends Mock implements EssRepository {}
+
+/// `/crm/module` open, ready without a round trip: these tests build the
+/// registries outside a widget test's zone.
+class _FixedCrmBloc extends CrmModuleBloc {
+  _FixedCrmBloc()
+      : super(() async => const CrmModule(
+              enabled: false,
+              level: null,
+              winbackVisible: false,
+              winbackCanManage: false,
+              tabs: [],
+              defaultTab: null));
+
+  @override
+  CrmModuleState get state => const CrmModuleState(
+        status: CrmModuleStatus.ready,
+        module: CrmModule(
+          enabled: true,
+          level: 'counsellor',
+          winbackVisible: false,
+          winbackCanManage: false,
+          tabs: [],
+          defaultTab: null,
+        ),
+      );
+}
 
 /// #52's five, and ops (team_app #53, item 11: pending counts and branch
 /// health are marked sensitive like the fees dialer).
@@ -159,6 +187,9 @@ void main() {
       }
       // The CRM is the first module with a screen (#51): its tab and Me tile
       // are sensitive when the module is open, and no other entry is.
+      final bloc = _FixedCrmBloc();
+      getIt.registerSingleton<CrmModuleBloc>(bloc);
+      addTearDown(() => getIt.unregister<CrmModuleBloc>());
       final withCrm = TeamViewer(
         role: AppRole.salesExecutive,
         caps: _caps(),

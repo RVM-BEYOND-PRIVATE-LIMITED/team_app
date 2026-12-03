@@ -33,6 +33,7 @@ import 'package:rvm_team_app/bloc/team_auth_bloc.dart';
 import 'package:rvm_team_app/data/repositories/team_stage2_repository.dart';
 import 'package:rvm_team_app/domain/team_stage2_models.dart';
 import 'package:rvm_team_app/features/security/security_screens.dart';
+import 'package:rvm_team_app/features/stage2/stage2_shared.dart';
 import 'package:rvm_team_app/injection.dart';
 import 'package:rvm_team_app/widgets/states.dart';
 import 'package:rvm_team_app/widgets/team_kit.dart';
@@ -210,11 +211,45 @@ void main() {
   });
 
   group('phones waiting', () {
+    // The Scheduler's real shape (`/hr/attendance-admin/device-requests`):
+    // the employee nested, the short phone label, the source and whether
+    // approving binds now or at the first punch.
+    List<TeamDeviceRequest> requests() => [
+          for (final row in [
+            {
+              'id': 'd1',
+              'employee': {
+                'id': 'e1',
+                'full_name': 'Asha Test',
+                'employee_code': 'EMP-1',
+              },
+              'source': 'sign_in',
+              'phone': 'RVM-Team/0.1.0 · Android 14',
+              'binds': 'first_punch',
+              'from_app': true,
+              'status': 'pending',
+              'requested_at': '2026-11-30T18:20:00+05:30',
+            },
+            {
+              'id': 'd2',
+              'employee': {
+                'id': 'e2',
+                'full_name': 'Bala Test',
+                'employee_code': 'EMP-2',
+              },
+              'source': 'punch',
+              'phone': 'Chrome/140 · Android 14',
+              'binds': 'now',
+              'from_app': false,
+              'status': 'approved',
+              'requested_at': '2026-11-29T09:05:00+05:30',
+            },
+          ])
+            if (TeamDeviceRequest.tryParse(row) case final request?) request,
+        ];
+
     setUp(() {
-      when(() => repo.deviceRequests()).thenAnswer((_) async => [
-            {'id': 'd1', 'employee_name': 'Asha Test', 'status': 'pending'},
-            {'id': 'd2', 'employee_name': 'Bala Test', 'status': 'approved'},
-          ]);
+      when(() => repo.deviceRequests()).thenAnswer((_) async => requests());
       when(() => repo.decideDevice(any(),
               approve: any(named: 'approve'),
               note: any(named: 'note'),
@@ -233,9 +268,27 @@ void main() {
         expect(find.text('Phones waiting'), findsOneWidget);
         expect(find.text('Asha Test'), findsOneWidget);
         expect(find.text('Bala Test'), findsOneWidget);
+        // The request's details, not just a name: code, phone, source, when
+        // and what approving does.
+        expect(find.text('EMP-1'), findsOneWidget);
+        expect(find.text('EMP-2'), findsOneWidget);
+        expect(find.text('RVM-Team/0.1.0 · Android 14'), findsOneWidget);
+        expect(find.text('Asked from the Team app sign-in'), findsOneWidget);
+        expect(find.text('Asked from a punch'), findsOneWidget);
+        expect(find.text('Approving binds this phone at its first punch'),
+            findsOneWidget);
+        expect(find.text('Approving binds this phone now'), findsOneWidget);
+        expect(
+            find.text('Asked '
+                '${stage2DateTime(DateTime.parse('2026-11-30T18:20:00+05:30'))}'),
+            findsOneWidget);
+        expect(
+            find.text('Asked '
+                '${stage2DateTime(DateTime.parse('2026-11-29T09:05:00+05:30'))}'),
+            findsOneWidget);
         expect(find.byType(TeamPill), findsNWidgets(2));
-        expect(find.text('pending'), findsOneWidget);
-        expect(find.text('approved'), findsOneWidget);
+        expect(find.text('Waiting for approval'), findsOneWidget);
+        expect(find.text('Approved · first punch pending'), findsOneWidget);
         expect(find.text('Approve'), findsNWidgets(2));
         expect(find.text('Refuse'), findsNWidgets(2));
         expect(tester.takeException(), isNull);
@@ -253,6 +306,18 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('Refresh reads the waiting list again', (tester) async {
+      await tester.pumpWidget(app(const PhoneApprovalsScreen()));
+      await tester.pumpAndSettle();
+      clearInteractions(repo);
+
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+
+      verify(() => repo.deviceRequests()).called(1);
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('Approve sends the real decision, then reads again',
         (tester) async {

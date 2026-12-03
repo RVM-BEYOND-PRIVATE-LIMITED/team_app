@@ -144,9 +144,15 @@ class _NotificationRow extends StatelessWidget {
     final route =
         notificationRowRoute(notification.category, notification.data);
     final unread = notification.unread;
-    final time = notification.createdAt == null
+    // The time sits at the row's end. At the largest text sizes it no longer
+    // fits beside the chevron, so it comes off and the row keeps its title,
+    // body and chevron; the same value is still in the notification itself.
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 2.0;
+    final time = notification.createdAt == null || largeText
         ? null
         : Text(_when(notification.createdAt!),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: RvmType.caption.copyWith(color: p.textMuted));
     final chevron = route == null
         ? null

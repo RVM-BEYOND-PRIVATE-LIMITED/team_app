@@ -900,7 +900,11 @@ List<CrmHubEntry> crmHubEntriesFor(Iterable<String> tabs) => [
 /// Never decides access from `CrmMe.level`; a 404 or `crm.enabled: false`
 /// removes every row with no error.
 class CrmQuizLinks extends StatefulWidget {
-  const CrmQuizLinks({super.key});
+  const CrmQuizLinks({super.key, this.includeKnowledgeBase = true});
+
+  /// Whether the Knowledge Base row is drawn here. The CRM home draws its own
+  /// pack row (team.crm_home N06) and passes false, so the row is not doubled.
+  final bool includeKnowledgeBase;
 
   @override
   State<CrmQuizLinks> createState() => _CrmQuizLinksState();
@@ -937,6 +941,9 @@ class _CrmQuizLinksState extends State<CrmQuizLinks> {
     final p = context.palette;
     if (!_module.entriesAllowed) return const SizedBox.shrink();
     final entries = crmHubEntriesFor(_module.tabs);
+    if (entries.isEmpty && !widget.includeKnowledgeBase) {
+      return const SizedBox.shrink();
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -953,7 +960,8 @@ class _CrmQuizLinksState extends State<CrmQuizLinks> {
           ),
         // #158: the Knowledge Base is not a /crm/module tab; its own endpoint
         // says whether its switch is open, and a 404 hides this row quietly.
-        CrmKnowledgeBaseLink(hasAbove: entries.isNotEmpty),
+        if (widget.includeKnowledgeBase)
+          CrmKnowledgeBaseLink(hasAbove: entries.isNotEmpty),
       ],
     );
   }

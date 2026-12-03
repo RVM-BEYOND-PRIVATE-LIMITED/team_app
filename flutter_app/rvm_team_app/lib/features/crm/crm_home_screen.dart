@@ -1,3 +1,4 @@
+import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -21,12 +22,13 @@ import 'crm_shared.dart';
 /// lost to an app kill can be finished.
 ///
 /// Hand-drawn in rvm-ds@1 (team_app #156, plan step 15; kit team.crm_home):
-/// the app bar, then the summary block with the three counts and "Start
+/// the app bar, then the summary block with the four counts and "Start
 /// calling" (the one fade), fixed under the app bar while the work area
 /// scrolls (when the block fits, see [_CrmHomeViewState]), then the work
-/// area: the open call as the highlight card, the list card (Auto-dial, Add
-/// a lead, Follow-up calendar, My Leads), the break button and the masking
-/// note. The same screen is the "CRM" tab: there the app bar has no back
+/// area: the open call, the waiting callback, the next leads, Today so far,
+/// the punch button when needed, the list card (Auto-dial, Add a lead,
+/// Follow-up calendar, My Leads, Calling room for a Team Leader and above),
+/// the break button and the masking note. The same screen is the "CRM" tab: there the app bar has no back
 /// arrow (the tab cannot pop) and the shell's tab bar stays under it.
 ///
 /// A saved call form reloads the counts (through [CrmRefreshBus]), so they
@@ -211,9 +213,11 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
           }
           final onBreak = home?.onBreak ?? false;
           final missed = home?.missed ?? 0;
-          // The summary block (design.html `.hero`): the counts (C02, C03 with
-          // the missed number in danger-on-shell, C04) and "Start calling"
-          // (C05).
+          // The summary block (pack 01 team.crm_home): the real counts the
+          // API sends (Due today, Missed, Callbacks, New leads), "Start
+          // calling" as the one orange fade, and the break pill inside the
+          // block. The callback card, queue and "Today so far" are drawn
+          // below only when the home reply carries them.
           final block = TeamMeasureHeight(
             key: _blockKey,
             onHeight: _measuredBlock,
@@ -236,6 +240,11 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
                     label: 'Callbacks',
                     onTap: () => context.push('/crm/leads?bucket=uncontacted'),
                   ),
+                  TeamStat(
+                    value: '${home?.newLeads ?? 0}',
+                    label: 'New leads',
+                    onTap: () => context.push('/crm/leads?bucket=uncontacted'),
+                  ),
                 ]),
                 TeamFadeButton(
                   label: 'Start calling',
@@ -245,6 +254,19 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
                   onPressed: state.busy
                       ? null
                       : () => _startNext(context, bucket: null),
+                ),
+                // C06: the dark pill inside the block, its label following
+                // the break.
+                TeamOutlineButton(
+                  label: onBreak ? 'End break' : 'Take a break',
+                  icon:
+                      onBreak ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                  block: true,
+                  onPressed: state.busy
+                      ? null
+                      : () => context
+                          .read<CrmHomeBloc>()
+                          .add(CrmBreakToggled(!onBreak)),
                 ),
               ],
             ),
@@ -261,6 +283,72 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
                     open: open,
                     onTap: () => context.push('/crm/lead/${open.leadId}/dispose'
                         '?callId=${open.callId}&origin=dialer'),
+                  ),
+                  const SizedBox(height: RvmSpacing.md),
+                ],
+                if (home?.access?.needsPunch == true) ...[
+                  TeamOutlineButton(
+                    label: 'Go to punch in',
+                    icon: Icons.login_rounded,
+                    block: true,
+                    onPressed: () => context.push('/me/punch'),
+                  ),
+                  const SizedBox(height: RvmSpacing.md),
+                ],
+                if ((home?.callbacks ?? const <CrmCallback>[]).isNotEmpty) ...[
+                  for (final callback
+                      in home!.callbacks.take(1))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
+                      child: CrmNoteCard(
+                        icon: Icons.phone_callback_outlined,
+                        title: 'Call back now',
+                        subtitle:
+                            '${callback.leadName} · ${callback.reason}',
+                        onTap: () => startCrmCallOrFinishOpen(context,
+                            leadId: callback.leadId,
+                            openCall: open,
+                            origin: 'callback'),
+                      ),
+                    ),
+                  const SizedBox(height: RvmSpacing.xs),
+                ],
+                if ((home?.queue ?? const <CrmLeadSummary>[]).isNotEmpty) ...[
+                  const TeamSectionHeader(title: 'Next in your queue'),
+                  const SizedBox(height: RvmSpacing.sm),
+                  for (final lead in home!.queue.take(3))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: RvmSpacing.s3),
+                      child: CrmLeadTile(
+                        lead: lead,
+                        onTap: () => context.push('/crm/lead/${lead.id}'),
+                        onCall: () => startCrmCallOrFinishOpen(context,
+                            leadId: lead.id,
+                            lead: lead,
+                            openCall: open,
+                            origin: 'dialer'),
+                      ),
+                    ),
+                  const SizedBox(height: RvmSpacing.xs),
+                ],
+                if (home?.today != null) ...[
+                  const TeamSectionHeader(title: 'Today so far'),
+                  const SizedBox(height: RvmSpacing.sm),
+                  TeamCard(
+                    child: TeamStatRow(stats: [
+                      TeamStat(
+                          value: '${home!.today!.calls}',
+                          label: 'Calls'),
+                      TeamStat(
+                          value: '${home.today!.connected}',
+                          label: 'Connected'),
+                      TeamStat(
+                          value: '${(home.today!.avgFormSeconds / 60).round()}m',
+                          label: 'Avg form'),
+                      TeamStat(
+                          value: '${home.today!.converted}',
+                          label: 'Converted'),
+                    ]),
                   ),
                   const SizedBox(height: RvmSpacing.md),
                 ],
@@ -295,28 +383,36 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
                   TeamListRow(
                     icon: Icons.calendar_month_outlined,
                     title: 'Follow-up calendar',
+                    subtitle:
+                        '${home?.followupsDueToday ?? 0} today · $missed missed',
                     onTap: () => context.push('/crm/calendar'),
                   ),
                   TeamListRow(
                     icon: Icons.people_outline,
-                    title: 'My Leads',
+                    title: 'My leads',
+                    subtitle: 'Your leads in five buckets',
                     onTap: () => context.push('/crm/leads'),
                   ),
-                  const CrmQuizLinks(),
+                  if (home?.level != null && home!.level != 'counsellor')
+                    TeamListRow(
+                      icon: Icons.phone_in_talk_outlined,
+                      title: 'Calling room',
+                      subtitle: 'Who is calling, live calls and callbacks',
+                      onTap: () => context.push('/crm/team'),
+                    ),
+                  // N06: the pack's Knowledge base row; the route exists and
+                  // its screen says so when the sheet is not set up.
+                  TeamListRow(
+                    icon: Icons.menu_book_outlined,
+                    title: 'Knowledge base',
+                    subtitle: "Course points, today's fee sheet, new rules",
+                    onTap: () => context.push('/crm/knowledge-base'),
+                  ),
+                  // The quiz/performance/training rows are real tabs; the
+                  // Knowledge Base link inside is off so the row above is not
+                  // drawn twice.
+                  const CrmQuizLinks(includeKnowledgeBase: false),
                 ]),
-                const SizedBox(height: RvmSpacing.md),
-                // C06: the break, outline-lg; its label follows it.
-                TeamOutlineButton(
-                  label: onBreak ? 'End break' : 'Go on break',
-                  icon:
-                      onBreak ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                  block: true,
-                  onPressed: state.busy
-                      ? null
-                      : () => context
-                          .read<CrmHomeBloc>()
-                          .add(CrmBreakToggled(!onBreak)),
-                ),
                 const SizedBox(height: RvmSpacing.md),
                 Text(
                   'Numbers stay masked until you tap Call. The server decides '
@@ -328,7 +424,7 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
           );
           return Scaffold(
             backgroundColor: p.bg,
-            appBar: _bar(context),
+            appBar: _bar(context, onBreak: home?.onBreak ?? false),
             body: LayoutBuilder(builder: (context, box) {
               final measured = _blockHeight;
               final fixed = measured != null &&
@@ -359,10 +455,12 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
     );
   }
 
-  /// The app bar: "Sales CRM" and its actions (Refresh, My Leads, Add lead:
-  /// not in the design's control map, kept, plan 5.1). The design's "On
-  /// shift" pill is not drawn: the CRM home has no shift data behind it.
-  AppBar _bar(BuildContext context) {
+  /// The app bar (pack 01 team.crm_home): "Sales CRM", the shift pill and
+  /// Find by number. A successful home read means the caller is on shift
+  /// (the API locks the dialer outside it); the pill follows the one shift
+  /// state the home sends, the break. My Leads and Add a lead live in the
+  /// list card, as the pack draws them.
+  AppBar _bar(BuildContext context, {bool onBreak = false}) {
     // A tab has no route to go back to (the shell's own back returns to Home),
     // so its app bar keeps no arrow, as before. A `/crm` opened as a route —
     // pushed, or bare after `go('/crm')` replaced the stack — gets an explicit
@@ -371,23 +469,27 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
     final onTab = TeamTabScope.maybeOf(context) != null;
     return AppBar(
       leading: onTab ? null : BackButton(onPressed: () => _back(context)),
-      title: const Text('Sales CRM'),
+      // The bar is a fixed 56; at large text the title and the shift pill keep
+      // a readable size instead of overflowing the row (#156 review).
+      title: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.4,
+        child: const Text('Sales CRM'),
+      ),
       actions: [
-        IconButton(
-          tooltip: 'Refresh',
-          onPressed: () =>
-              context.read<CrmHomeBloc>().add(const CrmHomeRefreshed()),
-          icon: const Icon(Icons.refresh_rounded),
+        Center(
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.2,
+            child: TeamHeaderPill(
+              label: onBreak ? 'On a break' : 'On shift',
+              good: !onBreak,
+            ),
+          ),
         ),
+        const SizedBox(width: RvmSpacing.sm),
         IconButton(
-          tooltip: 'My Leads',
-          onPressed: () => context.push('/crm/leads'),
-          icon: const Icon(Icons.people_outline),
-        ),
-        IconButton(
-          tooltip: 'Add lead',
-          onPressed: () => context.push('/crm/add'),
-          icon: const Icon(Icons.person_add_alt_outlined),
+          tooltip: 'Find by number',
+          onPressed: () => findCrmLeadByNumber(context),
+          icon: const Icon(Icons.search_rounded),
         ),
       ],
     );
@@ -399,6 +501,14 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
       final next =
           await crmRepository().next(bucket: bucket, autoDial: autoDial);
       if (!context.mounted) return;
+      if (next.reason == 'disposition_pending') {
+        final opened = await finishOpenCrmCall(context, origin: 'dialer');
+        if (!opened && context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text("Finish the open call's form first.")));
+        }
+        return;
+      }
       final lead = next.lead;
       if (lead == null) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -413,10 +523,26 @@ class _CrmHomeViewState extends State<_CrmHomeView> {
           whatsappOptOut: lead.whatsappOptOut,
           origin: bucket == null ? 'dialer' : 'dialer',
           autoDial: autoDial);
-    } catch (failure) {
+    } on BadResponseFailure catch (failure) {
+      if (!context.mounted) return;
+      if (failure.code == 'DISPOSITION_PENDING') {
+        final opened = await finishOpenCrmCall(context, origin: 'dialer');
+        if (!opened && context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text("Finish the open call's form first.")));
+        }
+        return;
+      }
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(failure.message)));
+    } on Failure catch (failure) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('$failure')));
+          .showSnackBar(SnackBar(content: Text(failure.message)));
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not start the call. Try again.')));
     }
   }
 }

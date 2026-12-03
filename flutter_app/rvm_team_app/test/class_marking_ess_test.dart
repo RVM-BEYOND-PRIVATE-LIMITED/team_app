@@ -189,8 +189,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('CAD Morning Batch'), findsOneWidget);
-    expect(find.textContaining('The marks are locked'), findsOneWidget);
+    expect(find.textContaining('CAD Morning Batch'), findsOneWidget);
+    expect(find.textContaining('You can change it until 23:59'), findsOneWidget);
     expect(find.text('Aarav Sharma'), findsOneWidget);
     expect(find.text('Diya Patel'), findsOneWidget);
     final saveFinder = find.ancestor(
@@ -198,7 +198,9 @@ void main() {
       matching: find.byWidgetPredicate((w) => w is FilledButton),
     );
     expect(tester.widget<FilledButton>(saveFinder.first).onPressed, isNull);
-    // Diya is marked absent, so her reason can still be filled.
-    expect(find.byTooltip('Absent reason'), findsOneWidget);
+    // Diya is marked absent, so the reason chips are shown.
+    expect(find.text('Informed'), findsOneWidget);
+    expect(find.text('Not informed'), findsOneWidget);
+    expect(find.text('Late'), findsOneWidget);
   });
 }

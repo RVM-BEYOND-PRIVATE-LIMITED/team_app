@@ -41,6 +41,16 @@ class CrmRemoteDataSource with DioExecutor {
     throw const ParseFailure();
   }
 
+  /// The server's machine code in an error body, read without throwing.
+  static String? _codeOf(Object? body) {
+    if (body is! Map) return null;
+    final code = body['code'];
+    if (code != null) return code.toString();
+    final error = body['error'];
+    if (error is Map) return error['code']?.toString();
+    return null;
+  }
+
   Future<({CrmHome? data, Failure? failure})> _safeHome() async {
     try {
       final res = await _dio.get<Object?>('/crm/dialer/home',
@@ -179,6 +189,119 @@ class CrmRemoteDataSource with DioExecutor {
   /// blocked state, not raised as a Failure the debugger pauses on.
   Future<({CrmHome? data, Failure? failure})> homeSafe() => _safeHome();
 
+  /// Pack 01 add lead: the live duplicate check as the number is typed. It
+  /// returns the matching lead masked; it writes no grant or reveal row.
+  Future<CrmDuplicateCheck> checkLead(String phone) => guard(() async {
+        final res = await _dio.post<Object?>(
+          '/crm/leads/check',
+          data: {'phone': phone},
+          options: _options(),
+        );
+        return CrmDuplicateCheck.fromJson(_map(bodyOf(res)));
+      });
+
+  /// Pack 01 live calls: the day's inbound calls (masked numbers) and the IVR
+  /// switch state.
+  Future<({List<CrmInboundCall> calls, bool ivrEnabled})> inboundCalls(
+          {String? date}) =>
+      guard(() async {
+        final res = await _dio.get<Object?>(
+          '/crm/inbound-calls',
+          queryParameters: {if (date != null) 'date': date},
+          options: _options(),
+        );
+        final body = _map(bodyOf(res));
+        final ivr = body['ivr'] is Map
+            ? (body['ivr'] as Map).cast<String, dynamic>()
+            : const <String, dynamic>{};
+        return (
+          calls: [
+            for (final c in (body['calls'] as List? ?? const []))
+              if (CrmInboundCall.tryParse(c) case final call?) call,
+          ],
+          ivrEnabled: ivr['enabled'] == true,
+        );
+      });
+
+  /// Pack 01 TL home: every caller's state (available, on break, busy,
+  /// punched out).
+  Future<List<CrmTeamPerson>> teamState() => guard(() async {
+        final res = await _dio.get<Object?>('/crm/team/state',
+            options: _options());
+        final body = _map(bodyOf(res));
+        return [
+          for (final p in (body['people'] as List? ?? const []))
+            if (CrmTeamPerson.tryParse(p) case final person?) person,
+        ];
+      });
+
+  /// Pack 01 TL home: the IVR routing switch (Team Leader and above).
+  Future<bool> setIvr(bool enabled) => guard(() async {
+        final res = await _dio.put<Object?>(
+          '/crm/settings/ivr',
+          data: {'enabled': enabled},
+          options: _options(
+              idempotencyKey:
+                  IdempotencyInterceptor.newKey()),
+        );
+        final body = _map(bodyOf(res));
+        return body['ivr_enabled'] == true;
+      });
+
+  /// Pack 01 filters: the caller's own leads with the server's filter
+  /// grammar. Only the keys the phone draws are sent.
+  Future<CrmLeadPage> searchMyLeads(
+    Map<String, dynamic> filters, {
+    String? cursor,
+    int limit = 50,
+  }) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+          '/crm/my/leads/search',
+          data: {
+            'filters': filters,
+            if (cursor != null) 'cursor': cursor,
+            'limit': limit,
+          },
+          options: _options(),
+        );
+        return CrmLeadPage.fromJson(_map(bodyOf(res)));
+      });
+
+  /// Pack 01 filters: this person's saved filters.
+  Future<List<CrmSavedFilter>> savedFilters() => guard(() async {
+        final res = await _dio.get<Object?>('/crm/saved-filters',
+            options: _options());
+        final body = _map(bodyOf(res));
+        return [
+          for (final f in (body['filters'] as List? ?? const []))
+            if (CrmSavedFilter.tryParse(f) case final filter?) filter,
+        ];
+      });
+
+  /// Pack 01 filters: save the current filter by name (upsert by name).
+  Future<CrmSavedFilter> saveFilter(
+          String name, Map<String, dynamic> filters) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+          '/crm/saved-filters',
+          data: {'name': name, 'filters': filters},
+          options: _options(
+              idempotencyKey: IdempotencyInterceptor.newKey()),
+        );
+        final parsed = CrmSavedFilter.tryParse(bodyOf(res));
+        if (parsed == null) throw const ParseFailure();
+        return parsed;
+      });
+
+  /// Pack 01 HOD home: the scoped dashboard cards (behind the
+  /// `crm_dashboards` switch; a 404 is "not open", not an error).
+  Future<Map<String, dynamic>> dashboard() => guard(() async {
+        final res = await _dio.get<Object?>('/crm/dashboard',
+            options: _options());
+        return _map(bodyOf(res));
+      });
+
   Future<CrmNextLead> next(
           {CrmBucket? bucket, bool? autoDial, String? idempotencyKey}) =>
       guard(() async {
@@ -190,6 +313,13 @@ class CrmRemoteDataSource with DioExecutor {
           },
           options: _options(idempotencyKey: idempotencyKey),
         );
+        // An open call is an expected state, not an error: return it as a
+        // value so nothing has to throw (or pause a debugger on) the refusal.
+        final status = res.statusCode ?? 0;
+        if (status >= 400 && _codeOf(res.data) == 'DISPOSITION_PENDING') {
+          return const CrmNextLead(
+              lead: null, reason: 'disposition_pending');
+        }
         return CrmNextLead.fromJson(_map(bodyOf(res)));
       });
 
@@ -361,6 +491,12 @@ class CrmRemoteDataSource with DioExecutor {
           data: {'client': 'app', 'origin': origin},
           options: _options(idempotencyKey: idempotencyKey),
         );
+        // See [next]: an open call comes back as a value, never a thrown
+        // failure, so the caller can open that form without an exception.
+        final status = res.statusCode ?? 0;
+        if (status >= 400 && _codeOf(res.data) == 'DISPOSITION_PENDING') {
+          return const CrmStartedCall.dispositionPending();
+        }
         return CrmStartedCall.fromJson(_map(bodyOf(res)));
       });
 

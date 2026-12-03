@@ -15,9 +15,11 @@ import 'package:rvm_team_app/domain/ess_models.dart';
 import 'package:rvm_team_app/features/inbox/faculty_attendance_inbox.dart';
 import 'package:rvm_team_app/features/inbox/inbox_screen.dart';
 import 'package:rvm_team_app/features/work/bloc/mark_attendance_bloc.dart';
+import 'package:rvm_team_app/features/work/faculty_shared.dart';
 import 'package:rvm_team_app/features/work/mark_attendance_screen.dart';
 import 'package:rvm_team_app/injection.dart';
 import 'package:rvm_team_app/router/app_router.dart';
+import 'package:rvm_team_app/widgets/team_kit.dart';
 
 /// Issue #57, the parts that need no backend change: the roster's fee-hold
 /// flag in the model (item 2), refreshing the roster in place (item 4, first
@@ -123,10 +125,13 @@ Future<void> _pumpMarkScreen(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-bool _ticked(WidgetTester tester, String name) => tester
-    .widget<CheckboxListTile>(find.ancestor(
-        of: find.text(name), matching: find.byType(CheckboxListTile)))
-    .value!;
+bool _ticked(WidgetTester tester, String name) {
+  final card =
+      find.ancestor(of: find.text(name), matching: find.byType(TeamCard));
+  final toggle =
+      find.descendant(of: card, matching: find.byType(FacultyPAToggle));
+  return tester.widget<FacultyPAToggle>(toggle).present;
+}
 
 /// Drags the list down far enough for the RefreshIndicator to fire.
 Future<void> _pullDown(WidgetTester tester, Finder from) async {
@@ -213,6 +218,39 @@ void main() {
             'fee_hold': true,
           }),
           held);
+    });
+  });
+
+  group('a date the reader cannot parse never escapes', () {
+    test('a load failure is readable copy, not the raw FormatException',
+        () async {
+      final repo = _MockEssRepository();
+      when(() => repo.classRoster(
+              batchId: any(named: 'batchId'), date: any(named: 'date')))
+          .thenThrow(const FormatException('Invalid date format'));
+      final bloc = _bloc(repo);
+      bloc.add(const MarkRosterRequested());
+      final state = await bloc.stream
+          .firstWhere((s) => s.status == LoadStatus.failure);
+      expect(state.error, isNotNull);
+      expect(state.error, isNot(contains('FormatException')));
+      expect(state.error, isNot(contains('Invalid date format')));
+      expect(state.error, contains('date'));
+    });
+
+    test('a refresh reports the same readable reason', () async {
+      final repo = _MockEssRepository();
+      _answerRoster(repo, [_unsaved(const [_one])]);
+      final bloc = _bloc(repo);
+      await _loaded(bloc);
+
+      when(() => repo.classRoster(
+              batchId: any(named: 'batchId'), date: any(named: 'date')))
+          .thenThrow(const FormatException('Invalid date format'));
+      final error = await _refresh(bloc);
+      expect(error, isNotNull);
+      expect(error, isNot(contains('FormatException')));
+      expect(error, contains('date'));
     });
   });
 
@@ -662,7 +700,14 @@ void main() {
           'b1');
       expect(find.text('0 of 2 present'), findsOneWidget);
 
-      await tester.tap(find.text('Test Student One'));
+      await tester.tap(find.byTooltip('All present'));
+      await tester.pump();
+      final secondCard = find.ancestor(
+          of: find.text('Test Student Two'), matching: find.byType(TeamCard));
+      final secondToggle = find.descendant(
+          of: secondCard, matching: find.byType(FacultyPAToggle));
+      await tester.tap(
+          find.descendant(of: secondToggle, matching: find.text('A')));
       await tester.pump();
       await tester.tap(find.text('Save attendance'));
       await tester.pumpAndSettle();
@@ -675,7 +720,7 @@ void main() {
             followUps: {'s1': null, 's2': null},
           )).called(1);
       expect(find.text('Attendance saved.'), findsOneWidget);
-      expect(find.textContaining('The marks are locked'), findsOneWidget);
+      expect(find.textContaining('You can change it until 23:59'), findsOneWidget);
     });
   });
 }

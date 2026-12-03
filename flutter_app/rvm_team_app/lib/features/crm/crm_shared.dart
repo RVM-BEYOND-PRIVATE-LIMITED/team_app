@@ -67,6 +67,39 @@ Widget crmFailure(
   );
 }
 
+/// "Find by exact number" (pack 01 team.crm_home N01 / team.crm_leads C01):
+/// opens the number dialog and, when the exact number matches a lead, opens
+/// that lead. The number travels in a request body only; the lookup is logged
+/// by the server. Nothing happens on Cancel or while the number is shorter
+/// than ten digits.
+Future<void> findCrmLeadByNumber(BuildContext context) async {
+  final phone = await showTeamDialog<String>(
+    context: context,
+    builder: (_) => const CrmLookupDialog(),
+  );
+  if (phone == null || !context.mounted) return;
+  try {
+    final result = await crmRepository().lookup(phone,
+        idempotencyKey: 'lookup-${DateTime.now().microsecondsSinceEpoch}');
+    if (!context.mounted) return;
+    final lead = result.lead;
+    if (lead == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No lead has that number.')));
+      return;
+    }
+    if (result.ownerName != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('That lead belongs to ${result.ownerName}.')));
+    }
+    context.push('/crm/lead/${lead.id}');
+  } on Failure catch (failure) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(failure.message)));
+  }
+}
+
 /// The masked number the way the CRM shows it: JetBrains Mono, one step above
 /// the caption and in the full text colour, so it reads at a glance without
 /// ever showing the real number. [onShell] is for the dark summary block.
@@ -78,6 +111,19 @@ TextStyle crmPhoneStyle(BuildContext context, {bool onShell = false}) {
     color: onShell ? p.onShell : p.text,
     fontWeight: FontWeight.w700,
   );
+}
+
+/// The call-screen context (`POST /crm/leads/:id/call` reply) handed to the
+/// form after the dialer opens. It is kept by call id and taken once; a form
+/// restored after an app kill simply has no context.
+abstract final class CrmCallContextStore {
+  static final Map<int, CrmCallContext> _byCall = {};
+
+  static void put(int callId, CrmCallContext? context) {
+    if (context != null) _byCall[callId] = context;
+  }
+
+  static CrmCallContext? take(int callId) => _byCall.remove(callId);
 }
 
 /// Starts a call from the app: the server opens the call and returns the
@@ -103,6 +149,17 @@ Future<void> startCrmCall(
   final router = GoRouter.of(context);
   try {
     final started = await repo.startCall(leadId, origin: origin);
+    if (started.dispositionPending) {
+      if (!context.mounted) return;
+      final opened =
+          await finishOpenCrmCall(context, repo: repo, origin: origin);
+      if (!opened) {
+        messenger.showSnackBar(const SnackBar(
+            content: Text("Finish the open call's form first.")));
+      }
+      return;
+    }
+    CrmCallContextStore.put(started.callId, started.context);
     final number = started.phone;
     if (number == null || number.isEmpty) {
       messenger.showSnackBar(const SnackBar(
@@ -115,9 +172,66 @@ Future<void> startCrmCall(
     }
     router.push('/crm/lead/$leadId/dispose?callId=${started.callId}'
         '&origin=$origin${autoDial ? '&autoDial=1' : ''}');
+  } on BadResponseFailure catch (failure) {
+    // A call is still open: the server refuses to start another until its form
+    // is saved (`409 DISPOSITION_PENDING`). Send the caller back to that form
+    // instead of showing the server's refusal as a dead end.
+    if (failure.code == 'DISPOSITION_PENDING') {
+      if (!context.mounted) return;
+      final opened = await finishOpenCrmCall(context, repo: repo, origin: origin);
+      if (!opened) {
+        messenger.showSnackBar(const SnackBar(
+            content: Text("Finish the open call's form first.")));
+      }
+      return;
+    }
+    messenger.showSnackBar(SnackBar(content: Text(failure.message)));
   } on Failure catch (failure) {
     messenger.showSnackBar(SnackBar(content: Text(failure.message)));
   }
+}
+
+/// Starts a call, unless a call is already open: then it opens that call's
+/// form instead. The home knows the open call, so a queue card never has to
+/// wait for the server's `409 DISPOSITION_PENDING`.
+void startCrmCallOrFinishOpen(
+  BuildContext context, {
+  required int leadId,
+  CrmLeadSummary? lead,
+  CrmOpenCall? openCall,
+  String origin = 'dialer',
+}) {
+  if (openCall != null) {
+    context.push('/crm/lead/${openCall.leadId}/dispose'
+        '?callId=${openCall.callId}&origin=dialer');
+    return;
+  }
+  startCrmCall(context, leadId: leadId, lead: lead, origin: origin);
+}
+
+/// Opens the call the server says is still open (its answer to
+/// `DISPOSITION_PENDING`). Returns false when the home has no open call, so the
+/// caller can say what to do instead. The server refuses a new call until the
+/// open one's form is saved, so every "call" button goes through this.
+Future<bool> finishOpenCrmCall(
+  BuildContext context, {
+  CrmRepository? repo,
+  String origin = 'dialer',
+}) async {
+  final repository = repo ?? crmRepository();
+  CrmOpenCall? open;
+  try {
+    open = (await repository.home()).openCall;
+  } on Failure {
+    open = null;
+  } catch (_) {
+    open = null;
+  }
+  if (!context.mounted) return open != null;
+  if (open == null) return false;
+  GoRouter.of(context).push('/crm/lead/${open.leadId}/dispose'
+      '?callId=${open.callId}&origin=$origin');
+  return true;
 }
 
 /// Picks up a Call started on the web: fetches the number once and opens the
@@ -203,25 +317,62 @@ class CrmNoteCard extends StatelessWidget {
   }
 }
 
-/// One lead (rvm-ds@1, team_app #156 step 18; kit team.crm_leads C05): a kit
-/// list row (components.html `.row`) for a [TeamListCard], drawn as the kit
-/// draws it, without an icon box: the name in Inter 15/700, the masked
-/// number and stage, then the next follow-up, both in body-sm muted (`.row
-/// .s`); an overdue follow-up is crimson and 700 (kit `.bad`). Only the
-/// masked number is ever shown.
-///
-/// No avatar, as drawn (design.html and preview-phone.png), although the
-/// kit's own team.crm_leads/meta.json lists `team.cmp.TeamAvatar` in
-/// `uses_components`. The two sources disagree; every template pass whose
-/// meta lists TeamAvatar (approvals, hr_wfh_allowances, me, profile) draws
-/// none either, so the list looks carried over from the inventory, where
-/// this row had a 40 px initial avatar. Needs design: the drawn look stays
-/// until the designer answers (#156 review).
-///
-/// The row opens the lead ([onTap]); [onCall] is its own 48 px icon button
-/// at the end, in the text colour (the orange is 2.5:1 on the card, under
-/// the 3:1 an icon needs). The two stay apart for screen readers: the row
-/// is one button with its words, Call another.
+/// The big orange circular Call button on a lead card (pack 01
+/// team.crm_leads N02, team.crm_home N04): the kit's primary fade in a disc,
+/// 48 px so it keeps the app's minimum tap target, with a dark phone icon.
+/// It is its own button for screen readers; the card's words open the lead.
+class CrmCallCircleButton extends StatelessWidget {
+  const CrmCallCircleButton({
+    super.key,
+    this.onPressed,
+    this.leadName,
+  });
+
+  final VoidCallback? onPressed;
+  final String? leadName;
+
+  static const size = 48.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Semantics(
+      button: true,
+      label: leadName == null ? 'Call' : 'Call $leadName',
+      child: Tooltip(
+        message: 'Call',
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            clipBehavior: Clip.antiAlias,
+            child: Ink(
+              decoration: BoxDecoration(
+                gradient: p.primaryGradient,
+                shape: BoxShape.circle,
+              ),
+              child: InkWell(
+                onTap: onPressed,
+                customBorder: const CircleBorder(),
+                child: Icon(Icons.call_rounded,
+                    size: 22, color: p.onPrimary),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One lead card (pack 01 team.crm_leads C05): a soft grey card with the
+/// name over the masked number and stage, the tag pill, the follow-up and
+/// attempts row (the follow-up in danger when overdue), the latest remark
+/// and the big orange circular Call button. Only the masked number is ever
+/// shown. The words open the lead ([onTap]); [onCall] calls it straight
+/// from the list without opening it.
 class CrmLeadTile extends StatelessWidget {
   const CrmLeadTile({
     super.key,
@@ -239,64 +390,132 @@ class CrmLeadTile extends StatelessWidget {
     final p = context.palette;
     final overdue = lead.overdue;
     final sub = RvmType.bodySm.copyWith(color: p.textMuted);
-    // The masked number and stage read in the full text colour, so the
-    // number is not lost in the muted follow-up line.
     final phoneLine = RvmType.bodySm
         .copyWith(color: p.text, fontWeight: FontWeight.w600);
+    final remark = lead.latestRemark?.trim();
     final words = Column(
-      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TeamFitText(lead.name,
+        Text(lead.name,
             style: RvmType.body
                 .copyWith(fontWeight: FontWeight.w700, color: p.text)),
-        TeamFitText('${lead.phoneMasked} · ${lead.stageName}',
-            style: phoneLine),
-        if (lead.nextFollowupAt != null)
-          TeamFitText(
-            'Follow-up ${crmWhen(lead.nextFollowupAt!)}',
-            style: overdue
-                ? sub.copyWith(color: p.danger, fontWeight: FontWeight.w700)
-                : sub,
+        const SizedBox(height: RvmSpacing.xs),
+        Wrap(
+          spacing: RvmSpacing.sm,
+          runSpacing: RvmSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('${lead.phoneMasked} · ${lead.stageName}', style: phoneLine),
+            if (lead.tagName != null && lead.tagName!.isNotEmpty)
+              TeamPill(label: lead.tagName!, tone: TeamPillTone.orange),
+          ],
+        ),
+        if (lead.nextFollowupAt != null || lead.attempts > 0) ...[
+          const SizedBox(height: RvmSpacing.sm),
+          Wrap(
+            spacing: RvmSpacing.sm,
+            runSpacing: RvmSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (lead.nextFollowupAt != null)
+                TeamPill(
+                  label: overdue
+                      ? 'Overdue · ${crmWhen(lead.nextFollowupAt!)}'
+                      : 'Follow-up ${crmWhen(lead.nextFollowupAt!)}',
+                  tone: overdue ? TeamPillTone.danger : TeamPillTone.neutral,
+                ),
+              if (lead.attempts > 0)
+                Text('${lead.attempts} attempts', style: sub),
+            ],
           ),
+        ],
+        if (remark != null && remark.isNotEmpty) ...[
+          const SizedBox(height: RvmSpacing.sm),
+          Text(remark,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: sub),
+        ],
       ],
     );
-    final row = ConstrainedBox(
-      // `.row{min-height:56px;padding:var(--space-2) 0}`.
-      constraints: const BoxConstraints(minHeight: TeamListRow.minHeight),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: RvmSpacing.sm),
-        child: words,
-      ),
-    );
-    return Row(
+    final body = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
           child: onTap == null
-              ? row
+              ? words
               : MergeSemantics(
                   child: Semantics(
                     button: true,
                     child: InkWell(
                       onTap: onTap,
                       borderRadius: BorderRadius.circular(RvmRadius.md),
-                      child: row,
+                      child: words,
                     ),
                   ),
                 ),
         ),
         if (onCall != null) ...[
-          // `.row{gap:var(--space-3)}`.
-          const SizedBox(width: RvmSpacing.s3),
-          IconButton(
-            tooltip: 'Call',
-            onPressed: onCall,
-            icon: const Icon(Icons.call_outlined, size: 22),
-          ),
+          const SizedBox(width: RvmSpacing.sm),
+          CrmCallCircleButton(onPressed: onCall, leadName: lead.name),
         ],
       ],
     );
+    return TeamCard(child: body);
   }
+}
+
+/// "Find by exact number": the number, given back trimmed on Find (nothing
+/// on Cancel, nor while it is shorter than ten). The dialog owns its
+/// field's controller and lets it go only once the dialog is gone, after
+/// its closing fade.
+///
+/// The title and the field scroll between the pinned actions
+/// (`scrollable`): the field takes the focus as the dialog opens, so the
+/// keyboard is up, and on a 320 x 568 phone the dialog overflowed by 23 px
+/// at text x1.5 and by 252 px at x3 (#156 review).
+class CrmLookupDialog extends StatefulWidget {
+  const CrmLookupDialog({super.key});
+
+  @override
+  State<CrmLookupDialog> createState() => _CrmLookupDialogState();
+}
+
+class _CrmLookupDialogState extends State<CrmLookupDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Find by exact number'),
+        content: TeamField(
+          label: 'Full phone number',
+          child: TextField(
+            controller: _controller,
+            autofocus: true,
+            keyboardType: TextInputType.phone,
+            maxLength: 16,
+            buildCounter: TeamField.limitCounter,
+            decoration: const InputDecoration(hintText: '10 digits'),
+          ),
+        ),
+        actions: [
+          TeamDialogActions(
+            confirmLabel: 'Find',
+            onConfirm: () {
+              final value = _controller.text.trim();
+              if (value.length < 10) return;
+              Navigator.of(context).pop(value);
+            },
+          ),
+        ],
+      );
 }
 
 /// The lead's context — who the caller is talking to and what the lead is

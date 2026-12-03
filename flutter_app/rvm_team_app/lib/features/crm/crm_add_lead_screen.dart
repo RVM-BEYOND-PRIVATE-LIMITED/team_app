@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:core_network/core_network.dart';
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
@@ -15,12 +17,13 @@ import 'crm_shared.dart';
 /// the lead is created and the form opens at once. A number already on file
 /// shows its owner, with Log my call and Transfer to me.
 ///
-/// rvm-ds@1 template pass (team_app #156, plan step 18; kit
+/// rvm-ds@1 template pass (team_app #156, plan step 18; pack 01
 /// team.crm_add_lead): the app bar "Add a lead" (also over the loading
 /// blocks and the error), then the form stack: Name, Phone number, Alternate
 /// number, Source and Campaign as kit fields with their labels above (C01
-/// to C05), the server's message, "Add and call" as the screen's one fade
-/// (C06) and the one-lead-per-number note.
+/// to C05), the live duplicate check, the server's message, "Add and
+/// dispose" as the screen's one fade (C06), the one-lead-per-number note and
+/// the leads added by this caller today.
 class CrmAddLeadScreen extends StatefulWidget {
   const CrmAddLeadScreen({super.key});
 
@@ -102,13 +105,66 @@ class _AddLeadFormState extends State<_AddLeadForm> {
   final _phone = TextEditingController();
   final _alt = TextEditingController();
   bool _handled = false;
+  Timer? _checkTimer;
+  final _duplicate =
+      ValueNotifier<({bool checking, CrmDuplicateCheck? check})>(
+          (checking: false, check: null));
+  List<CrmLeadSummary>? _addedToday;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAddedToday();
+  }
+
+  String _iso(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Future<void> _loadAddedToday() async {
+    final now = DateTime.now();
+    final day = _iso(now);
+    try {
+      final page = await crmRepository().searchMyLeads(
+          {'created': {'from': day, 'to': day}},
+          limit: 20);
+      if (mounted) setState(() => _addedToday = page.leads);
+    } catch (_) {
+      if (mounted) setState(() => _addedToday = const []);
+    }
+  }
 
   @override
   void dispose() {
+    _checkTimer?.cancel();
+    _duplicate.dispose();
     _name.dispose();
     _phone.dispose();
     _alt.dispose();
     super.dispose();
+  }
+
+  /// Pack 01 add lead: the live duplicate check, 400 ms after the number is
+  /// complete. A short number clears the note; a failed check is silent.
+  void _checkNumber() {
+    _checkTimer?.cancel();
+    final digits = _phone.text.replaceAll(RegExp(r'\D'), '');
+    if (digits.length != 10) {
+      _duplicate.value = (checking: false, check: null);
+      return;
+    }
+    _duplicate.value = (checking: true, check: _duplicate.value.check);
+    final asked = digits;
+    _checkTimer = Timer(const Duration(milliseconds: 700), () async {
+      try {
+        final result = await crmRepository().checkLead(asked);
+        if (!mounted || _phone.text.replaceAll(RegExp(r'\D'), '') != asked) {
+          return;
+        }
+        _duplicate.value = (checking: false, check: result);
+      } catch (_) {
+        _duplicate.value = (checking: false, check: null);
+      }
+    });
   }
 
   @override
@@ -148,8 +204,35 @@ class _AddLeadFormState extends State<_AddLeadForm> {
                   keyboardType: TextInputType.phone,
                   maxLength: 16,
                   buildCounter: TeamField.limitCounter,
+                  onChanged: (_) => _checkNumber(),
                   decoration: const InputDecoration(hintText: '10 digits'),
                 ),
+              ),
+              ValueListenableBuilder<
+                  ({bool checking, CrmDuplicateCheck? check})>(
+                valueListenable: _duplicate,
+                builder: (context, duplicate, _) {
+                  final text = duplicate.checking
+                      ? 'Checking this number…'
+                      : duplicate.check?.exists == true
+                          ? 'Already on file · ${duplicate.check!.match?.name ?? 'a lead'}'
+                              '${duplicate.check!.match?.stageName == null ? '' : ' · ${duplicate.check!.match!.stageName}'}'
+                              '${duplicate.check!.match?.ownerName == null ? '' : ' · ${duplicate.check!.match!.ownerName}'}'
+                          : '';
+                  return SizedBox(
+                    height: 20,
+                    child: text.isEmpty
+                        ? null
+                        : Text(
+                            text,
+                            style: RvmType.caption.copyWith(
+                                color: duplicate.checking
+                                    ? p.textMuted
+                                    : p.danger,
+                                fontWeight: FontWeight.w600),
+                          ),
+                  );
+                },
               ),
               const SizedBox(height: RvmSpacing.s3),
               TeamField(
@@ -223,17 +306,34 @@ class _AddLeadFormState extends State<_AddLeadForm> {
               const SizedBox(height: RvmSpacing.md),
               // C06: the screen's one fade, primary-lg, full width.
               TeamFadeButton(
-                label: state.submitting ? 'Saving…' : 'Add and call',
+                label: state.submitting ? 'Saving…' : 'Add and dispose',
                 icon: state.submitting ? null : Icons.add_rounded,
                 block: true,
                 onPressed: state.submitting ? null : () => _submit(context),
               ),
               const SizedBox(height: RvmSpacing.md),
               Text(
-                'One lead per number. If the number is already on file, you '
-                'will see its owner instead of a second lead.',
+                'After saving, the dispose form opens so you can record this '
+                'call at once. One phone number is always one lead.',
                 style: RvmType.caption.copyWith(color: p.textMuted),
               ),
+              if (_addedToday != null && _addedToday!.isNotEmpty) ...[
+                const SizedBox(height: RvmSpacing.lg),
+                TeamSectionHeader(
+                    title: 'Added by you today',
+                    count: '${_addedToday!.length}'),
+                const SizedBox(height: RvmSpacing.sm),
+                for (final lead in _addedToday!)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: RvmSpacing.s3),
+                    child: CrmLeadTile(
+                      lead: lead,
+                      onTap: () => context.push('/crm/lead/${lead.id}'),
+                      onCall: () => startCrmCall(context,
+                          leadId: lead.id, lead: lead),
+                    ),
+                  ),
+              ],
             ],
           ),
         );

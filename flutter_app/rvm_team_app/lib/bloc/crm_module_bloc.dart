@@ -60,14 +60,11 @@ class CrmModuleState extends Equatable {
   /// while unknown or where the request could not be made.
   final CrmMe? me;
 
-  /// True when the CRM entries may be shown. Unknown (not asked, or an ask
-  /// with no answer yet) leaves them as they were; a 200 with `crm.enabled`
-  /// false, or a 404, hides them.
-  bool get entriesAllowed {
-    if (off) return false;
-    final module = this.module;
-    return module == null || module.enabled;
-  }
+  /// True only after `/crm/module` has answered `crm.enabled: true`. Unknown,
+  /// loading, a 200 with `crm.enabled` false, or a 404 hides the entries, so a
+  /// role that may not use the CRM never sees it while the answer is on its
+  /// way. A failed refresh keeps the last answer (the bloc keeps `module`).
+  bool get entriesAllowed => !off && module?.enabled == true;
 
   List<String> get tabs => module?.tabs ?? const [];
 

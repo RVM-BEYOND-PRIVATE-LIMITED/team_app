@@ -71,6 +71,49 @@ class CrmRepository with ConnectivityGuard {
     }
   }
 
+  Future<CrmDuplicateCheck> checkLead(String phone) async {
+    await ensureOnline();
+    return _remote.checkLead(phone);
+  }
+
+  Future<({List<CrmInboundCall> calls, bool ivrEnabled})> inboundCalls(
+      {String? date}) async {
+    await ensureOnline();
+    return _remote.inboundCalls(date: date);
+  }
+
+  Future<List<CrmTeamPerson>> teamState() async {
+    await ensureOnline();
+    return _remote.teamState();
+  }
+
+  Future<bool> setIvr(bool enabled) async {
+    await ensureOnline();
+    return _remote.setIvr(enabled);
+  }
+
+  Future<CrmLeadPage> searchMyLeads(Map<String, dynamic> filters,
+      {String? cursor, int limit = 50}) async {
+    await ensureOnline();
+    return _remote.searchMyLeads(filters, cursor: cursor, limit: limit);
+  }
+
+  Future<Map<String, dynamic>> dashboard() async {
+    await ensureOnline();
+    return _remote.dashboard();
+  }
+
+  Future<List<CrmSavedFilter>> savedFilters() async {
+    await ensureOnline();
+    return _remote.savedFilters();
+  }
+
+  Future<CrmSavedFilter> saveFilter(
+      String name, Map<String, dynamic> filters) async {
+    await ensureOnline();
+    return _remote.saveFilter(name, filters);
+  }
+
   Future<CrmNextLead> next(
       {CrmBucket? bucket, bool? autoDial, String? idempotencyKey}) async {
     await ensureOnline();

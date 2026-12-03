@@ -30,11 +30,7 @@ Future<ApprovalsSummary> loadApprovalsSummary(
   if (includePhones) {
     try {
       final rows = await stage2RepositoryOrNull()?.deviceRequests() ?? const [];
-      pendingPhones = rows
-          .where((row) =>
-              (row['status']?.toString().trim().toLowerCase() ?? 'pending') ==
-              'pending')
-          .length;
+      pendingPhones = rows.where((row) => row.isPending).length;
     } catch (_) {
       // Not an HR/Super Admin, or the Scheduler is down: no phone count.
     }
