@@ -235,6 +235,20 @@ class CrmRepository with ConnectivityGuard {
     return _remote.transferToMe(leadId, idempotencyKey: idempotencyKey);
   }
 
+  /// KP, 3 Dec 2026: whom a lead can be given to (every level).
+  Future<List<CrmReassignPerson>> reassignPeople() async {
+    await ensureOnline();
+    return _remote.reassignPeople();
+  }
+
+  /// Gives the lead to another person with a remark; true when it moved.
+  Future<bool> reassign(int leadId, String toUserId, String remark,
+      {String? idempotencyKey}) async {
+    await ensureOnline();
+    return _remote.reassign(leadId, toUserId, remark,
+        idempotencyKey: idempotencyKey);
+  }
+
   Future<List<CrmWaTemplate>> waTemplates() async {
     await ensureOnline();
     return _remote.waTemplates();

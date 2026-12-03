@@ -215,6 +215,11 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
   bool _courseOther = false;
   CrmCallContext? _context;
 
+  /// KP, 3 Dec 2026: "Save and reassign": who gets the lead once the call
+  /// result is saved, and the key that sends the move once.
+  ({String toUserId, String toName, String remark})? _handOver;
+  String? _handOverKey;
+
   @override
   void initState() {
     super.initState();
@@ -243,6 +248,15 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
         if (state.saved && !_handledSaved) {
           _handledSaved = true;
           _afterSaved(context);
+        } else if (state.failure != null && _handOver != null) {
+          // The result was not saved, so the lead does not move either; the
+          // caller fixes the form and chooses again.
+          setState(() => _handOver = null);
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(const SnackBar(
+                content: Text('Not saved, so the lead was not reassigned. '
+                    'Fix the form, then tap Save and reassign again.')));
         }
       },
       builder: (context, state) {
@@ -577,6 +591,20 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
                         .read<CrmDispositionBloc>()
                         .add(const CrmDispositionSubmit()),
               ),
+              const SizedBox(height: RvmSpacing.s3),
+              // KP, 3 Dec 2026: "everyone can reassign to everyone", also from
+              // the call form. Saves the result first, then gives the lead to
+              // the person chosen (the web's call form does the same).
+              TeamOutlineButton(
+                label: _handOver != null && (state.submitting || state.saved)
+                    ? 'Saving, then reassigning…'
+                    : 'Save and reassign…',
+                icon: Icons.person_add_alt_1_outlined,
+                block: true,
+                onPressed: connected == null || state.submitting || state.saved
+                    ? null
+                    : () => _saveAndReassign(context, draft),
+              ),
             ],
           ),
         );
@@ -771,9 +799,57 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
     }
   }
 
+  /// "Save and reassign…": a form that cannot be saved shows its message as
+  /// Save does; otherwise the caller chooses the person and says why, and the
+  /// form is saved. The lead moves in [_afterSaved], once the result is in.
+  Future<void> _saveAndReassign(
+      BuildContext context, CrmDispositionDraft draft) async {
+    final bloc = context.read<CrmDispositionBloc>();
+    if (draft.validate() != null) {
+      bloc.add(const CrmDispositionSubmit());
+      return;
+    }
+    final choice = await showTeamDialog<
+        ({String toUserId, String toName, String remark})>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _ReassignDialog(exclude: widget.lead.summary.ownerId),
+    );
+    if (choice == null || !mounted) return;
+    setState(() {
+      _handOver = choice;
+      _handOverKey = IdempotencyInterceptor.newKey();
+    });
+    bloc.add(const CrmDispositionSubmit());
+  }
+
+  /// After the result is saved: gives the lead to the person chosen. The
+  /// saved result never waits on it; a refusal is said, and the lead can be
+  /// reassigned again from the web's My Leads.
+  Future<String?> _reassignAfterSave() async {
+    final handOver = _handOver;
+    if (handOver == null) return null;
+    try {
+      final moved = await crmRepository().reassign(
+          widget.lead.id, handOver.toUserId, handOver.remark,
+          idempotencyKey: _handOverKey);
+      return moved
+          ? 'Saved. The lead is now with ${handOver.toName}.'
+          : 'Saved. The lead was already with ${handOver.toName}.';
+    } on Failure catch (failure) {
+      return 'Saved, but the lead was not reassigned: ${failure.message}';
+    }
+  }
+
   Future<void> _afterSaved(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     final router = GoRouter.of(context);
+    final reassigned = await _reassignAfterSave();
+    if (reassigned != null) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(reassigned)));
+    }
     // The saved call changed the home counts and the caller's scores. The CRM
     // home keeps its route (and its bloc) under this form, so tell it to reload
     // at once instead of showing the pre-call numbers when it comes back.
@@ -833,6 +909,137 @@ class _CrmDispositionFormState extends State<_CrmDispositionForm> {
       '${(value.inSeconds % 60).toString().padLeft(2, '0')}';
 }
 
+
+/// "Save and reassign…" (KP, 3 Dec 2026): whom the lead goes to and why.
+/// The people are everyone who can work leads (`GET /crm/reassign/people`),
+/// without the lead's owner now; the remark (3 to 300 letters) stays on the
+/// lead's history. Closes by its buttons only.
+class _ReassignDialog extends StatefulWidget {
+  const _ReassignDialog({required this.exclude});
+
+  /// The lead's owner now, left out of the list.
+  final String? exclude;
+
+  @override
+  State<_ReassignDialog> createState() => _ReassignDialogState();
+}
+
+class _ReassignDialogState extends State<_ReassignDialog> {
+  final _remark = TextEditingController();
+  List<CrmReassignPerson>? _people;
+  String? _error;
+  String? _to;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _remark.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final people = await crmRepository().reassignPeople();
+      if (!mounted) return;
+      final owner = widget.exclude?.toLowerCase();
+      setState(() => _people = [
+            for (final person in people)
+              if (person.userId.toLowerCase() != owner) person,
+          ]);
+    } on Failure catch (failure) {
+      if (!mounted) return;
+      setState(() => _error = failure.message);
+    }
+  }
+
+  bool get _ready => _to != null && _remark.text.trim().length >= 3;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final people = _people;
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('Reassign this lead'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_error != null) ...[
+            Text(_error!, style: RvmType.bodySm.copyWith(color: p.danger)),
+            const SizedBox(height: RvmSpacing.sm),
+            TeamOutlineButton(label: 'Try again', onPressed: _load),
+          ] else if (people == null)
+            Text('Loading the people…',
+                style: RvmType.bodySm.copyWith(color: p.textMuted))
+          else
+            TeamField(
+              label: 'Give the lead to',
+              child: DropdownButtonFormField<String>(
+                initialValue: _to,
+                isExpanded: true,
+                icon: TeamField.dropdownIcon,
+                decoration: TeamField.dropdownDecoration,
+                style: RvmType.body.copyWith(color: p.text),
+                iconEnabledColor: p.textMuted,
+                borderRadius: BorderRadius.circular(RvmRadius.md),
+                hint: const Text('Choose'),
+                items: [
+                  for (final person in people)
+                    DropdownMenuItem(
+                        value: person.userId,
+                        child: Text('${person.name} · ${person.levelLabel}',
+                            overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (id) => setState(() => _to = id),
+              ),
+            ),
+          const SizedBox(height: RvmSpacing.s3),
+          TeamField(
+            label: 'Why is it moving? (required)',
+            child: TextField(
+              controller: _remark,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: 300,
+              buildCounter: TeamField.limitCounter,
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+          const SizedBox(height: RvmSpacing.sm),
+          Text(
+              'The call result is saved as yours first. Then the lead goes to '
+              'them with its follow-up, and they are told.',
+              style: RvmType.caption.copyWith(color: p.textMuted)),
+        ],
+      ),
+      actions: [
+        TeamDialogActions(
+          confirmLabel: 'Save and reassign',
+          onConfirm: !_ready
+              ? null
+              : () {
+                  final to = _to!;
+                  final name = _people!
+                      .firstWhere((person) => person.userId == to)
+                      .name;
+                  Navigator.of(context).pop((
+                    toUserId: to,
+                    toName: name,
+                    remark: _remark.text.trim(),
+                  ));
+                },
+        ),
+      ],
+    );
+  }
+}
 
 /// Pack 01 calling: the last saved call's context (who, outcome, remark and
 /// the script answers), carried by the start-call reply.
