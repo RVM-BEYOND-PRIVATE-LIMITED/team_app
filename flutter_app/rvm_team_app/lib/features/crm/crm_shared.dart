@@ -372,18 +372,21 @@ class CrmCallCircleButton extends StatelessWidget {
 /// attempts row (the follow-up in danger when overdue), the latest remark
 /// and the big orange circular Call button. Only the masked number is ever
 /// shown. The words open the lead ([onTap]); [onCall] calls it straight
-/// from the list without opening it.
+/// from the list without opening it; [onReassign] (My Leads, KP 3 Dec 2026)
+/// adds "Reassign" under them.
 class CrmLeadTile extends StatelessWidget {
   const CrmLeadTile({
     super.key,
     required this.lead,
     this.onTap,
     this.onCall,
+    this.onReassign,
   });
 
   final CrmLeadSummary lead;
   final VoidCallback? onTap;
   final VoidCallback? onCall;
+  final VoidCallback? onReassign;
 
   @override
   Widget build(BuildContext context) {
@@ -461,7 +464,24 @@ class CrmLeadTile extends StatelessWidget {
         ],
       ],
     );
-    return TeamCard(child: body);
+    if (onReassign == null) return TeamCard(child: body);
+    return TeamCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          body,
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TeamTextButton(
+              label: 'Reassign',
+              icon: Icons.person_add_alt_1_outlined,
+              size: TeamButtonSize.sm,
+              onPressed: onReassign,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

@@ -25,4 +25,10 @@ class CrmRefreshBus extends ChangeNotifier {
     _revision++;
     notifyListeners();
   }
+
+  /// A lead was given to someone else (Reassign): the counts are new.
+  void leadMoved() {
+    _revision++;
+    notifyListeners();
+  }
 }

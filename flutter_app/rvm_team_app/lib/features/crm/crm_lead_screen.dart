@@ -10,6 +10,7 @@ import '../../widgets/team_header.dart';
 import '../../widgets/team_kit.dart';
 import 'bloc/crm_blocs.dart';
 import 'crm_module_access.dart';
+import 'crm_reassign.dart';
 import 'crm_shared.dart';
 
 /// `/crm/lead/:id` — the lead and its timeline (team_app #51, item 7).
@@ -19,8 +20,9 @@ import 'crm_shared.dart';
 /// with the lead (two-initial avatar, the name as the h1, the masked number
 /// and source in mono), its pills (the stage as the light pill first), the
 /// follow-up (danger-on-shell when overdue), the last remark and "Call"
-/// (C02, the one fade); then the actions in a two-by-two grid (C03 Finish
-/// form, N01 WhatsApp, C04 Add reference, C05 Transfer to me), the details
+/// (C02, the one fade); then the actions in a two-column grid (C03 Finish
+/// form, N01 WhatsApp, C04 Add reference, C05 Transfer to me, and Reassign
+/// for a lead the caller may move), the details
 /// as list rows and the timeline with mono times.
 ///
 /// N01: the WhatsApp button the app already has (a template the server
@@ -278,6 +280,17 @@ class _LeadBody extends StatelessWidget {
                           ? null
                           : () => _transfer(context, summary.ownerName),
                     ),
+                  // KP, 3 Dec 2026: anyone may give a lead they own to
+                  // someone else; Team Leader and above any lead in reach
+                  // (the web's rule; the server refuses the rest).
+                  if (crmMayEditLead(summary))
+                    (
+                      label: 'Reassign',
+                      icon: null,
+                      whatsapp: false,
+                      onPressed:
+                          state.busy ? null : () => _reassign(context, lead),
+                    ),
                 ]),
                 if (lead.properties.values.any((v) => v.trim().isNotEmpty)) ...[
                   const SizedBox(height: RvmSpacing.md),
@@ -348,6 +361,28 @@ class _LeadBody extends StatelessWidget {
     );
     if (ok == true && context.mounted) {
       context.read<CrmLeadBloc>().add(const CrmLeadTransferRequested());
+    }
+  }
+
+  /// Reassign: once the lead moves, a Team Leader and above stay on it (it
+  /// reloads with its new owner); anyone else leaves it, as it is no longer
+  /// theirs, and the screen they came from is told (true) so it reloads.
+  Future<void> _reassign(BuildContext context, CrmLeadDetail lead) async {
+    final bloc = context.read<CrmLeadBloc>();
+    final router = GoRouter.maybeOf(context);
+    final navigator = Navigator.of(context);
+    final choice = await reassignCrmLead(context,
+        leadId: lead.id,
+        ownerId: lead.summary.ownerId ?? crmMeOrNull()?.userId);
+    if (choice == null) return;
+    if (choice.moved != true || crmCanReallot()) {
+      bloc.add(const CrmLeadRefreshed());
+    } else if (router != null && router.canPop()) {
+      router.pop(true);
+    } else if (navigator.canPop()) {
+      navigator.pop(true);
+    } else {
+      router?.go('/crm/leads');
     }
   }
 
@@ -499,9 +534,10 @@ typedef _GridAction = ({
 
 /// The lead's actions (design.html `.grid2`): md buttons in two equal
 /// columns 12 apart, each row as tall as its tallest, the last one alone
-/// in the left column when the count is odd. There are two to four
+/// in the left column when the count is odd. There are one to five
 /// (Finish form only while a form is open, WhatsApp only with templates
-/// and no opt-out). When a label would not fit its column on one line (a
+/// and no opt-out, Transfer to me for Team Leader and above, Reassign for a
+/// lead the caller may move). When a label would not fit its column on one line (a
 /// 320 px phone, large text) they stack in one column instead.
 class _ActionGrid extends StatelessWidget {
   const _ActionGrid({required this.buttons});

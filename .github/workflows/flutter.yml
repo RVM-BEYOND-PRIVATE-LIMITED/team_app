@@ -81,6 +81,38 @@ jobs:
           done
           exit $status
 
+  # TEMPORARY (removed before merge): regenerates the lead and My Leads goldens on Linux.
+  regen-goldens:
+    name: TEMP regenerate lead goldens
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: flutter_app/rvm_team_app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install Flutter ${{ env.FLUTTER_VERSION }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git flutter
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Get packages
+        run: |
+          flutter --disable-analytics
+          flutter pub get --enforce-lockfile
+
+      - name: Regenerate
+        run: flutter test --update-goldens test/goldens/crm_golden_test.dart test/goldens/crm_rest_golden_test.dart
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: lead-goldens
+          path: flutter_app/rvm_team_app/test/goldens/images/crm_*_x1.png
+
   release:
     name: Release build and size
     runs-on: ubuntu-latest

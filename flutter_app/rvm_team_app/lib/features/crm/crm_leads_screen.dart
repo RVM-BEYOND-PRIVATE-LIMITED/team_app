@@ -8,6 +8,8 @@ import '../../domain/crm_models.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
 import 'bloc/crm_blocs.dart';
+import 'crm_module_access.dart';
+import 'crm_reassign.dart';
 import 'crm_shared.dart';
 
 /// The pack's bucket wording (Pack 01 team.crm_leads C03). The enum keeps the
@@ -163,9 +165,12 @@ class _CrmLeadsView extends StatelessWidget {
               if (i > 0) const SizedBox(height: RvmSpacing.s3),
               CrmLeadTile(
                 lead: leads[i],
-                onTap: () => context.push('/crm/lead/${leads[i].id}'),
+                onTap: () => _openLead(context, leads[i].id),
                 onCall: () => startCrmCall(context,
                     leadId: leads[i].id, lead: leads[i]),
+                // KP, 3 Dec 2026: every level may give its own leads to
+                // someone else, as the web's My Leads does.
+                onReassign: () => _reassign(context, leads[i]),
               ),
             ],
         ],
@@ -181,6 +186,22 @@ class _CrmLeadsView extends StatelessWidget {
         .then<void>((_) {}, onError: (_) {});
     bloc.add(const CrmLeadsRefreshed());
     await answered.timeout(_refreshTimeout, onTimeout: () {});
+  }
+
+  /// Opens the lead; the list reloads when the lead was given to someone
+  /// else there (the lead screen answers true).
+  Future<void> _openLead(BuildContext context, int leadId) async {
+    final bloc = context.read<CrmLeadsBloc>();
+    final moved = await context.push<bool>('/crm/lead/$leadId');
+    if (moved == true) bloc.add(const CrmLeadsRefreshed());
+  }
+
+  /// Reassign on a card: the lead leaves this list once it moves.
+  Future<void> _reassign(BuildContext context, CrmLeadSummary lead) async {
+    final bloc = context.read<CrmLeadsBloc>();
+    final choice = await reassignCrmLead(context,
+        leadId: lead.id, ownerId: lead.ownerId ?? crmMeOrNull()?.userId);
+    if (choice?.moved == true) bloc.add(const CrmLeadsRefreshed());
   }
 
   Future<void> _startBucket(BuildContext context, CrmBucket bucket) async {
