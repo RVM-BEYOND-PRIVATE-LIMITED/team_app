@@ -503,6 +503,7 @@ void main() {
 
     expect(find.text('Transfer to me'), findsNothing);
     expect(find.byTooltip('Edit remark'), findsNothing);
+    expect(find.text('Reassign'), findsNothing);
   });
 
   testWidgets('a caller edits their own lead, but still cannot transfer it',
@@ -513,6 +514,8 @@ void main() {
 
     expect(find.text('Transfer to me'), findsNothing);
     expect(find.byTooltip('Edit remark'), findsOneWidget);
+    // KP, 3 Dec 2026: a caller may give their own lead to someone else.
+    expect(find.text('Reassign'), findsOneWidget);
   });
 
   testWidgets('a team leader may transfer and edit a lead in scope',
@@ -525,6 +528,126 @@ void main() {
 
     expect(find.text('Transfer to me'), findsOneWidget);
     expect(find.byTooltip('Edit remark'), findsOneWidget);
+    expect(find.text('Reassign'), findsOneWidget);
+  });
+
+  // ── Reassign (KP, 3 Dec 2026) ─────────────────────────────────────────
+
+  /// Opens Reassign, picks [person], types [reason] and confirms.
+  Future<void> reassignTo(
+      WidgetTester tester, String person, String reason) async {
+    await tester.tap(find.text('Reassign'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reassign this lead'), findsOneWidget);
+    await tester.tap(find.descendant(
+        of: find.widgetWithText(TeamField, 'Give the lead to'),
+        matching: find.byWidgetPredicate((w) => w is DropdownButton)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(person).last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.descendant(
+            of: find.widgetWithText(TeamField, 'Why is it moving? (required)'),
+            matching: find.byType(TextField)),
+        reason);
+    await tester.pump();
+    await tester.tap(find.descendant(
+        of: find.byType(AlertDialog), matching: find.text('Reassign')));
+    await tester.pumpAndSettle();
+  }
+
+  void stubPeople() {
+    when(() => crm.reassignPeople()).thenAnswer((_) async => const [
+          CrmReassignPerson(
+              userId: 'other', name: 'Owner Name', level: 'counsellor'),
+          CrmReassignPerson(userId: 'me-1', name: 'Caller', level: 'counsellor'),
+          CrmReassignPerson(userId: 'u2', name: 'Ravi', level: 'counsellor'),
+        ]);
+    when(() => crm.reassign(501, any(), any(),
+            idempotencyKey: any(named: 'idempotencyKey')))
+        .thenAnswer((_) async => true);
+  }
+
+  testWidgets(
+      'a team leader reassigns a lead: the owner is not offered, the lead '
+      'moves with the reason, and the screen stays and reloads',
+      (tester) async {
+    stubPeople();
+    when(() => crm.lead(501)).thenAnswer((_) async => _lead(ownerId: 'other'));
+    await pump(tester);
+    await tester.tap(find.text('Reassign'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+        of: find.widgetWithText(TeamField, 'Give the lead to'),
+        matching: find.byWidgetPredicate((w) => w is DropdownButton)));
+    await tester.pumpAndSettle();
+    expect(find.text('Owner Name · Caller'), findsNothing);
+    expect(find.text('Ravi · Caller'), findsWidgets);
+    await tester.tap(find.text('Ravi · Caller').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TeamTextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    verifyNever(() => crm.reassign(any(), any(), any(),
+        idempotencyKey: any(named: 'idempotencyKey')));
+
+    await reassignTo(tester, 'Ravi · Caller', 'Ravi speaks Tamil');
+    verify(() => crm.reassign(501, 'u2', 'Ravi speaks Tamil',
+        idempotencyKey: any(named: 'idempotencyKey', that: isNotNull)))
+        .called(1);
+    expect(find.text('Reassign this lead'), findsNothing);
+    expect(find.text('The lead is now with Ravi.'), findsOneWidget);
+    expect(find.byType(CrmLeadScreen), findsOneWidget);
+    // Once on opening, once after the move.
+    verify(() => crm.lead(501)).called(2);
+  });
+
+  testWidgets(
+      'a caller reassigns their own lead and leaves it; the screen they '
+      'came from is told', (tester) async {
+    stubPeople();
+    await registerCrmUser(userId: 'me-1');
+    when(() => crm.lead(501)).thenAnswer((_) async => _lead(ownerId: 'me-1'));
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    bool? answer;
+    await tester.pumpWidget(MaterialApp(
+      theme: RvmTheme.light(),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () async {
+              answer = await Navigator.of(context).push<bool>(
+                  MaterialPageRoute(
+                      builder: (_) => const CrmLeadScreen(leadId: 501)));
+            },
+            child: const Text('Open the lead'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('Open the lead'));
+    await tester.pumpAndSettle();
+
+    await reassignTo(tester, 'Ravi · Caller', 'Ravi speaks Tamil');
+    verify(() => crm.reassign(501, 'u2', 'Ravi speaks Tamil',
+        idempotencyKey: any(named: 'idempotencyKey'))).called(1);
+    expect(find.byType(CrmLeadScreen), findsNothing);
+    expect(answer, isTrue);
+    expect(find.text('The lead is now with Ravi.'), findsOneWidget);
+  });
+
+  testWidgets('a refused reassign keeps the dialog open and says why',
+      (tester) async {
+    stubPeople();
+    when(() => crm.reassign(501, any(), any(),
+            idempotencyKey: any(named: 'idempotencyKey')))
+        .thenThrow(const UnknownFailure('This lead is outside your scope.'));
+    await pump(tester);
+    await reassignTo(tester, 'Ravi · Caller', 'Ravi speaks Tamil');
+    expect(find.text('Reassign this lead'), findsOneWidget);
+    expect(find.text('This lead is outside your scope.'), findsOneWidget);
+    expect(find.textContaining('The lead is now with'), findsNothing);
   });
 
   testWidgets('the remark copies, then saves through PATCH', (tester) async {
