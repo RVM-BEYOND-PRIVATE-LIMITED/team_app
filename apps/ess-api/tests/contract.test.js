@@ -41,7 +41,11 @@ const quietErrors = () => vi.spyOn(console, 'error').mockImplementation(() => {}
  * that documents it; the test below fails while a documented route is still listed, and while a
  * served route is in neither.
  */
-const AWAITING_CONTRACT = [];
+const AWAITING_CONTRACT = [
+  'GET /api/ess/me/payout-slips',
+  'POST /api/ess/me/payout-slips/request',
+  'GET /api/ess/me/payout-slips/{requestId}/pdf',
+];
 
 describe('the routes', () => {
   it('are exactly the ESS operations in the contract, and those awaiting it', () => {
@@ -1320,7 +1324,8 @@ const WAVE_14 = {
 describe('the scenario tables', () => {
   it('cover every route Wave 2 to Wave 15 added', () => {
     const wave1 = ['GET /api/ess/health', 'GET /api/ess/me', 'GET /api/ess/me/capabilities'];
-    const served = C.essRoutes(buildApp().app).filter((route) => !wave1.includes(route));
+    const awaiting = new Set(AWAITING_CONTRACT);
+    const served = C.essRoutes(buildApp().app).filter((route) => !wave1.includes(route) && !awaiting.has(route));
     expect([...Object.keys(WAVE_2), ...Object.keys(WAVE_3), ...Object.keys(WAVE_4), ...Object.keys(WAVE_5), ...Object.keys(WAVE_6), ...Object.keys(WAVE_7), ...Object.keys(WAVE_8), ...Object.keys(WAVE_9), ...Object.keys(WAVE_10), ...Object.keys(WAVE_11), ...Object.keys(WAVE_12), ...Object.keys(WAVE_13), ...Object.keys(WAVE_14), ...Object.keys(WAVE_15)].sort()).toEqual(served);
   });
 

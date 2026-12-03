@@ -51,6 +51,7 @@ const documents = require('./routes/documents');
 const changeRequests = require('./routes/changeRequests');
 const bankDetails = require('./routes/bankDetails');
 const idCard = require('./routes/idCard');
+const payoutSlips = require('./routes/payoutSlips');
 
 /** How long the health check waits for the database before it answers db 'unavailable'. */
 const HEALTH_DB_TIMEOUT_MS = 2000;
@@ -405,6 +406,12 @@ function createApp({ config, store, now = () => new Date(), limits = {} } = {}) 
   api.get('/me/bank-details', asEmployee, bankDetails.getMyBankDetails({ store }));
   api.put('/me/bank-details', asEmployee, bankDetails.putMyBankDetails({ store, now }));
   api.get('/hr/employees/:id/bank-details', asHrRecords, bankDetails.getEmployeeBankDetails({ store }));
+
+  // Phase 3: Format 1 payout confirmation. The request and the approved PDF are strictly
+  // token-bound; the same decisions and PDFs are produced by the Scheduler's HR queue.
+  api.get('/me/payout-slips', asEmployee, payoutSlips.listMyPayoutSlips({ store }));
+  api.post('/me/payout-slips/request', asEmployee, payoutSlips.requestMyPayoutSlip({ store, now }));
+  api.get('/me/payout-slips/:requestId/pdf', asEmployee, payoutSlips.downloadMyPayoutSlip({ store }));
 
   // KP 1, KP 2: HR's desk over one person's documents.
   api.get('/hr/employees/:id/documents', asHrRecords, documents.listEmployeeDocuments({ store }));
