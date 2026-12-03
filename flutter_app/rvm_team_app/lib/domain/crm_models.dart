@@ -801,6 +801,43 @@ class CrmInboundCall extends Equatable {
       ];
 }
 
+/// One person a lead can be given to (`GET /crm/reassign/people`, Scheduler
+/// CRM contract 0.53.0). KP, 3 Dec 2026: "everyone can reassign to everyone";
+/// every level reads this list.
+class CrmReassignPerson extends Equatable {
+  const CrmReassignPerson({
+    required this.userId,
+    required this.name,
+    required this.level,
+  });
+
+  final String userId, name, level;
+
+  /// The level in the words the web CRM uses.
+  String get levelLabel => switch (level) {
+        'counsellor' => 'Caller',
+        'team_leader' => 'Team Lead',
+        'sales_manager' => 'Branch Manager',
+        'sales_hod' => 'Sales Head',
+        'admin' => 'CEO / Admin',
+        _ => level.replaceAll('_', ' '),
+      };
+
+  static CrmReassignPerson? tryParse(Object? value) {
+    if (value is! Map) return null;
+    final id = value['user_id'];
+    if (id is! String || id.isEmpty) return null;
+    return CrmReassignPerson(
+      userId: id,
+      name: (value['name'] ?? 'Unknown').toString(),
+      level: (value['level'] ?? 'counsellor').toString(),
+    );
+  }
+
+  @override
+  List<Object?> get props => [userId, name, level];
+}
+
 /// One person in the calling room (Pack 01 TL home).
 class CrmTeamPerson extends Equatable {
   const CrmTeamPerson({

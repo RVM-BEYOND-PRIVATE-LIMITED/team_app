@@ -1894,6 +1894,101 @@ void main() {
     });
 
     testWidgets(
+        'Save and reassign (KP, 3 Dec 2026): the owner is not offered; a '
+        'person and a reason are needed; the result is saved, then the lead '
+        'goes to the person chosen with the reason', (tester) async {
+      when(() => crm.lead(501)).thenAnswer((_) async => _richDetail());
+      when(() => crm.reassignPeople()).thenAnswer((_) async => const [
+            CrmReassignPerson(userId: 'u1', name: 'Asha', level: 'counsellor'),
+            CrmReassignPerson(userId: 'u2', name: 'Ravi', level: 'team_leader'),
+          ]);
+      when(() => crm.reassign(501, any(), any(),
+              idempotencyKey: any(named: 'idempotencyKey')))
+          .thenAnswer((_) async => true);
+      await openRouted(tester);
+      Finder reassignButton() =>
+          find.widgetWithText(TeamOutlineButton, 'Save and reassign…');
+      // Waits, like Save, for Connected or Not connected.
+      expect(tester.widget<TeamOutlineButton>(reassignButton()).onPressed,
+          isNull);
+
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Not connected'));
+      await tester.pump();
+      await choose(tester, 'Why not?', 'Busy');
+      await tester.tap(find.text('6 hours'));
+      await tester.pump();
+      await tester.enterText(
+          find.descendant(
+              of: find.widgetWithText(TeamField, 'Remark'),
+              matching: find.byType(TextField)),
+          'Busy, call later');
+      await tester.pump();
+
+      await tester.tap(reassignButton());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Reassign this lead'), findsOneWidget);
+      // Asha owns the lead now, so only Ravi is offered.
+      expect(dropdownLabels(tester, 'Give the lead to'), ['Ravi · Team Lead']);
+      Finder confirm() => find.widgetWithText(TeamDarkButton, 'Save and reassign');
+      expect(tester.widget<TeamDarkButton>(confirm()).onPressed, isNull);
+      await choose(tester, 'Give the lead to', 'Ravi · Team Lead');
+      expect(tester.widget<TeamDarkButton>(confirm()).onPressed, isNull,
+          reason: 'no reason yet');
+      await tester.enterText(
+          find.descendant(
+              of: find.widgetWithText(TeamField, 'Why is it moving? (required)'),
+              matching: find.byType(TextField)),
+          'Ravi takes the evening calls');
+      await tester.pump();
+      // Nothing is sent until the dialog's own button.
+      verifyNever(() => crm.dispose(any(), any(),
+          autoDial: any(named: 'autoDial'),
+          idempotencyKey: any(named: 'idempotencyKey')));
+
+      await tester.tap(confirm());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      final draft = sent();
+      expect(draft.connected, isFalse);
+      expect(draft.reason, 'busy');
+      verify(() => crm.reassign(501, 'u2', 'Ravi takes the evening calls',
+          idempotencyKey: any(named: 'idempotencyKey', that: isNotNull)))
+          .called(1);
+      expect(find.byKey(const ValueKey('/crm')), findsOneWidget);
+    });
+
+    testWidgets(
+        'Save and reassign: Cancel in the dialog sends nothing and keeps the '
+        'form', (tester) async {
+      when(() => crm.reassignPeople()).thenAnswer((_) async => const [
+            CrmReassignPerson(userId: 'u2', name: 'Ravi', level: 'team_leader'),
+          ]);
+      await openRouted(tester);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Not connected'));
+      await tester.pump();
+      await choose(tester, 'Why not?', 'Busy');
+      await tester.tap(find.text('6 hours'));
+      await tester.pump();
+      await tester.tap(
+          find.widgetWithText(TeamOutlineButton, 'Save and reassign…'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Reassign this lead'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TeamTextButton, 'Cancel'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('Reassign this lead'), findsNothing);
+      expect(find.text('Did the call connect?'), findsOneWidget);
+      verifyNever(() => crm.dispose(any(), any(),
+          autoDial: any(named: 'autoDial'),
+          idempotencyKey: any(named: 'idempotencyKey')));
+      verifyNever(() => crm.reassign(any(), any(), any(),
+          idempotencyKey: any(named: 'idempotencyKey')));
+    });
+
+    testWidgets(
         'screen readers: the remark box is named; the microphone is '
         'its own button', (tester) async {
       final handle = tester.ensureSemantics();

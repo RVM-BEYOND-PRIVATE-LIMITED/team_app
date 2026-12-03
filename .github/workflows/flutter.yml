@@ -81,6 +81,38 @@ jobs:
           done
           exit $status
 
+  # TEMPORARY (removed before merge): regenerates the call form goldens on Linux.
+  regen-goldens:
+    name: TEMP regenerate call form goldens
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: flutter_app/rvm_team_app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install Flutter ${{ env.FLUTTER_VERSION }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          git clone --quiet --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git flutter
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+
+      - name: Get packages
+        run: |
+          flutter --disable-analytics
+          flutter pub get --enforce-lockfile
+
+      - name: Regenerate
+        run: flutter test --update-goldens test/goldens/crm_rest_golden_test.dart
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: call-form-goldens
+          path: flutter_app/rvm_team_app/test/goldens/images/crm_disposition_*.png
+
   release:
     name: Release build and size
     runs-on: ubuntu-latest

@@ -573,6 +573,32 @@ class CrmRemoteDataSource with DioExecutor {
         bodyOf(res);
       });
 
+  /// KP, 3 Dec 2026 (contract 0.53.0): whom a lead can be given to, for every
+  /// level.
+  Future<List<CrmReassignPerson>> reassignPeople() => guard(() async {
+        final res = await _dio.get<Object?>('/crm/reassign/people',
+            options: _options());
+        final body = _map(bodyOf(res));
+        return [
+          for (final p in (body['people'] as List? ?? const []))
+            if (CrmReassignPerson.tryParse(p) case final person?) person,
+        ];
+      });
+
+  /// Gives the lead to [toUserId] with a remark (3 to 300 letters). Every
+  /// level may move a lead it owns; Team Lead and up any lead in reach
+  /// (`403 CRM_NOT_YOUR_LEAD` otherwise). True when the owner changed.
+  Future<bool> reassign(int leadId, String toUserId, String remark,
+          {String? idempotencyKey}) =>
+      guard(() async {
+        final res = await _dio.post<Object?>(
+          '/crm/leads/$leadId/reassign',
+          data: {'to_user_id': toUserId, 'remark': remark},
+          options: _options(idempotencyKey: idempotencyKey),
+        );
+        return _map(bodyOf(res))['changed'] == true;
+      });
+
   Future<List<CrmWaTemplate>> waTemplates() => guard(() async {
         final res = await _dio.get<Object?>(
           '/crm/wa/templates',
