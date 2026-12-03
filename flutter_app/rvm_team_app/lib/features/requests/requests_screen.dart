@@ -162,7 +162,9 @@ class _RequestsView extends StatelessWidget {
             onPressed: () => showRaiseRequestSheet(context),
           ),
           const SizedBox(height: RvmSpacing.lg),
-          if (state.balances != null) _QuotaCard(balances: state.balances!),
+          if (state.balances != null)
+            _QuotaCard(
+                balances: state.balances!, lastMonthCl: state.lastMonthCl),
           const SizedBox(height: RvmSpacing.lg),
           TeamSectionHeader(
             title: 'My Requests',
@@ -234,8 +236,11 @@ class _RequestsView extends StatelessWidget {
 // ── quota ─────────────────────────────────────────────────────────────────
 
 class _QuotaCard extends StatelessWidget {
-  const _QuotaCard({required this.balances});
+  const _QuotaCard({required this.balances, this.lastMonthCl});
   final LeaveBalances balances;
+
+  /// Last month's casual leave row: its covers are explained under the tiles.
+  final ({String month, LeaveBalanceType cl})? lastMonthCl;
 
   @override
   Widget build(BuildContext context) {
@@ -303,10 +308,17 @@ class _QuotaCard extends StatelessWidget {
               );
             }),
             // CL that covered days cut for lateness, short hours or absence
-            // when the month closed (HRMS plan, Upgrade 1): part of "used".
-            if (cl != null && cl.covered > 0) ...[
+            // when a month closed (HRMS plan, Upgrade 1): part of that month's
+            // "used". Covers exist only for a closed month, so last month's
+            // are named here too.
+            for (final line in [
+              if (cl != null && cl.covered > 0) _clCoverLine(cl),
+              if (lastMonthCl != null && lastMonthCl!.cl.covered > 0)
+                'In ${_monthName(lastMonthCl!.month)}, '
+                    '${_clCoverLine(lastMonthCl!.cl)}',
+            ]) ...[
               const SizedBox(height: RvmSpacing.sm),
-              Text(_clCoverLine(cl),
+              Text(line,
                   style: RvmType.caption.copyWith(color: p.textMuted)),
             ],
             const SizedBox(height: RvmSpacing.md),
@@ -409,21 +421,7 @@ class _QuotaCard extends StatelessWidget {
   String _prettyMonth(String value) {
     final date = DateTime.tryParse('$value-01');
     if (date == null) return value;
-    const months = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December'
-    ];
-    return '${months[date.month - 1]} ${date.year}';
+    return '${_monthName(value)} ${date.year}';
   }
 }
 
@@ -670,6 +668,27 @@ String _clCoverLine(LeaveBalanceType cl) {
           : '${parts.sublist(0, parts.length - 1).join(', ')} and ${parts.last}';
   return '${_halfDays(cl.covered)} of CL covered $days: '
       'adjusted against CL, paid in full.';
+}
+
+/// 'November' for '2026-11' (the quota's title and last month's covers); the
+/// text itself when it is not a month.
+String _monthName(String month) {
+  const names = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December'
+  ];
+  final date = DateTime.tryParse('$month-01');
+  return date == null ? month : names[date.month - 1];
 }
 
 /// '½ day', '1 day', '1½ days'.

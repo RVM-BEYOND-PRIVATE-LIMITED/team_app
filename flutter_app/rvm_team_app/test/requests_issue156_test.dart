@@ -235,6 +235,69 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('the quota names last month\'s covers: this month has none yet',
+      (tester) async {
+    // Covers are worked out when a month closes, so in December the card
+    // explains November's, by name, under December's own tiles.
+    tester.view.physicalSize = const Size(400, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const december = LeaveBalances(month: '2026-12', types: [
+      LeaveBalanceType(
+          type: 'leave_cl',
+          offered: true,
+          unit: 'days',
+          phase: 1,
+          allowed: 1,
+          used: 0,
+          pending: 0,
+          remaining: 1),
+    ]);
+    const november = LeaveBalanceType(
+        type: 'leave_cl',
+        offered: true,
+        unit: 'days',
+        phase: 1,
+        allowed: 1,
+        used: 0.5,
+        pending: 0,
+        remaining: 0.5,
+        covered: 0.5,
+        coverDays: [
+          LeaveCoverDay(day: '2026-11-03', units: 0.5, kind: 'late_half_day'),
+        ]);
+    await pump(
+        tester,
+        const RequestsState(
+          status: LoadStatus.success,
+          balances: december,
+          lastMonthCl: (month: '2026-11', cl: november),
+        ));
+    expect(find.text('December 2026'), findsOneWidget);
+    expect(
+        find.text('In November, ½ day of CL covered a late half day on 3 Nov: '
+            'adjusted against CL, paid in full.'),
+        findsOneWidget);
+    expect(find.textContaining('adjusted against CL'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('no line for last month when its CL covered nothing',
+      (tester) async {
+    tester.view.physicalSize = const Size(400, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pump(
+        tester,
+        RequestsState(
+          status: LoadStatus.success,
+          balances: _balances,
+          lastMonthCl: (month: '2026-10', cl: _balances.types.first),
+        ));
+    expect(find.textContaining('adjusted against CL'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Withdraw sends only its own request', (tester) async {
     tester.view.physicalSize = const Size(400, 2600);
     tester.view.devicePixelRatio = 1;
