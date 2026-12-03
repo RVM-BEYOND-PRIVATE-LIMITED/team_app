@@ -1415,16 +1415,6 @@ function createSupabaseStore(config, { client } = {}) {
       }
       return out;
     },
-    /** #141: 300-second signed links for many photos in ONE storage call; path -> link. Empty on any failure. */
-    signedPhotoUrls: async (paths, expiresIn = 300) => {
-      const links = new Map();
-      if (!paths.length) return links;
-      try {
-        const { data } = await db.storage.from(PHOTO_BUCKET).createSignedUrls(paths, expiresIn);
-        for (const row of data || []) if (row && row.path && row.signedUrl && !row.error) links.set(row.path, row.signedUrl);
-      } catch { /* a photo is never a reason to fail a list */ }
-      return links;
-    },
     /** Upload bytes under `path`; a storage failure is an outage, never a 500 with a stack. */
     uploadProfilePhoto: async (path, buffer, contentType) => {
       const { error } = await db.storage.from(PHOTO_BUCKET).upload(path, buffer, { contentType, upsert: false });
