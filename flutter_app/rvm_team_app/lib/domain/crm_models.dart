@@ -1032,10 +1032,16 @@ class CrmLeadDetail extends Equatable {
 }
 
 class CrmLeadPage extends Equatable {
-  const CrmLeadPage({required this.leads, required this.next, this.failure});
+  const CrmLeadPage(
+      {required this.leads, required this.next, this.total, this.failure});
 
   final List<CrmLeadSummary> leads;
   final String? next;
+
+  /// The whole list's size, on the first page only (CRM contract 0.54.0,
+  /// KP 4 Dec 2026: "total lead count should be visible"); null when the
+  /// server could not count it in time, or is older.
+  final int? total;
 
   /// A refusal the list read came back as a value instead of an exception
   /// (a 403 `DEVICE_NOT_BOUND` on a phone HR has not bound), so the screen
@@ -1049,10 +1055,13 @@ class CrmLeadPage extends Equatable {
             if (CrmLeadSummary.tryParse(lead) case final parsed?) parsed,
         ],
         next: json['next']?.toString(),
+        total: json['total'] is num && (json['total'] as num) >= 0
+            ? (json['total'] as num).toInt()
+            : null,
       );
 
   @override
-  List<Object?> get props => [leads, next, failure];
+  List<Object?> get props => [leads, next, total, failure];
 }
 
 class CrmTimelineEvent extends Equatable {

@@ -243,12 +243,7 @@ class _CrmFiltersScreenState extends State<CrmFiltersScreen> {
       );
     }
     final setup = _setup!;
-    final tags = <int, String>{};
-    for (final stage in setup.stages) {
-      for (final tag in stage.tags) {
-        tags[tag.id] = tag.name;
-      }
-    }
+    final tags = crmTagChoices(setup.stages);
     return Scaffold(
       backgroundColor: p.bg,
       appBar: AppBar(
@@ -313,15 +308,17 @@ class _CrmFiltersScreenState extends State<CrmFiltersScreen> {
               spacing: RvmSpacing.xs,
               runSpacing: RvmSpacing.xs,
               children: [
-                for (final entry in tags.entries)
+                // KP, 4 Dec 2026 (the Sales Head): tags only, A to Z; a name
+                // that several stages share is one chip standing for all.
+                for (final choice in tags)
                   FilterChip(
-                    selected: _tagIds.contains(entry.key),
-                    label: Text(entry.value),
+                    selected: _tagIds.containsAll(choice.ids),
+                    label: Text(choice.name),
                     onSelected: (on) => setState(() {
                       if (on) {
-                        _tagIds.add(entry.key);
+                        _tagIds.addAll(choice.ids);
                       } else {
-                        _tagIds.remove(entry.key);
+                        _tagIds.removeAll(choice.ids);
                       }
                     }),
                   ),
@@ -468,7 +465,7 @@ class _CrmFiltersScreenState extends State<CrmFiltersScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      '${leads.length} lead${leads.length == 1 ? '' : 's'}'
+                      '${crmCountLine(leads.length, snapshot.data?.total)}'
                       '${_lastFilters == null ? '' : ' · ${_lastFilters!.length} filter${_lastFilters!.length == 1 ? '' : 's'}'}',
                       style: RvmType.caption.copyWith(color: p.textMuted),
                     ),

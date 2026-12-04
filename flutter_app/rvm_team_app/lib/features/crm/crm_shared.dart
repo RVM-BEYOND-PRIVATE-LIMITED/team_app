@@ -760,3 +760,64 @@ Future<DateTime?> pickCrmDateTime(
   if (time == null) return null;
   return DateTime(date.year, date.month, date.day, time.hour, time.minute);
 }
+
+/// The count under a list (KP, 4 Dec 2026: "total lead count should be
+/// visible"): "Showing 50 of 1,248 leads" when more exist than are shown,
+/// else "12 leads". `total` is the server's count (null: not counted).
+String crmCountLine(int shown, int? total) {
+  String word(int n) => n == 1 ? 'lead' : 'leads';
+  if (total != null && total > shown) {
+    return 'Showing ${crmGroupDigits(shown)} of ${crmGroupDigits(total)} '
+        '${word(total)}';
+  }
+  return '${crmGroupDigits(shown)} ${word(shown)}';
+}
+
+/// 1248 -> "1,248", 123456 -> "1,23,456" (the Indian grouping the web shows).
+String crmGroupDigits(int n) {
+  final s = n.abs().toString();
+  if (s.length <= 3) return n < 0 ? '-$s' : s;
+  final last3 = s.substring(s.length - 3);
+  var rest = s.substring(0, s.length - 3);
+  final parts = <String>[];
+  while (rest.length > 2) {
+    parts.insert(0, rest.substring(rest.length - 2));
+    rest = rest.substring(0, rest.length - 2);
+  }
+  if (rest.isNotEmpty) parts.insert(0, rest);
+  return '${n < 0 ? '-' : ''}${parts.join(',')},$last3';
+}
+
+/// One tag choice of the filter: a name and every tag id that carries it.
+class CrmTagChoice {
+  const CrmTagChoice(this.name, this.ids);
+  final String name;
+  final List<int> ids;
+}
+
+/// The tag filter's chips (KP, 4 Dec 2026, the Sales Head: "tags should show
+/// tags only, not stage or status, and the same rule for every tab"): one
+/// chip per tag name, A to Z, standing for that name in every stage. The
+/// website's system `hot` tag on OPEN is left out, as on the web and in the
+/// call form.
+List<CrmTagChoice> crmTagChoices(List<CrmStage> stages) {
+  final byName = <String, CrmTagChoice>{};
+  for (final stage in stages) {
+    for (final tag in stage.tags) {
+      final name = tag.name.trim();
+      if (name.isEmpty) continue;
+      if (stage.kind == CrmStageKind.open && name.toLowerCase() == 'hot') {
+        continue;
+      }
+      final key = name.toLowerCase();
+      final seen = byName[key];
+      if (seen == null) {
+        byName[key] = CrmTagChoice(name, [tag.id]);
+      } else if (!seen.ids.contains(tag.id)) {
+        seen.ids.add(tag.id);
+      }
+    }
+  }
+  return byName.values.toList()
+    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+}

@@ -148,8 +148,9 @@ class _CrmLeadsView extends StatelessWidget {
             onPressed: () => _startBucket(context, state.bucket),
           ),
           const SizedBox(height: RvmSpacing.sm),
+          // KP, 4 Dec 2026: the whole bucket's count, not only what loaded.
           Text(
-            '${leads.length} ${leads.length == 1 ? 'lead' : 'leads'} · '
+            '${crmCountLine(leads.length, state.count(state.bucket))} · '
             '${crmBucketLabel(state.bucket)}',
             style: RvmType.caption.copyWith(color: context.palette.textMuted),
           ),
