@@ -489,12 +489,11 @@ void main() {
 
     testWidgets('on a wide screen the buttons sit over the page',
         (tester) async {
-      final crm = repo();
+      final crm = repo(uses: () async => {'cnc': 1});
       await pumpScreen(tester, crm, size: const Size(1200, 900));
 
       expect(find.text('Mechanical'), findsOneWidget);
-      await tester.ensureVisible(find.widgetWithText(ChoiceChip, 'CNC'));
-      await tester.pumpAndSettle();
+      expect(chips(tester).first, 'CNC');
       await tester.tap(find.widgetWithText(ChoiceChip, 'CNC'));
       await tester.pumpAndSettle();
       expect(find.text('CNC: 1 of 1'), findsOneWidget);
