@@ -7,7 +7,13 @@
 // - previousMonth across a year end, and nothing for a bad month;
 // - a load asks the Scheduler for this month and for the month before it,
 //   and keeps last month's CL row (with its covers) under that month;
-// - a failed or mismatched last-month answer only leaves the line out.
+// - a failed or mismatched last-month answer only leaves the line out;
+// - the screen leaves loading without waiting for last month, whose line
+//   follows, and a slow answer for an older load never lands on a newer one;
+// - the line, landing late, keeps a send in progress as it is, and a refresh
+//   that cannot read last month takes the line from the last load away.
+
+import 'dart:async';
 
 import 'package:core_bloc/core_bloc.dart';
 import 'package:core_network/core_network.dart';
@@ -21,6 +27,9 @@ import 'package:rvm_team_app/features/requests/bloc/requests_bloc.dart';
 class _MockEssRepository extends Mock implements EssRepository {}
 
 class _MockLeaveRepository extends Mock implements LeaveRepository {}
+
+/// What LeaveRepository.overviewSafe answers.
+typedef _Answer = ({LeaveOverview? data, Failure? failure});
 
 LeaveOverview _overview(String month, {num covered = 0}) =>
     LeaveOverview.fromJson({
@@ -84,10 +93,108 @@ void main() {
           bloc.stream,
           emitsThrough(isA<RequestsState>().having(
               (s) => s.status, 'status', isNot(LoadStatus.loading))));
+      // Last month's line follows the screen's first state: let it land.
+      await pumpEventQueue();
       final s = bloc.state;
       await bloc.close();
       return s;
     }
+
+    test('the screen does not wait for last month: its line follows', () async {
+      final lastMonth = Completer<_Answer>();
+      when(() => leave.overviewSafe(month: '2026-11'))
+          .thenAnswer((_) => lastMonth.future);
+      final bloc = RequestsBloc(ess, leave)..add(const RequestsLoadRequested());
+      await expectLater(
+          bloc.stream,
+          emitsThrough(isA<RequestsState>().having(
+              (s) => s.status, 'status', isNot(LoadStatus.loading))));
+      // This month's quota is on screen while last month is still asked.
+      expect(bloc.state.balances, isNotNull);
+      expect(bloc.state.lastMonthCl, isNull);
+
+      final next = expectLater(
+          bloc.stream,
+          emits(isA<RequestsState>()
+              .having((s) => s.lastMonthCl?.month, 'last month', '2026-11')
+              .having((s) => s.lastMonthCl?.cl.covered, 'covered', 0.5)
+              .having((s) => s.status, 'status', LoadStatus.empty)));
+      lastMonth.complete((data: _overview('2026-11', covered: 0.5), failure: null));
+      await next;
+      await bloc.close();
+    });
+
+    test('a slow answer for an older load never lands on a newer one', () async {
+      final first = Completer<_Answer>();
+      var calls = 0;
+      when(() => leave.overviewSafe(month: '2026-11')).thenAnswer((_) {
+        calls++;
+        return calls == 1
+            ? first.future
+            : Future<_Answer>.value(
+                (data: _overview('2026-11', covered: 0.5), failure: null));
+      });
+      final bloc = RequestsBloc(ess, leave)..add(const RequestsLoadRequested());
+      await untilCalled(() => leave.overviewSafe(month: '2026-11'));
+      bloc.add(const RequestsRefreshed());
+      await expectLater(
+          bloc.stream,
+          emitsThrough(isA<RequestsState>()
+              .having((s) => s.lastMonthCl?.cl.covered, 'covered', 0.5)));
+
+      first.complete((data: _overview('2026-11', covered: 1), failure: null));
+      await pumpEventQueue();
+      expect(bloc.state.lastMonthCl!.cl.covered, 0.5);
+      await bloc.close();
+    });
+
+    test('the late line keeps a send in progress as it is', () {
+      final row = _overview('2026-11', covered: 0.5)
+          .balances
+          .firstWhere((b) => b.type == 'leave_cl');
+      const busy = ServerFailure('busy');
+      final s = const RequestsState(
+        status: LoadStatus.success,
+        submitting: true,
+        submitFailure: busy,
+        createdNonce: 3,
+      ).withLastMonthCl((month: '2026-11', cl: row));
+      expect(s.status, LoadStatus.success);
+      expect(s.submitting, isTrue);
+      expect(s.submitFailure, busy);
+      expect(s.createdNonce, 3);
+      expect(s.lastMonthCl!.cl.covered, 0.5);
+      final cleared = s.withLastMonthCl(null);
+      expect(cleared.lastMonthCl, isNull);
+      expect(cleared.submitting, isTrue);
+      expect(cleared.createdNonce, 3);
+    });
+
+    test('a refresh that cannot read last month takes the kept line away',
+        () async {
+      var calls = 0;
+      when(() => leave.overviewSafe(month: '2026-11')).thenAnswer((_) async {
+        calls++;
+        if (calls == 1) {
+          return (data: _overview('2026-11', covered: 0.5), failure: null);
+        }
+        return (data: null, failure: const ServerFailure('down'));
+      });
+      final bloc = RequestsBloc(ess, leave)..add(const RequestsLoadRequested());
+      await expectLater(
+          bloc.stream,
+          emitsThrough(isA<RequestsState>()
+              .having((s) => s.lastMonthCl?.cl.covered, 'covered', 0.5)));
+
+      bloc.add(const RequestsRefreshed());
+      await expectLater(
+          bloc.stream,
+          emitsThrough(isA<RequestsState>()
+              .having((s) => s.status, 'status', isNot(LoadStatus.loading))
+              .having((s) => s.lastMonthCl, 'last month', isNull)));
+      expect(calls, 2);
+      await bloc.close();
+    });
 
     test('reads November in December, and keeps its covered CL', () async {
       when(() => leave.overviewSafe(month: '2026-11')).thenAnswer(
