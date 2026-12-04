@@ -179,6 +179,31 @@ class CrmRemoteDataSource with DioExecutor {
     }
   }
 
+  /// The whole team's taps per Knowledge Base keyword over the last 30 days
+  /// (contract 0.56.0), so the most used come first. Keys the app does not
+  /// know, or counts that are not numbers, are left out.
+  Future<Map<String, int>> kbKeywordUses() => guard(() async {
+        final res = await _dio.get<Object?>('/crm/knowledge-base/keywords',
+            options: _options());
+        final uses = _map(bodyOf(res))['uses'];
+        return {
+          if (uses is Map)
+            for (final e in uses.entries)
+              if (e.key is String && e.value is num)
+                e.key as String: (e.value as num).toInt(),
+        };
+      });
+
+  /// A keyword button tapped in the Knowledge Base (recorded; contract
+  /// 0.56.0). The screen never waits on it.
+  Future<void> kbKeywordUsed(String key) => guard(() async {
+        final res = await _dio.post<Object?>(
+          '/crm/knowledge-base/keywords/${Uri.encodeComponent(key)}/used',
+          options: _options(),
+        );
+        bodyOf(res);
+      });
+
   Future<CrmHome> home() => guard(() async {
         final res =
             await _dio.get<Object?>('/crm/dialer/home', options: _options());

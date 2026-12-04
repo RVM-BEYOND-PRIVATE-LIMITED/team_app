@@ -59,6 +59,19 @@ class CrmRepository with ConnectivityGuard {
     return _remote.knowledgeBase(opened: opened, etag: etag);
   }
 
+  /// The team's taps per Knowledge Base keyword (30 days): the most used
+  /// come first on the keyword buttons.
+  Future<Map<String, int>> kbKeywordUses() async {
+    await ensureOnline();
+    return _remote.kbKeywordUses();
+  }
+
+  /// Records a keyword button tap. Best effort: the caller ignores a failure.
+  Future<void> kbKeywordUsed(String key) async {
+    await ensureOnline();
+    return _remote.kbKeywordUsed(key);
+  }
+
   /// The home read without throwing; a gate refusal is a `Failure` value.
   Future<({CrmHome? data, Failure? failure})> homeSafe() async {
     try {
