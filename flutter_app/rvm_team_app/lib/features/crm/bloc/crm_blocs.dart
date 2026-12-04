@@ -137,20 +137,30 @@ class CrmLeadsState extends Equatable {
     this.loading = false,
     this.bucket = CrmBucket.all,
     this.byBucket = const {},
+    this.totals = const {},
     this.failure,
   });
 
   final bool loading;
   final CrmBucket bucket;
   final Map<CrmBucket, List<CrmLeadSummary>> byBucket;
+
+  /// Each bucket's whole size from the server (contract 0.54.0); a bucket
+  /// the server did not count is missing, and its loaded leads are counted.
+  final Map<CrmBucket, int> totals;
   final Failure? failure;
 
   List<CrmLeadSummary> get leads => byBucket[bucket] ?? const [];
 
-  int count(CrmBucket bucket) => byBucket[bucket]?.length ?? 0;
+  /// The bucket's size: the server's count, never fewer than are loaded.
+  int count(CrmBucket bucket) {
+    final loaded = byBucket[bucket]?.length ?? 0;
+    final total = totals[bucket];
+    return total == null || total < loaded ? loaded : total;
+  }
 
   @override
-  List<Object?> get props => [loading, bucket, byBucket, failure];
+  List<Object?> get props => [loading, bucket, byBucket, totals, failure];
 }
 
 class CrmLeadsBloc extends Bloc<CrmLeadsEvent, CrmLeadsState> {
@@ -161,6 +171,7 @@ class CrmLeadsBloc extends Bloc<CrmLeadsEvent, CrmLeadsState> {
           loading: state.loading,
           bucket: event.bucket,
           byBucket: state.byBucket,
+          totals: state.totals,
           failure: state.failure,
         )));
   }
@@ -169,7 +180,10 @@ class CrmLeadsBloc extends Bloc<CrmLeadsEvent, CrmLeadsState> {
 
   Future<void> _load(Emitter<CrmLeadsState> emit) async {
     emit(CrmLeadsState(
-        loading: true, bucket: state.bucket, byBucket: state.byBucket));
+        loading: true,
+        bucket: state.bucket,
+        byBucket: state.byBucket,
+        totals: state.totals));
     try {
       final results = await Future.wait([
         for (final bucket in CrmBucket.values) _repository.myLeads(bucket),
@@ -190,6 +204,13 @@ class CrmLeadsBloc extends Bloc<CrmLeadsEvent, CrmLeadsState> {
                   CrmBucket.values[i]: results[i].leads,
               }
             : const {},
+        totals: answered
+            ? {
+                for (var i = 0; i < CrmBucket.values.length; i++)
+                  if (results[i].total case final total?)
+                    CrmBucket.values[i]: total,
+              }
+            : const {},
         failure: refusal,
       ));
     } on Failure catch (failure) {
@@ -197,6 +218,7 @@ class CrmLeadsBloc extends Bloc<CrmLeadsEvent, CrmLeadsState> {
         loading: false,
         bucket: state.bucket,
         byBucket: state.byBucket,
+        totals: state.totals,
         failure: failure,
       ));
     }
