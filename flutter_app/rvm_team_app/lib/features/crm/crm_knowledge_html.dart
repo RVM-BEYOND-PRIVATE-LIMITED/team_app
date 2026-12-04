@@ -1,6 +1,8 @@
 import 'package:core_ui/core_ui.dart';
 import 'package:flutter/material.dart';
 
+import 'crm_kb_keywords.dart';
+
 /// The server's cleaned Sales Knowledge Base HTML, drawn with Flutter widgets
 /// only (team_app #158). No package is added: the allowed subset is h1, h2,
 /// p, ul/ol/li, table/tr/td/th, strong/b, em/i, u and br. Bold, italic and
@@ -8,11 +10,18 @@ import 'package:flutter/material.dart';
 /// bonus points). Tables scroll sideways inside the page, so a 320 dp phone
 /// keeps its body text readable. Anything else (images, links, comments) is
 /// ignored: the screen never loads a Doc URL.
+///
+/// With a [keyword] (a course button, KP 4 Dec 2026), every place the course
+/// is in the Doc is marked, the [current] one stronger, and the page scrolls
+/// to the current one; [onMatches] hears how many places there are.
 class CrmKnowledgeHtmlView extends StatefulWidget {
   const CrmKnowledgeHtmlView({
     super.key,
     required this.html,
     this.sectionKeys = const {},
+    this.keyword,
+    this.current = 0,
+    this.onMatches,
   });
 
   final String html;
@@ -20,12 +29,30 @@ class CrmKnowledgeHtmlView extends StatefulWidget {
   /// A [GlobalKey] per section id, so the section list can jump to a heading.
   final Map<String, GlobalKey> sectionKeys;
 
+  /// The course whose places are marked, or null for none.
+  final CrmKbKeyword? keyword;
+
+  /// Which place (from 0, in reading order) is the current one.
+  final int current;
+
+  /// Told the number of places once they are drawn, and again whenever the
+  /// keyword or the number changes.
+  final ValueChanged<int>? onMatches;
+
   @override
   State<CrmKnowledgeHtmlView> createState() => _CrmKnowledgeHtmlViewState();
 }
 
 class _CrmKnowledgeHtmlViewState extends State<CrmKnowledgeHtmlView> {
   late List<_HtmlNode> _nodes;
+
+  /// On the block that holds the current place, so it can be scrolled to.
+  final _currentKey = GlobalKey(debugLabel: 'kb-current-place');
+
+  /// What [CrmKnowledgeHtmlView.onMatches] was last told ("key:count"), and
+  /// the place last scrolled to ("key#index").
+  String? _told;
+  String? _shown;
 
   @override
   void initState() {
@@ -42,10 +69,59 @@ class _CrmKnowledgeHtmlViewState extends State<CrmKnowledgeHtmlView> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: _blocks(context, _nodes),
+  Widget build(BuildContext context) {
+    final keyword = widget.keyword;
+    final p = context.palette;
+    final find = keyword == null
+        ? null
+        : _Find(
+            keyword: keyword,
+            current: widget.current,
+            currentKey: _currentKey,
+            hit: p.accentTint,
+            currentHit: p.primary.withValues(alpha: 0.45),
+          );
+    final children = _Render(context, widget.sectionKeys, find).blocks(_nodes);
+    _afterBuild(find);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: children,
+    );
+  }
+
+  /// Once the frame is drawn: tells the screen how many places there are and
+  /// scrolls to the current one, each only when it changed.
+  void _afterBuild(_Find? find) {
+    if (find == null) {
+      _told = null;
+      _shown = null;
+      return;
+    }
+    final count = find.count;
+    final told = '${find.keyword.key}:$count';
+    if (told != _told) {
+      _told = told;
+      final onMatches = widget.onMatches;
+      if (onMatches != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) onMatches(count);
+        });
+      }
+    }
+    if (!find.placed) return;
+    final shown = '${find.keyword.key}#${find.current}';
+    if (shown == _shown) return;
+    _shown = shown;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _currentKey.currentContext;
+      if (!mounted || target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        duration: RvmMotion.of(context, const Duration(milliseconds: 250)),
+        alignment: 0.3,
       );
+    });
+  }
 }
 
 // ── A very small HTML tree ──────────────────────────────────────────────────
@@ -187,201 +263,247 @@ class _Marks {
       );
 }
 
-List<InlineSpan> _inlineSpans(
-  List<_HtmlNode> nodes,
-  TextStyle base, {
-  _Marks marks = const _Marks(),
-}) {
-  final spans = <InlineSpan>[];
-  void walk(List<_HtmlNode> list, _Marks current) {
-    final buffer = StringBuffer();
-    void flush() {
-      if (buffer.isEmpty) return;
-      final text = _cleanText(buffer.toString());
-      if (text.isNotEmpty) {
-        spans.add(TextSpan(text: text, style: current.apply(base)));
-      }
-      buffer.clear();
-    }
+/// One drawing's keyword marks: the places are counted in reading order as
+/// they are drawn, and the block holding the [current] one is put under
+/// [currentKey].
+class _Find {
+  _Find({
+    required this.keyword,
+    required this.current,
+    required this.currentKey,
+    required this.hit,
+    required this.currentHit,
+  });
 
-    for (final node in list) {
-      if (node is _HtmlText) {
-        buffer.write(node.text);
-      } else if (node is _HtmlElement) {
-        if (node.tag == 'br') {
-          flush();
-          spans.add(TextSpan(text: '\n', style: current.apply(base)));
-        } else if (node.tag == 'img' ||
-            node.tag == 'script' ||
-            node.tag == 'style') {
-          // Not part of the allowed subset; the cleaned copy may hold an
-          // embedded image, which this screen does not draw.
-        } else if (_voidTags.contains(node.tag)) {
-          continue;
-        } else {
-          flush();
-          walk(node.children, current.withTag(node.tag));
-          flush();
-        }
-      }
-    }
-    flush();
-  }
+  final CrmKbKeyword keyword;
+  final int current;
+  final GlobalKey currentKey;
+  final Color hit;
+  final Color currentHit;
 
-  walk(nodes, marks);
-  return spans;
+  /// The places drawn so far.
+  int count = 0;
+
+  /// Whether the current place was drawn (it is not when [current] is past
+  /// the last place).
+  bool placed = false;
+
+  /// Whether the block being drawn holds the current place.
+  bool inBlock = false;
 }
 
 TextStyle _base(BuildContext context, TextStyle style) =>
     style.copyWith(color: context.palette.text);
 
-Widget _paragraph(
-    BuildContext context, List<InlineSpan> spans, TextStyle style) {
-  if (spans.isEmpty) return const SizedBox.shrink();
-  return Text.rich(TextSpan(children: spans, style: _base(context, style)));
-}
+class _Render {
+  _Render(this.context, this.sectionKeys, this.find);
 
-List<Widget> _blocks(
-  BuildContext context,
-  List<_HtmlNode> nodes, {
-  Map<String, GlobalKey> sectionKeys = const {},
-}) {
-  final widgets = <Widget>[];
-  for (final node in nodes) {
-    if (node is _HtmlText) {
-      final text = _cleanText(node.text);
-      if (text.trim().isEmpty) continue;
-      widgets.add(Padding(
-        padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
-        child: Text(text, style: _base(context, RvmType.body)),
-      ));
-      continue;
-    }
-    if (node is! _HtmlElement) continue;
-    switch (node.tag) {
-      case 'h1':
-      case 'h2':
-      case 'h3':
-        final key = sectionKeys[node.attrs['id']];
-        final style = node.tag == 'h1' ? RvmType.h2 : RvmType.h3;
-        widgets.add(Padding(
-          key: key,
-          padding: EdgeInsets.only(
-              top: widgets.isEmpty ? 0 : RvmSpacing.md, bottom: RvmSpacing.sm),
-          child: Semantics(
-            header: true,
-            child: _paragraph(
-              context,
-              _inlineSpans(node.children, style),
-              style,
-            ),
-          ),
+  final BuildContext context;
+  final Map<String, GlobalKey> sectionKeys;
+  final _Find? find;
+
+  List<InlineSpan> _inlineSpans(List<_HtmlNode> nodes, TextStyle base) {
+    final spans = <InlineSpan>[];
+
+    // A run of text, its keyword places marked.
+    void add(String text, TextStyle style) {
+      final f = find;
+      if (f == null) {
+        spans.add(TextSpan(text: text, style: style));
+        return;
+      }
+      var at = 0;
+      for (final place in crmKbKeywordRanges(f.keyword, text)) {
+        if (place.start > at) {
+          spans.add(
+              TextSpan(text: text.substring(at, place.start), style: style));
+        }
+        final current = f.count == f.current;
+        if (current) {
+          f.placed = true;
+          f.inBlock = true;
+        }
+        spans.add(TextSpan(
+          text: text.substring(place.start, place.end),
+          style: style.copyWith(
+              backgroundColor: current ? f.currentHit : f.hit),
         ));
-      case 'p':
+        f.count++;
+        at = place.end;
+      }
+      if (at < text.length) {
+        spans.add(TextSpan(text: text.substring(at), style: style));
+      }
+    }
+
+    void walk(List<_HtmlNode> list, _Marks current) {
+      final buffer = StringBuffer();
+      void flush() {
+        if (buffer.isEmpty) return;
+        final text = _cleanText(buffer.toString());
+        buffer.clear();
+        if (text.isNotEmpty) add(text, current.apply(base));
+      }
+
+      for (final node in list) {
+        if (node is _HtmlText) {
+          buffer.write(node.text);
+        } else if (node is _HtmlElement) {
+          if (node.tag == 'br') {
+            flush();
+            spans.add(TextSpan(text: '\n', style: current.apply(base)));
+          } else if (node.tag == 'img' ||
+              node.tag == 'script' ||
+              node.tag == 'style') {
+            // Not part of the allowed subset; the cleaned copy may hold an
+            // embedded image, which this screen does not draw.
+          } else if (_voidTags.contains(node.tag)) {
+            continue;
+          } else {
+            flush();
+            walk(node.children, current.withTag(node.tag));
+            flush();
+          }
+        }
+      }
+      flush();
+    }
+
+    walk(nodes, const _Marks());
+    return spans;
+  }
+
+  /// One block of running text (a heading, a paragraph, a list item or a
+  /// table cell), under the current place's key when it holds that place.
+  Widget _text(List<_HtmlNode> nodes, TextStyle style) {
+    find?.inBlock = false;
+    final spans = _inlineSpans(nodes, style);
+    if (spans.isEmpty) return const SizedBox.shrink();
+    final text =
+        Text.rich(TextSpan(children: spans, style: _base(context, style)));
+    final f = find;
+    if (f == null || !f.inBlock) return text;
+    f.inBlock = false;
+    return KeyedSubtree(key: f.currentKey, child: text);
+  }
+
+  List<Widget> blocks(List<_HtmlNode> nodes) {
+    final widgets = <Widget>[];
+    for (final node in nodes) {
+      if (node is _HtmlText) {
+        if (_cleanText(node.text).trim().isEmpty) continue;
         widgets.add(Padding(
           padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
-          child: _paragraph(
-              context, _inlineSpans(node.children, RvmType.body), RvmType.body),
+          child: _text([node], RvmType.body),
         ));
-      case 'ul':
-      case 'ol':
-        widgets.add(_list(context, node, ordered: node.tag == 'ol'));
-        widgets.add(const SizedBox(height: RvmSpacing.sm));
-      case 'table':
-        widgets.add(_table(context, node));
-        widgets.add(const SizedBox(height: RvmSpacing.sm));
-      default:
-        widgets
-            .addAll(_blocks(context, node.children, sectionKeys: sectionKeys));
+        continue;
+      }
+      if (node is! _HtmlElement) continue;
+      switch (node.tag) {
+        case 'h1':
+        case 'h2':
+        case 'h3':
+          final key = sectionKeys[node.attrs['id']];
+          final style = node.tag == 'h1' ? RvmType.h2 : RvmType.h3;
+          widgets.add(Padding(
+            key: key,
+            padding: EdgeInsets.only(
+                top: widgets.isEmpty ? 0 : RvmSpacing.md,
+                bottom: RvmSpacing.sm),
+            child: Semantics(
+              header: true,
+              child: _text(node.children, style),
+            ),
+          ));
+        case 'p':
+          widgets.add(Padding(
+            padding: const EdgeInsets.only(bottom: RvmSpacing.sm),
+            child: _text(node.children, RvmType.body),
+          ));
+        case 'ul':
+        case 'ol':
+          widgets.add(_list(node, ordered: node.tag == 'ol'));
+          widgets.add(const SizedBox(height: RvmSpacing.sm));
+        case 'table':
+          widgets.add(_table(node));
+          widgets.add(const SizedBox(height: RvmSpacing.sm));
+        default:
+          widgets.addAll(blocks(node.children));
+      }
     }
+    return widgets;
   }
-  return widgets;
-}
 
-Widget _list(BuildContext context, _HtmlElement node, {required bool ordered}) {
-  final items = [
-    for (final child in node.children)
-      if (child is _HtmlElement && child.tag == 'li') child,
-  ];
-  return Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      for (var i = 0; i < items.length; i++)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 22,
-                child: Text(
-                  ordered ? '${i + 1}.' : '•',
-                  style: _base(context, RvmType.body),
-                ),
-              ),
-              Expanded(
-                child: _paragraph(
-                    context,
-                    _inlineSpans(items[i].children, RvmType.body),
-                    RvmType.body),
-              ),
-            ],
-          ),
-        ),
-    ],
-  );
-}
-
-Widget _table(BuildContext context, _HtmlElement node) {
-  final rows = [
-    for (final child in node.children)
-      if (child is _HtmlElement && child.tag == 'tr') child,
-  ];
-  if (rows.isEmpty) return const SizedBox.shrink();
-  final cells = [
-    for (final row in rows)
-      [
-        for (final cell in row.children)
-          if (cell is _HtmlElement && (cell.tag == 'td' || cell.tag == 'th'))
-            cell,
-      ],
-  ];
-  final columns =
-      cells.fold<int>(0, (max, row) => row.length > max ? row.length : max);
-  if (columns == 0) return const SizedBox.shrink();
-  final p = context.palette;
-  return SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    child: Table(
-      defaultColumnWidth: const IntrinsicColumnWidth(),
-      border: TableBorder.all(color: p.border),
+  Widget _list(_HtmlElement node, {required bool ordered}) {
+    final items = [
+      for (final child in node.children)
+        if (child is _HtmlElement && child.tag == 'li') child,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final row in cells)
-          TableRow(
-            children: [
-              for (var i = 0; i < columns; i++)
-                if (i < row.length)
-                  Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: _paragraph(
-                      context,
-                      _inlineSpans(
-                        row[i].children,
-                        row[i].tag == 'th'
-                            ? RvmType.bodySm
-                                .copyWith(fontWeight: FontWeight.w700)
-                            : RvmType.bodySm,
-                      ),
-                      row[i].tag == 'th'
-                          ? RvmType.bodySm.copyWith(fontWeight: FontWeight.w700)
-                          : RvmType.bodySm,
-                    ),
-                  )
-                else
-                  const SizedBox.shrink(),
-            ],
+        for (var i = 0; i < items.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 22,
+                  child: Text(
+                    ordered ? '${i + 1}.' : '•',
+                    style: _base(context, RvmType.body),
+                  ),
+                ),
+                Expanded(child: _text(items[i].children, RvmType.body)),
+              ],
+            ),
           ),
       ],
-    ),
-  );
+    );
+  }
+
+  Widget _table(_HtmlElement node) {
+    final rows = [
+      for (final child in node.children)
+        if (child is _HtmlElement && child.tag == 'tr') child,
+    ];
+    if (rows.isEmpty) return const SizedBox.shrink();
+    final cells = [
+      for (final row in rows)
+        [
+          for (final cell in row.children)
+            if (cell is _HtmlElement && (cell.tag == 'td' || cell.tag == 'th'))
+              cell,
+        ],
+    ];
+    final columns =
+        cells.fold<int>(0, (max, row) => row.length > max ? row.length : max);
+    if (columns == 0) return const SizedBox.shrink();
+    final p = context.palette;
+    final head = RvmType.bodySm.copyWith(fontWeight: FontWeight.w700);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Table(
+        defaultColumnWidth: const IntrinsicColumnWidth(),
+        border: TableBorder.all(color: p.border),
+        children: [
+          for (final row in cells)
+            TableRow(
+              children: [
+                for (var i = 0; i < columns; i++)
+                  if (i < row.length)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: _text(row[i].children,
+                          row[i].tag == 'th' ? head : RvmType.bodySm),
+                    )
+                  else
+                    const SizedBox.shrink(),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
 }

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../domain/crm_models.dart';
 import '../../widgets/states.dart';
 import '../../widgets/team_kit.dart';
+import 'crm_kb_keywords.dart';
 import 'crm_knowledge_html.dart';
 import 'crm_shared.dart';
 
@@ -12,6 +13,18 @@ const _notSetUp = 'Not set up yet.';
 const _quizLocked = 'Answer the quiz question first.';
 const _unavailable = 'The Knowledge Base cannot be read right now.';
 const _savedCopyNote = 'Saved copy';
+
+/// The keyword counts last read and the group last picked, kept for this app
+/// session only, in memory like the copy: the next opening starts from them.
+Map<String, int>? _sessionUses;
+CrmKbKeywordGroup? _sessionGroup;
+
+/// Forgets [_sessionUses] and [_sessionGroup], so each test starts afresh.
+@visibleForTesting
+void resetCrmKbKeywordSession() {
+  _sessionUses = null;
+  _sessionGroup = null;
+}
 
 /// `/crm/knowledge-base` — the Sales Knowledge Base, read-only (team_app
 /// #158). The copy lives in this screen's memory only: no disk cache, no
@@ -34,10 +47,95 @@ class _CrmKnowledgeBaseScreenState extends State<CrmKnowledgeBaseScreen> {
 
   final _sectionKeys = <String, GlobalKey>{};
 
+  /// The keyword buttons (KP, 4 Dec 2026): the team's counts that order
+  /// them, the group shown, the keyword picked, which of its places is the
+  /// current one, and how many places the Doc has (null until drawn).
+  Map<String, int>? _uses = _sessionUses;
+  CrmKbKeywordGroup _group =
+      _sessionGroup ?? crmKbFirstGroup(_sessionUses);
+  CrmKbKeyword? _keyword;
+  int _current = 0;
+  int? _count;
+
+  /// Whether the reader has used the buttons yet: until then a fresh count
+  /// may still reorder them; after, they stay put under the finger.
+  bool _touched = false;
+
   @override
   void initState() {
     super.initState();
     _load(opened: true);
+    _loadUses();
+  }
+
+  Future<void> _loadUses() async {
+    final repo = crmRepositoryOrNull();
+    if (repo == null) return;
+    try {
+      final uses = await repo.kbKeywordUses();
+      _sessionUses = uses;
+      if (!mounted || _touched) return;
+      setState(() {
+        _uses = uses;
+        _group = _sessionGroup ?? crmKbFirstGroup(uses);
+      });
+    } catch (_) {
+      // The buttons keep their order; the counts are only an ordering aid.
+    }
+  }
+
+  void _pickGroup(CrmKbKeywordGroup group) {
+    _touched = true;
+    _sessionGroup = group;
+    setState(() => _group = group);
+  }
+
+  /// A keyword tapped: marks its places, or clears them when it is the one
+  /// already picked. Each pick is recorded for the team's order, without
+  /// waiting.
+  void _pick(CrmKbKeyword keyword) {
+    _touched = true;
+    if (_keyword?.key == keyword.key) {
+      _clear();
+      return;
+    }
+    setState(() {
+      _keyword = keyword;
+      _current = 0;
+      _count = null;
+    });
+    _record(keyword);
+  }
+
+  Future<void> _record(CrmKbKeyword keyword) async {
+    final repo = crmRepositoryOrNull();
+    if (repo == null) return;
+    try {
+      await repo.kbKeywordUsed(keyword.key);
+    } catch (_) {
+      // Best effort: a lost tap only leaves the order a little behind.
+    }
+  }
+
+  void _clear() => setState(() {
+        _keyword = null;
+        _current = 0;
+        _count = null;
+      });
+
+  void _matches(int count) {
+    if (!mounted) return;
+    setState(() {
+      _count = count;
+      if (_current >= count) _current = 0;
+    });
+  }
+
+  /// The next (1) or previous (-1) place, round from the last to the first.
+  void _step(int by) {
+    final count = _count;
+    if (count == null || count == 0) return;
+    setState(() => _current = (_current + by) % count);
   }
 
   Future<void> _load({required bool opened}) async {
@@ -230,11 +328,33 @@ class _CrmKnowledgeBaseScreenState extends State<CrmKnowledgeBaseScreen> {
           CrmKnowledgeHtmlView(
             html: kb.html ?? '',
             sectionKeys: _sectionKeys,
+            keyword: _keyword,
+            current: _current,
+            onMatches: _matches,
           ),
         ],
       ),
     );
-    if (narrow) return page;
+    // The buttons stay above the page while it scrolls, so next and
+    // previous are always in reach.
+    final withKeywords = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _KeywordBar(
+          group: _group,
+          keywords: crmKbKeywordsByUse(_group, _uses),
+          picked: _keyword,
+          current: _current,
+          count: _count,
+          onGroup: _pickGroup,
+          onPick: _pick,
+          onStep: _step,
+          onClear: _clear,
+        ),
+        Expanded(child: page),
+      ],
+    );
+    if (narrow) return withKeywords;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -243,8 +363,123 @@ class _CrmKnowledgeBaseScreenState extends State<CrmKnowledgeBaseScreen> {
           child: _SectionList(sections: kb.sections, onJump: _jump),
         ),
         VerticalDivider(width: 1, color: p.border),
-        Expanded(child: page),
+        Expanded(child: withKeywords),
       ],
+    );
+  }
+}
+
+/// The course keyword buttons over the Doc (KP, 4 Dec 2026): Mechanical or
+/// Civil & Interior, the team's most used first, in one row that scrolls
+/// sideways; under them, once one is picked, where its places are with
+/// previous, next and clear.
+class _KeywordBar extends StatelessWidget {
+  const _KeywordBar({
+    required this.group,
+    required this.keywords,
+    required this.picked,
+    required this.current,
+    required this.count,
+    required this.onGroup,
+    required this.onPick,
+    required this.onStep,
+    required this.onClear,
+  });
+
+  final CrmKbKeywordGroup group;
+  final List<CrmKbKeyword> keywords;
+  final CrmKbKeyword? picked;
+  final int current;
+  final int? count;
+  final ValueChanged<CrmKbKeywordGroup> onGroup;
+  final ValueChanged<CrmKbKeyword> onPick;
+  final ValueChanged<int> onStep;
+  final VoidCallback onClear;
+
+  static const _groups = CrmKbKeywordGroup.values;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final picked = this.picked;
+    final count = this.count;
+    final where = count == null
+        ? '…'
+        : count == 0
+            ? 'not in the training yet'
+            : '${current + 1} of $count';
+    final canStep = count != null && count > 0;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: p.bg,
+        border: Border(bottom: BorderSide(color: p.border)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+            RvmSpacing.md, RvmSpacing.sm, RvmSpacing.md, RvmSpacing.xs),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TeamSegmentedTabs(
+              labels: [for (final g in _groups) g.label],
+              selectedIndex: _groups.indexOf(group),
+              onChanged: (i) => onGroup(_groups[i]),
+            ),
+            SizedBox(
+              height: 48,
+              child: Semantics(
+                container: true,
+                label: 'Course keywords',
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: keywords.length,
+                  separatorBuilder: (_, __) =>
+                      const SizedBox(width: RvmSpacing.sm),
+                  itemBuilder: (_, i) {
+                    final keyword = keywords[i];
+                    return Center(
+                      child: ChoiceChip(
+                        label: Text(keyword.label),
+                        selected: picked?.key == keyword.key,
+                        onSelected: (_) => onPick(keyword),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            if (picked != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${picked.label}: $where',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: RvmType.bodySm.copyWith(color: p.textMuted),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Previous match',
+                    icon: const Icon(Icons.keyboard_arrow_up_rounded),
+                    onPressed: canStep ? () => onStep(-1) : null,
+                  ),
+                  IconButton(
+                    tooltip: 'Next match',
+                    icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                    onPressed: canStep ? () => onStep(1) : null,
+                  ),
+                  IconButton(
+                    tooltip: 'Clear keyword',
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: onClear,
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
